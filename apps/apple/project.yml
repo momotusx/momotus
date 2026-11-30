@@ -302,6 +302,8 @@ targets:
       - path: Marquee/Player/PlayerLayout.swift
       # Zap's rules (Tests/ZapTests.swift).
       - path: Marquee/Player/ZapRules.swift
+      # The next episode's held Versions (Tests/NextHoldTests.swift).
+      - path: Marquee/Player/NextHold.swift
       - path: Marquee/Player/SwipeRules.swift
       - path: Marquee/Player/PlayerVolume.swift
       # The second engine's switch and routing (Tests/EngineChoiceTests.swift).
