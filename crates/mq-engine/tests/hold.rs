@@ -495,3 +495,34 @@ async fn an_idle_pause_holds_no_profile() {
         .await
         .expect("finished in time");
 }
+
+/// Idle-time adds ask no peer: a torrent neither known nor kept is no add;
+/// a known one is that handle; a file chosen for idle work reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_idle_add_asks_no_peer() {
+    let s = support::swarm(true).await;
+    let run = async {
+        let engine = &s.leecher;
+        assert_eq!(engine.add_known(&s.info_hash).await, None, "nothing kept");
+        assert_eq!(engine.add_known("not a hash").await, None);
+        let t = engine
+            .add_magnet(&s.info_hash, &[], &[s.seeder_addr])
+            .await
+            .unwrap();
+        assert_eq!(engine.add_known(&s.info_hash).await, Some(t));
+        let file = engine
+            .files(t)
+            .unwrap()
+            .iter()
+            .position(|f| f.path.ends_with("movie.mkv"))
+            .unwrap();
+        assert_eq!(engine.select_idle(t, OWNER, file).await.unwrap(), file);
+        assert_eq!(
+            read(engine, t, OWNER, file).await.unwrap(),
+            s.movie[..64 * 1024]
+        );
+    };
+    tokio::time::timeout(Duration::from_secs(60), run)
+        .await
+        .expect("finished in time");
+}
