@@ -250,7 +250,8 @@ async fn a_play_short_of_its_readahead_holds_the_fetch() {
     let hash = b.info_hash.to_ascii_lowercase();
 
     prepare(&core, "movie", "tt2", "tt2").await;
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    // Past the 5 s a play near its target may hold a waiting fetch.
+    tokio::time::sleep(Duration::from_millis(6500)).await;
     assert_eq!(
         engine.held_ahead(tb, fb, 0).await,
         0,
