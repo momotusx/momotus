@@ -95,6 +95,10 @@ struct TitleScreen: View {
             versions?.start()
         }
         .onChange(of: playTarget?.videoId, initial: true) { openVersions() }
+        // A resume: the core may load its start while idle (plans/idle-prefetch.md 2.3.1).
+        .onChange(of: Prepare.resume(kind: model.route.kind, itemId: model.route.id, target: model.header?.playTarget), initial: true) {
+            _, ready in ready?.send(core)
+        }
         #if DEBUG
         .onChange(of: versions?.snapshot?.recommended?.key) { _, key in
             if DebugHooks.autoPlay, key != nil, playing == nil { playing = versions?.play() }
