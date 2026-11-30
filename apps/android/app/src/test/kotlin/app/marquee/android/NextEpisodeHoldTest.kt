@@ -59,22 +59,56 @@ class NextEpisodeHoldTest {
         assertNull(nextToHold(playing, ready = true, next, "line|1080p", downloaded = true))
     }
 
+    private val title = keyFor("series", "tt1", "tt1:1:1", "Show")
+    private val play = playKey(playing)
+    private val held = playKey(nextRoute(playing, next, "line|1080p"))
+
+    private fun open(vararg keys: VersionsKey) = keys.map { holder.view(it) != null }
+
     @Test
-    fun `a held view closes neither the playing one nor the title page's, and Next takes it over`() {
-        val title = keyFor("series", "tt1", "tt1:1:1", "Show")
-        val play = playKey(playing)
-        val held = playKey(nextRoute(playing, next, "line|1080p"))
+    fun `a held view never closes the playing one or the title page's, and no screen's view closes it`() {
         holder.use(title)
         holder.use(play)
         holder.hold(held)
         idle()
-        listOf(title, play, held).forEach { assertNotNull(holder.view(it), "$it") }
-        // Next: the old player hands it over, the new one uses it, and nothing closes it after.
-        holder.use(held)
-        holder.release(held)
+        assertEquals(listOf(true, true, true), open(title, play, held))
+        // Versions over the player: the two-view limit closes the oldest screen view, the title page's, never these.
+        val over = keyFor("series", "tt1", "tt1:1:3", "Show")
+        holder.use(over)
         idle()
+        assertEquals(listOf(false, true, true, true), open(title, play, held, over))
+        // Still a hold: letting go of it closes it.
+        holder.release(held)
+        assertNull(holder.view(held))
+    }
+
+    @Test
+    fun `Next takes the held view over, and the title page's goes as before`() {
+        holder.use(title)
+        holder.use(play)
+        holder.hold(held)
+        idle()
+        // The old player hands it over; the new one adopts it and plays from it.
+        holder.handOver(held)
+        assertEquals(held, holder.adopt())
+        holder.use(held)
+        idle()
+        // Next's view is the third screen view: the least recent, the title page's, closes (it opens again when shown).
+        assertEquals(listOf(false, true, true), open(title, play, held))
+        // Taken over: the old hold's release no longer closes it.
+        holder.release(held)
         assertNotNull(holder.view(held))
-        assertNotNull(holder.view(play))
+    }
+
+    @Test
+    fun `a hand-over no player adopts closes`() {
+        holder.hold(held)
+        idle()
+        holder.handOver(held)
+        // No player left on the stack.
+        holder.handOver(null)
+        assertNull(holder.view(held))
+        assertNull(holder.adopt())
     }
 
     @Test
