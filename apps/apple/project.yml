@@ -272,6 +272,8 @@ targets:
       - path: Marquee/Theme/Theme.generated.swift
       - path: Marquee/Home/HeroPager.swift
       - path: Marquee/Home/ContinueRemoval.swift
+      # What Home and a title page ask the core to get ready, in Tests/PrepareTests.swift.
+      - path: Marquee/Core/Prepare.swift
       # The trailer player itself, run for real in Tests/TrailerInlineTests.swift.
       - path: Marquee/Home/HeroTrailer.swift
       - path: Marquee/Core/PlaybackModels.swift
