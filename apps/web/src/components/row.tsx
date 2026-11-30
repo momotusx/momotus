@@ -23,6 +23,7 @@ import { caption } from "../lib/words";
 import { wordFit } from "../lib/word-fit";
 import { visibleRange } from "../lib/range";
 import { reachable } from "../focus/dom";
+import { isWebOS } from "../lib/webos";
 import { rowWords } from "../lib/rows";
 import { tileMenu } from "./kids";
 import { RouteA } from "./route-link";
@@ -85,6 +86,8 @@ const offsets = new Map<string, number>();
 // Whether each row was near the viewport when last seen: the rows Back brings into view mount their tiles at once
 // (the focus it restores waits for them), the far ones mount none.
 const wasNear = new Map<string, boolean>();
+/** webOS: how long a row waits for an idle moment to join or leave the page, at most. */
+const ROW_IDLE_MS = 600;
 onProfileReset(() => {
   offsets.clear();
   wasNear.clear();
@@ -429,11 +432,18 @@ export function Row(props: {
     const measure = () => track && setViewport(track.clientWidth);
     measure();
     window.addEventListener("resize", measure, { passive: true });
+    // webOS (plans/webos-smooth.md 3): a row a screen away joins or leaves once the TV is idle, after the scroll that
+    // brought it near, not inside that scroll's frames, where its tiles' build and layout held a frame for 100 ms and
+    // more on Chromium 79. It is still a screen ahead of the view when it joins.
+    let pending: number | undefined;
     const io = new IntersectionObserver(
       ([e]) => {
         if (!e) return;
-        setNear(e.isIntersecting);
-        wasNear.set(id(), e.isIntersecting);
+        const want = e.isIntersecting;
+        wasNear.set(id(), want);
+        if (!isWebOS()) return void setNear(want);
+        if (pending !== undefined) cancelIdleCallback(pending);
+        pending = requestIdleCallback(() => setNear(want), { timeout: ROW_IDLE_MS });
       },
       // The phone's page scrolls the document, so the page element is as tall as its content and every row would meet it:
       // the viewport is the root there (R5-12: all 520 tiles mounted and their posters starved the hero).
@@ -443,6 +453,7 @@ export function Row(props: {
     onCleanup(() => {
       window.removeEventListener("resize", measure);
       io.disconnect();
+      if (pending !== undefined) cancelIdleCallback(pending);
     });
   });
 
