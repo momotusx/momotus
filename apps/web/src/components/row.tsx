@@ -88,6 +88,8 @@ const offsets = new Map<string, number>();
 const wasNear = new Map<string, boolean>();
 /** webOS: how long a row waits for an idle moment to join or leave the page, at most. */
 const ROW_IDLE_MS = 600;
+/** The longest a near row waits to join on webOS: about two key repeats, so the focus never lands on an empty row. */
+const ROW_JOIN_MS = 150;
 onProfileReset(() => {
   offsets.clear();
   wasNear.clear();
@@ -434,20 +436,24 @@ export function Row(props: {
     window.addEventListener("resize", measure, { passive: true });
     // webOS (plans/webos-smooth.md 3): a row a screen away joins or leaves once the TV is idle, after the scroll that
     // brought it near, not inside that scroll's frames, where its tiles' build and layout held a frame for 100 ms and
-    // more on Chromium 79. It is still a screen ahead of the view when it joins.
+    // more on Chromium 79. A join waits at most ROW_JOIN_MS (a held Down keeps the TV busy, so a 600 ms idle join could
+    // come after the focus got to the row) and webOS watches a screen and a half ahead; leaving waits for idle. The
+    // newest entry counts.
     let pending: number | undefined;
     const io = new IntersectionObserver(
-      ([e]) => {
+      (entries) => {
+        const e = entries[entries.length - 1];
         if (!e) return;
         const want = e.isIntersecting;
         wasNear.set(id(), want);
-        if (!isWebOS()) return void setNear(want);
         if (pending !== undefined) cancelIdleCallback(pending);
-        pending = requestIdleCallback(() => setNear(want), { timeout: ROW_IDLE_MS });
+        pending = undefined;
+        if (!isWebOS()) return void setNear(want);
+        pending = requestIdleCallback(() => setNear(want), { timeout: want ? ROW_JOIN_MS : ROW_IDLE_MS });
       },
       // The phone's page scrolls the document, so the page element is as tall as its content and every row would meet it:
       // the viewport is the root there (R5-12: all 520 tiles mounted and their posters starved the hero).
-      { root: form() === "phone" ? null : props.root(), rootMargin: "100% 0px" },
+      { root: form() === "phone" ? null : props.root(), rootMargin: isWebOS() ? "150% 0px" : "100% 0px" },
     );
     io.observe(section);
     onCleanup(() => {
