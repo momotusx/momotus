@@ -5,7 +5,7 @@ import Wrench from "lucide-solid/icons/wrench";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Sparkle from "lucide-solid/icons/sparkle";
 import ShieldAlert from "lucide-solid/icons/shield-alert";
-import { createEffect, createRenderEffect, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createRenderEffect, createSignal, For, Match, on, onCleanup, type ParentProps, Show, Switch } from "solid-js";
 import { HeroCarousel } from "../components/hero";
 import { CONTINUE_ROW, leftOut, RemovalNote, Row, settleRemovals } from "../components/row";
 import { UpdateNote } from "../components/update-row";
@@ -28,6 +28,7 @@ import { form } from "../form";
 import { syncWords } from "../lib/words";
 import { keptScroll } from "../lib/kept-scroll";
 import { nativeInert } from "../lib/compat";
+import { isWebOS } from "../lib/webos";
 import "./home.css";
 
 const pageScroll = keptScroll();
@@ -331,8 +332,7 @@ export default function Home() {
       inert={(nativeInert && !homeHere()) || undefined}
     >
       <main class="page" data-vscroll ref={attach}>
-        {/* webOS slides this, not the page's scroll, to a new row (focus/dom.ts, glide). */}
-        <div class="home-body" data-slide>
+        <SlideBody>
           {/* A deletion, the account gone, a new device: first, before the hero, never kept for later. */}
           <AccountCard top />
           <HeroCarousel heroes={home.heroes} waiting={waiting()} />
@@ -426,8 +426,20 @@ export default function Home() {
               </button>
             </section>
           </Show>
-        </div>
+        </SlideBody>
       </main>
     </div>
+  );
+}
+
+/** webOS slides Home's rows on a layer of their own (focus/dom.ts, glide; theme/webos.css): there they sit in one marked
+ * child of the page. Every other form keeps the page's children as they are. */
+function SlideBody(props: ParentProps) {
+  return isWebOS() ? (
+    <div class="home-body" data-slide>
+      {props.children}
+    </div>
+  ) : (
+    <>{props.children}</>
   );
 }
