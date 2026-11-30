@@ -419,6 +419,9 @@ private fun AppNav(
     // needs one is left (the title page, Versions, the player).
     val needsVersions = routes.any { it is Route.Title || it is Route.Versions || it is Route.Player }
     LaunchedEffect(needsVersions) { if (!needsVersions) app.versions.closeAll() }
+    // A player left before the one it handed its held Versions to was made (Back at once): nobody adopts them.
+    val playing = routes.any { it is Route.Player }
+    LaunchedEffect(playing) { if (!playing) app.versions.handOver(null) }
 
     KindResetEffect(routes, app.versions::listEveryKind)
 
