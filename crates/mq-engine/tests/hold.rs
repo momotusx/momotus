@@ -450,3 +450,48 @@ async fn the_disk_budget_evicts_what_earlier_launches_left() {
     );
     drop(engine);
 }
+
+/// An idle pause (plans/idle-prefetch.md 2.2) stops the torrent and holds
+/// no profile: the next range of any profile wakes it. A claimed torrent
+/// keeps going. `held_ahead` counts verified bytes from a position.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_idle_pause_holds_no_profile() {
+    let s = support::swarm(true).await;
+    let run = async {
+        let engine = &s.leecher;
+        let t = engine
+            .add_magnet(&s.info_hash, &[], &[s.seeder_addr])
+            .await
+            .unwrap();
+        let file = engine
+            .select_file(t, KID, &FileHint::Name("movie.mkv".into()))
+            .await
+            .unwrap();
+        assert_eq!(engine.held_ahead(t, file, 0).await, 0, "nothing read yet");
+        read(engine, t, KID, file).await.unwrap();
+        let held = engine.held_ahead(t, file, 0).await;
+        assert!(held >= 64 * 1024, "{held}");
+        assert!(held <= s.movie.len() as u64);
+
+        engine.pause_idle(t).await.unwrap();
+        let stats = engine.stats(t).await.unwrap();
+        assert!(stats.paused && !stats.held, "{stats:?}");
+        assert_eq!(
+            read(engine, t, KID, file).await.unwrap(),
+            s.movie[..64 * 1024],
+            "the kid's next range wakes it"
+        );
+        assert!(!engine.stats(t).await.unwrap().paused);
+
+        // A playback's claim keeps it running.
+        let claim = engine.claim(t, OWNER).unwrap();
+        engine.pause_idle(t).await.unwrap();
+        assert!(!engine.stats(t).await.unwrap().paused);
+        drop(claim);
+        engine.pause_idle(t).await.unwrap();
+        assert!(engine.stats(t).await.unwrap().paused);
+    };
+    tokio::time::timeout(Duration::from_secs(60), run)
+        .await
+        .expect("finished in time");
+}
