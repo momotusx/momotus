@@ -713,7 +713,9 @@ private fun AppNav(
                             ReportDrawnWhen { app.home.rows.isNotEmpty() }
                             // Continue Watching's first item: the core may load its resume while idle.
                             val ready = Prepare.continueFirst(app.home.rows.toList())
-                            LaunchedEffect(ready) { ready?.let { session.ops.prepare(it.kind, it.itemId, it.videoId) } }
+                            LaunchedEffect(ready) {
+                                ready?.takeIf(Prepare::firstAsk)?.let { session.ops.prepare(it.kind, it.itemId, it.videoId) }
+                            }
                             // An empty Home asks once whether catalogs exist and are all hidden.
                             val empty = app.home.status == ViewStatus.Open && app.home.rows.isEmpty()
                             val rowsHidden by produceState(false, empty) {
