@@ -19,3 +19,13 @@ export const resumeOf = (kind: string, itemId: string, target: PlayTarget | null
 
 /** One key per target, so an effect asks once for each. */
 export const prepareKey = (p: Prepare | null): string => (p ? `${p.kind}\u001f${p.itemId}\u001f${p.videoId}` : "");
+
+const asked = new Set<string>();
+/** True the first time `p` is asked on this page load: Home and a title page come back often, and the core keeps what
+ * it prepared or gave up on. A TV on the wasm core has no engine to prepare with. */
+export function firstAsk(p: Prepare | null, wasm: boolean): p is Prepare {
+  const key = prepareKey(p);
+  if (!key || wasm || asked.has(key)) return false;
+  asked.add(key);
+  return true;
+}

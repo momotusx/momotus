@@ -19,8 +19,16 @@ struct Prepare: Hashable, Sendable {
         return Prepare(kind: kind, itemId: itemId, videoId: target.videoId)
     }
 
-    /// Sent without waiting: it is idle work, and nothing shows for it.
+    /// The targets asked in this process: Home and a title page come back often, and the core keeps what it
+    /// prepared or gave up on.
+    @MainActor private static var asked = Set<Prepare>()
+
+    /// True the first time this target is asked.
+    @MainActor func firstAsk() -> Bool { Self.asked.insert(self).inserted }
+
+    /// Sent once, without waiting: it is idle work, and nothing shows for it.
     @MainActor func send(_ core: CoreClient) {
+        guard firstAsk() else { return }
         Task { try? await core.perform("prepare", ["kind": kind, "itemId": itemId, "videoId": videoId]) }
     }
 }

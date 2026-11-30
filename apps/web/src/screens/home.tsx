@@ -23,7 +23,8 @@ import { accountWords as aw, activeProfile, needsSecondWayIn, type Card, cancelU
 import { Tick } from "./sign-in";
 import { cardOffer, defaultsWords } from "../lib/defaults";
 import { allFailed } from "../lib/rows";
-import { continueFirst, prepareKey } from "../lib/prepare";
+import { continueFirst, firstAsk, prepareKey } from "../lib/prepare";
+import { wasmCore } from "../lib/webos";
 import { autoFocusSoon, inputCount } from "../focus/dom";
 import { form } from "../form";
 import { syncWords } from "../lib/words";
@@ -280,7 +281,7 @@ export default function Home() {
   const ready = createMemo(() => continueFirst(home.rows.map(shown)), null, { equals: (a, b) => prepareKey(a) === prepareKey(b) });
   createEffect(() => {
     const p = ready();
-    if (p) op("prepare", p).catch(() => {});
+    if (firstAsk(p, wasmCore())) op("prepare", p).catch(() => {});
   });
   const empty = () => home.status.state === "open" && home.rows.length === 0;
   const hero = () => home.heroes.length > 0;
