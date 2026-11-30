@@ -33,9 +33,9 @@ pub(crate) struct Point {
     pub(crate) hashes: Vec<String>,
 }
 
-/// An open playback's point: `None` once it closed, `Some(None)` while a
-/// start runs.
-type Watch = Box<dyn Fn() -> Option<Option<Point>> + Send + Sync>;
+/// An open playback's point (`look`), or only whether it is open: `None`
+/// once it closed, `Some(None)` while a start runs or when not looked at.
+type Watch = Box<dyn Fn(bool) -> Option<Option<Point>> + Send + Sync>;
 
 /// The torrent a fetch started, with its engine, for the pause at its stop.
 type Started = Arc<Mutex<Option<(Engine, TorrentHandle)>>>;
@@ -65,13 +65,19 @@ impl Lane {
         state: Weak<S>,
         point: fn(&S) -> Option<Point>,
     ) {
-        lock(&self.plays).push(Box::new(move || state.upgrade().map(|s| point(&s))));
+        let mut plays = lock(&self.plays);
+        // Closed ones go here too, with no playback's lock taken: the lane
+        // may never look.
+        plays.retain(|watch| watch(false).is_some());
+        plays.push(Box::new(move |look| {
+            state.upgrade().map(|s| if look { point(&s) } else { None })
+        }));
     }
 
     /// The open playbacks' points; closed ones go.
     fn points(&self) -> Vec<Option<Point>> {
         let mut points = Vec::new();
-        lock(&self.plays).retain(|watch| watch().map(|p| points.push(p)).is_some());
+        lock(&self.plays).retain(|watch| watch(true).map(|p| points.push(p)).is_some());
         points
     }
 
@@ -273,4 +279,22 @@ async fn look(core: &Core, hash: &str) -> Look {
         }
     }
     Look::Fetch
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A closed playback's watch goes at the next one's, though the lane
+    /// never looked.
+    #[test]
+    fn closed_playbacks_go_without_a_look() {
+        let lane = Lane::default();
+        let first = Arc::new(());
+        lane.watch(Arc::downgrade(&first), |_| None);
+        drop(first);
+        let second = Arc::new(());
+        lane.watch(Arc::downgrade(&second), |_| None);
+        assert_eq!(lock(&lane.plays).len(), 1);
+    }
 }
