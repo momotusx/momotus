@@ -11,7 +11,8 @@
 // throttling (none on a TV), --reps repeats the walk (reloading --url each time), --label names the rows.
 // --walk: `full` (the shared walk), `down` (Home Down twelve times, a press every 600 ms), or `hold` (Down held on Home:
 // --hold-keys repeats every --repeat-ms, sent as a remote does without waiting on the page, then the release; one row per
-// rep with the frame rate and frame times while held, and the focus moves the page made after the release).
+// rep with the frame rate and frame times while held, and the focus moves the page made after the release). --draws
+// adds the frames the compositor drew while held (a trace; see `drawn`).
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -30,6 +31,7 @@ const { values: opt } = parseArgs({
     walk: { type: "string", default: "full" },
     "hold-keys": { type: "string", default: "30" },
     "repeat-ms": { type: "string", default: "50" },
+    draws: { type: "boolean", default: false },
     out: { type: "string", default: "nav-walk.jsonl" },
   },
 });
@@ -142,11 +144,35 @@ const HOLD = `(() => {
   requestAnimationFrame(loop);
 })()`;
 
+// --draws: the frames the compositor drew while Down was held (first keydown to the release), from DevTools' DrawFrame.
+// A move the compositor runs (webOS's slide, focus/dom.ts) goes on in these while the main thread is busy, which the
+// page's own frame clock above cannot see. A scroll the main thread drives moves only in the page's frames: draws also
+// count frames that only finished raster there.
+function drawn(trace: T[]) {
+  const keys = trace.filter((e) => e.name === "EventDispatch" && /^key(down|up)$/.test(e.args?.data?.type)).sort((a, b) => a.ts - b.ts);
+  const from = keys.find((e) => e.args.data.type === "keydown")?.ts ?? 0;
+  const to = keys.filter((e) => e.args.data.type === "keyup").pop()?.ts ?? 0;
+  const draws = trace.filter((e) => e.name === "DrawFrame" && e.ts >= from && e.ts <= to).map((e) => e.ts).sort((a, b) => a - b);
+  const gaps = draws.slice(1).map((t, i) => (t - (draws[i] as number)) / 1000).sort((a, b) => a - b);
+  const q = (p: number) => gaps[Math.max(0, Math.ceil(gaps.length * p) - 1)] ?? 0;
+  const r1 = (x: number) => Math.round(x * 10) / 10;
+  return { drawFps: r1(draws.length / (Math.max(1, to - from) / 1e6)), drawGapP90Ms: r1(q(0.9)), drawGapMaxMs: r1(q(1)) };
+}
+
 async function hold(c: Cdp, rep: number) {
   const n = Number(opt["hold-keys"]);
   const every = Number(opt["repeat-ms"]);
   const base = { key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, nativeVirtualKeyCode: 40 };
   await c.eval(HOLD);
+  const trace: T[] = [];
+  const collect = (e: Ev) => e.method === "Tracing.dataCollected" && trace.push(...e.params.value);
+  if (opt.draws) {
+    c.on.push(collect);
+    await c.send("Tracing.start", {
+      traceConfig: { recordMode: "recordAsMuchAsPossible", includedCategories: ["devtools.timeline", "disabled-by-default-devtools.timeline.frame", "__metadata"] },
+      transferMode: "ReportEvents",
+    });
+  }
   const sent: Promise<unknown>[] = [];
   for (let i = 0; i < n; i++) {
     sent.push(c.send("Input.dispatchKeyEvent", { type: "rawKeyDown", autoRepeat: i > 0, ...base }));
@@ -156,6 +182,12 @@ async function hold(c: Cdp, rep: number) {
   sent.push(c.send("Input.dispatchKeyEvent", { type: "keyUp", ...base }));
   await Promise.allSettled(sent);
   await sleep(3000);
+  if (opt.draws) {
+    const done = c.next("Tracing.tracingComplete", 300_000);
+    await c.send("Tracing.end");
+    await done;
+    c.on = c.on.filter((f) => f !== collect);
+  }
   const h: { frames: number[]; moves: number[]; keys: number; offset: number } = await c.eval("(window.__hold.run = false, window.__hold)");
   const released = releasedWall - h.offset;
   // While held: from the first move to the release, or to the last move when the page was still moving after it.
@@ -171,6 +203,7 @@ async function hold(c: Cdp, rep: number) {
     keysSeen: h.keys, moves: h.moves.length, heldMs: Math.round(to - from), fps: r1(gaps.length / (Math.max(1, to - from) / 1000)),
     frameP50Ms: r1(q(0.5)), frameP90Ms: r1(q(0.9)), frameGapMaxMs: r1(Math.max(0, ...gaps)), framesOver33: gaps.filter((g) => g > 33.4).length,
     movesAfterRelease: after.length, settleMs: after.length ? Math.round((after[after.length - 1] as number) - released) : 0,
+    ...(opt.draws ? drawn(trace) : {}),
   })}\n`);
   console.log(`${opt.label} x${rate} rep ${rep}: hold, ${h.moves.length} moves for ${n} keys, ${after.length} after the release`);
 }
