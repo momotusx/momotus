@@ -1138,19 +1138,8 @@ private fun AppNav(
                                         } else {
                                             null
                                         },
-                                    onNext = { next, binge ->
-                                        replacePlayer(
-                                            route,
-                                            Route.Player(
-                                                route.kind,
-                                                route.id,
-                                                next.videoId,
-                                                route.title,
-                                                key = null,
-                                                binge = binge,
-                                            ),
-                                        )
-                                    },
+                                    // Its Versions are the ones the player held open since Ready (nextToHold).
+                                    onNext = { next, binge -> replacePlayer(route, nextRoute(route, next, binge)) },
                                     // The same video and Versions view, the offered version's key.
                                     // Another version mid-play goes on from where it was, never from the start again.
                                     onOffer = { key -> replacePlayer(route, route.copy(key = key, startOver = false)) },

@@ -41,6 +41,7 @@ class VersionsHolder(
     private val views = mutableStateMapOf<VersionsKey, VersionsView>()
     private val opening = HashMap<VersionsKey, Job>()
     private val recent = ArrayList<VersionsKey>()
+    private val held = HashSet<VersionsKey>()
 
     /** What the open title page knows of its videos (runtime, dates), sent when a view for one of them opens. */
     private var facts: Map<String, TitleFacts> = emptyMap()
@@ -53,10 +54,28 @@ class VersionsHolder(
     fun view(key: VersionsKey): VersionsView? = views[key]
 
     fun use(key: VersionsKey) {
+        held.remove(key)
         recent.remove(key)
         recent.add(key)
         if (key !in views && key !in opening) opening[key] = scope.launch { open(key) }
-        while (recent.size > MAX_OPEN) close(recent.first())
+        while (recent.count { it !in held } > MAX_OPEN) close(recent.first { it !in held })
+    }
+
+    /**
+     * Opens [key] for a play still to come (the next episode's, plans/idle-prefetch.md 2.1) outside the [MAX_OPEN]
+     * count, so it never closes the playing video's view or the title page's. A screen's [use] takes it over; a
+     * view a screen already uses is left as it is.
+     */
+    fun hold(key: VersionsKey) {
+        if (key in recent) return
+        held.add(key)
+        recent.add(key)
+        opening[key] = scope.launch { open(key) }
+    }
+
+    /** Closes a view [hold] opened, unless a screen has used it since. */
+    fun release(key: VersionsKey) {
+        if (key in held) close(key)
     }
 
     private suspend fun open(key: VersionsKey) {
@@ -86,6 +105,7 @@ class VersionsHolder(
     }
 
     private fun close(key: VersionsKey) {
+        held.remove(key)
         recent.remove(key)
         opening.remove(key)?.cancel()
         views.remove(key)?.close()
