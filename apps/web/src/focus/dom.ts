@@ -123,7 +123,48 @@ export function spring(a: Axis, dt: number): boolean {
   return true;
 }
 
+// webOS (plans/webos-smooth.md 2): Chromium 79 runs a scroller's every scroll on the main thread there, so each frame
+// of a glide repainted the page and fired its scroll listeners. A scroller whose one child is marked `data-slide`
+// (composited by theme/webos.css) instead jumps to its aim at once and its content slides there in a transform the
+// compositor runs; a new aim starts from wherever the slide has the content then.
+const SLIDE_MS = 300;
+const SLIDE_EASE = "cubic-bezier(0.22, 1, 0.36, 1)"; // tokens.css --ease
+const slides = new WeakMap<HTMLElement, Animation>();
+const slider = (el: HTMLElement) => {
+  const c = el.firstElementChild;
+  return isWebOS() && c instanceof HTMLElement && c.hasAttribute("data-slide") ? c : null;
+};
+/** Where a slide has the scroller's content now, from where the scroll puts it (content pixels). */
+function shift(el: HTMLElement): { x: number; y: number } {
+  const a = slides.get(el);
+  const c = el.firstElementChild;
+  if (!a || a.playState !== "running" || !c) return { x: 0, y: 0 };
+  const m = /^matrix\((.+)\)$/.exec(getComputedStyle(c).transform)?.[1]?.split(",").map(Number) ?? [];
+  return { x: m[4] || 0, y: m[5] || 0 };
+}
+
+export function slide(el: HTMLElement, content: HTMLElement, to: { left?: number; top?: number }) {
+  const now = shift(el);
+  const [left, top] = [el.scrollLeft, el.scrollTop];
+  slides.get(el)?.cancel();
+  slides.delete(el);
+  el.scrollTo({ left: to.left ?? left, top: to.top ?? top, behavior: "instant" });
+  const dx = el.scrollLeft - left + now.x;
+  const dy = el.scrollTop - top + now.y;
+  // A far jump (more than three screens) and reduced motion land at once, as the glide does.
+  if (reducedMotion() || Math.abs(dx) > 3 * el.clientWidth || Math.abs(dy) > 3 * el.clientHeight) return;
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+  const a = content.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0px, 0px)" }], {
+    duration: SLIDE_MS,
+    easing: SLIDE_EASE,
+  });
+  slides.set(el, a);
+  a.onfinish = () => slides.get(el) === a && slides.delete(el);
+}
+
 function glide(el: HTMLElement, to: { left?: number; top?: number }) {
+  const content = slider(el);
+  if (content) return slide(el, content, to);
   // A snapping scroller (the phone's rows) pulls every step back to a snap point: the browser's own
   // smooth scroll lands it.
   if (getComputedStyle(el).scrollSnapType !== "none") {
@@ -211,7 +252,10 @@ export function reveal(el: HTMLElement) {
   const row = el.closest<HTMLElement>("[data-row]");
   const block = row && page.contains(row) && fits(row) ? row : el;
   const [above, below] = margins(block);
-  const b = block.getBoundingClientRect();
+  // A slide under way has the content off its scroll position: rects count from where the scroll puts it.
+  const lag = shift(page).y * k;
+  const r = block.getBoundingClientRect();
+  const b = { top: r.top - lag, bottom: r.bottom - lag, height: r.height };
   // Where the block will sit once the page's glide lands.
   const ahead = (aim(page).top - page.scrollTop) * k;
   const top = b.top - ahead;

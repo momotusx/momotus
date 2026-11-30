@@ -331,99 +331,102 @@ export default function Home() {
       inert={(nativeInert && !homeHere()) || undefined}
     >
       <main class="page" data-vscroll ref={attach}>
-        {/* A deletion, the account gone, a new device: first, before the hero, never kept for later. */}
-        <AccountCard top />
-        <HeroCarousel heroes={home.heroes} waiting={waiting()} />
+        {/* webOS slides this, not the page's scroll, to a new row (focus/dom.ts, glide). */}
+        <div class="home-body" data-slide>
+          {/* A deletion, the account gone, a new device: first, before the hero, never kept for later. */}
+          <AccountCard top />
+          <HeroCarousel heroes={home.heroes} waiting={waiting()} />
 
-        {/* With no row to follow, the account's notices sit under the hero. */}
-        <Show when={home.rows.length === 0}>
-          <AccountCard />
-        </Show>
+          {/* With no row to follow, the account's notices sit under the hero. */}
+          <Show when={home.rows.length === 0}>
+            <AccountCard />
+          </Show>
 
-        <Show when={home.status.state === "failed" && home.status}>
-          {(s) => (
+          <Show when={home.status.state === "failed" && home.status}>
+            {(s) => (
+              <section class="problem home-problem">
+                <CircleAlert aria-hidden class="problem-icon" />
+                <h2>Momotus cannot reach its core</h2>
+                <p>{"reason" in s() ? (s() as { reason: string }).reason : ""}</p>
+                <button class="btn primary" data-f="home:retry" data-autofocus onClick={() => location.reload()}>
+                  <RefreshCw aria-hidden />
+                  Try again
+                </button>
+              </section>
+            )}
+          </Show>
+
+          {/* A kids profile's Home is its list: a grown-up fills it (plans/m11-kids.md 6.4). */}
+          <Show when={empty() && kidsSession(profiles())}>
+            <section class="problem home-problem">
+              <p>{kidsWords.empty}</p>
+            </section>
+          </Show>
+          <Show when={empty() && !kidsSession(profiles())}>
+            <section class="problem home-problem">
+              <h2>Home fills up from your addons</h2>
+              <p>{defaultsWords.emptyHome}</p>
+              <div class="acts">
+                {/* Past first run: the recommended addons to switch, not the first-run doors. */}
+                <A class="btn primary" href={addons.state.data?.fresh ? "/welcome" : "/welcome?step=2&review=1"} data-f="home:setup" data-autofocus>
+                  <Wrench aria-hidden />
+                  Set up Momotus
+                </A>
+                <A class="btn" href="/addons" data-f="home:addons">
+                  <Puzzle aria-hidden />
+                  Add an addon
+                </A>
+              </div>
+            </section>
+          </Show>
+
+          <Show
+            when={!hero() && allFailed(home.rows)}
+            fallback={
+              <>
+                {/* Under Continue Watching, or first when there is none; an empty
+                    Home already offers Set up Momotus, so not beside it. */}
+                <Show when={!hasContinue() && !empty()}>
+                  <DefaultsCard />
+                </Show>
+                <For each={home.rows}>
+                  {(row, i) => (
+                    <>
+                      {/* A Continue Watching whose every title was just removed leaves with them. */}
+                      <Show when={row.rowId !== CONTINUE_ROW || row.tiles.length === 0 || shown(row).tiles.length > 0}>
+                        {/* Home opens at its top, where the hero leaves room for a row or two: the rows past those start far. */}
+                        <Row row={shown(row)} root={page} onRetry={retryHomeRow} startNear={i() < 3} />
+                      </Show>
+                      {/* Shown Home only: under a title the title page has its own, and two Undo buttons are one too many. */}
+                      <Show when={i() === 0 && row.rowId === CONTINUE_ROW && homeHere()}>
+                        <RemovalNote />
+                      </Show>
+                      {/* The account's notices and the defaults card come after the first row, never over the
+                          hero's art or between it and the row that rises into it (as Android's TV Home). */}
+                      <Show when={i() === 0}>
+                        <AccountCard />
+                        <UpdateNote />
+                      </Show>
+                      <Show when={i() === 0 && row.rowId === CONTINUE_ROW}>
+                        <DefaultsCard />
+                      </Show>
+                    </>
+                  )}
+                </For>
+              </>
+            }
+          >
             <section class="problem home-problem">
               <CircleAlert aria-hidden class="problem-icon" />
-              <h2>Momotus cannot reach its core</h2>
-              <p>{"reason" in s() ? (s() as { reason: string }).reason : ""}</p>
-              <button class="btn primary" data-f="home:retry" data-autofocus onClick={() => location.reload()}>
+              <h2>Home could not load</h2>
+              <p>None of your addons answered. Check the network, then try again.</p>
+              <button class="btn primary" data-f="home:retry-lanes" data-autofocus onClick={() => location.reload()}>
                 <RefreshCw aria-hidden />
                 Try again
               </button>
             </section>
-          )}
-        </Show>
-
-        {/* A kids profile's Home is its list: a grown-up fills it (plans/m11-kids.md 6.4). */}
-        <Show when={empty() && kidsSession(profiles())}>
-          <section class="problem home-problem">
-            <p>{kidsWords.empty}</p>
-          </section>
-        </Show>
-        <Show when={empty() && !kidsSession(profiles())}>
-          <section class="problem home-problem">
-            <h2>Home fills up from your addons</h2>
-            <p>{defaultsWords.emptyHome}</p>
-            <div class="acts">
-              {/* Past first run: the recommended addons to switch, not the first-run doors. */}
-              <A class="btn primary" href={addons.state.data?.fresh ? "/welcome" : "/welcome?step=2&review=1"} data-f="home:setup" data-autofocus>
-                <Wrench aria-hidden />
-                Set up Momotus
-              </A>
-              <A class="btn" href="/addons" data-f="home:addons">
-                <Puzzle aria-hidden />
-                Add an addon
-              </A>
-            </div>
-          </section>
-        </Show>
-
-        <Show
-          when={!hero() && allFailed(home.rows)}
-          fallback={
-            <>
-              {/* Under Continue Watching, or first when there is none; an empty
-                  Home already offers Set up Momotus, so not beside it. */}
-              <Show when={!hasContinue() && !empty()}>
-                <DefaultsCard />
-              </Show>
-              <For each={home.rows}>
-                {(row, i) => (
-                  <>
-                    {/* A Continue Watching whose every title was just removed leaves with them. */}
-                    <Show when={row.rowId !== CONTINUE_ROW || row.tiles.length === 0 || shown(row).tiles.length > 0}>
-                      {/* Home opens at its top, where the hero leaves room for a row or two: the rows past those start far. */}
-                      <Row row={shown(row)} root={page} onRetry={retryHomeRow} startNear={i() < 3} />
-                    </Show>
-                    {/* Shown Home only: under a title the title page has its own, and two Undo buttons are one too many. */}
-                    <Show when={i() === 0 && row.rowId === CONTINUE_ROW && homeHere()}>
-                      <RemovalNote />
-                    </Show>
-                    {/* The account's notices and the defaults card come after the first row, never over the
-                        hero's art or between it and the row that rises into it (as Android's TV Home). */}
-                    <Show when={i() === 0}>
-                      <AccountCard />
-                      <UpdateNote />
-                    </Show>
-                    <Show when={i() === 0 && row.rowId === CONTINUE_ROW}>
-                      <DefaultsCard />
-                    </Show>
-                  </>
-                )}
-              </For>
-            </>
-          }
-        >
-          <section class="problem home-problem">
-            <CircleAlert aria-hidden class="problem-icon" />
-            <h2>Home could not load</h2>
-            <p>None of your addons answered. Check the network, then try again.</p>
-            <button class="btn primary" data-f="home:retry-lanes" data-autofocus onClick={() => location.reload()}>
-              <RefreshCw aria-hidden />
-              Try again
-            </button>
-          </section>
-        </Show>
+          </Show>
+        </div>
       </main>
     </div>
   );
