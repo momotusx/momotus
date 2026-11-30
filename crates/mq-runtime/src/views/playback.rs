@@ -4028,16 +4028,14 @@ fn torrent_id(hash: &str) -> String {
 }
 
 /// Where this playback reads, for the prepare lane (plans/idle-prefetch.md
-/// 2.2): none while a start runs, before it plays past its start, or with
-/// its duration unknown.
+/// 2.2): none while a start runs, before it plays past its start, with its
+/// duration unknown, after a seek until it plays on (its window starts at
+/// a point the last report does not name yet), and during a stall.
 #[cfg(feature = "torrent")]
 fn play_point(state: &Mutex<State>) -> Option<crate::prepare::Point> {
     let s = lock(state);
     let (torrent, file, len) = s.rate_of?;
-    let (at, dur) = s.last?;
-    if s.snapshot.phase != PlaybackPhase::Ready || !s.progressed || dur == 0 {
-        return None;
-    }
+    let (at, dur) = s.last.filter(|_| plays_on(&s))?;
     let hashes = s
         .candidates
         .iter()
@@ -4055,6 +4053,19 @@ fn play_point(state: &Mutex<State>) -> Option<crate::prepare::Point> {
         len,
         hashes,
     })
+}
+
+/// `play_point`'s rule: Ready, past its start, its duration known, and
+/// neither just after a seek nor in a stall.
+#[cfg(any(test, feature = "torrent"))]
+fn plays_on(s: &State) -> bool {
+    let seeking = !s.advancing && !s.paused;
+    let stalled = s.stall_on == Some(s.stall);
+    s.snapshot.phase == PlaybackPhase::Ready
+        && s.progressed
+        && s.last.is_some_and(|(_, dur)| dur > 0)
+        && !seeking
+        && !stalled
 }
 
 /// Starts the metadata of the next torrent candidate after the one opening
@@ -6461,6 +6472,34 @@ pub(crate) fn kept_stream(core: &Core, item_id: &str, key: &str) -> Option<Parse
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The prepare lane reads a play's point only once it plays on past its
+    /// start; a seek, a stall or a new start hide it until it plays on.
+    #[test]
+    fn the_play_point_shows_only_while_it_plays_on() {
+        let mut s = State::new(Vec::new(), None);
+        assert!(!plays_on(&s), "nothing plays");
+        s.last = Some((30_000, 100_000));
+        s.snapshot.phase = PlaybackPhase::Ready;
+        assert!(!plays_on(&s), "still in its start");
+        s.progressed = true;
+        s.advancing = true;
+        assert!(plays_on(&s));
+        s.advancing = false;
+        assert!(!plays_on(&s), "a seek");
+        s.paused = true;
+        assert!(plays_on(&s), "a pause keeps its point");
+        s.paused = false;
+        s.advancing = true;
+        s.stall_on = Some(s.stall);
+        assert!(!plays_on(&s), "a stall");
+        s.stall_on = None;
+        s.last = Some((30_000, 0));
+        assert!(!plays_on(&s), "its duration unknown");
+        s.last = Some((30_000, 100_000));
+        s.snapshot.phase = PlaybackPhase::Resolving;
+        assert!(!plays_on(&s), "another start");
+    }
 
     /// A stutter through `State::stall_begins` and `stall_ends` on a
     /// synthetic clock: `stalls` stalls of `stall` after each `play_ms` of

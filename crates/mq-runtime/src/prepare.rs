@@ -1,14 +1,17 @@
 //! Idle moments prepare playback (plans/idle-prefetch.md 2.2, 2.3.1): one
-//! torrent at a time fetches the start of what is likely to play next (the
-//! resume of a title played here before) and yields to every playback.
+//! torrent at a time fetches what Play would wait on for the resume of a
+//! title played here before, and yields to every playback.
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use mq_engine::{Engine, TorrentHandle};
+use mq_engine::{Engine, EngineError, TorrentHandle};
 use mq_library::Authorization;
 
 use crate::Core;
+use crate::core::WeakCore;
 use crate::views::playback::{KeptTorrent, held_here, kept_torrent};
 
 /// How often a running fetch looks at the playbacks: a start or a readahead
@@ -16,13 +19,18 @@ use crate::views::playback::{KeptTorrent, held_here, kept_torrent};
 const LOOK: Duration = Duration::from_millis(40);
 /// How often a waiting fetch looks again.
 const WAIT: Duration = Duration::from_secs(1);
-/// The container index at the file's end.
-const TAIL: u64 = 4 << 20;
+/// A play's readahead this close to its target lets a waiting fetch go on
+/// once it stayed there this long; under it a running fetch pauses.
+const DWELL: Duration = Duration::from_secs(5);
+/// A fetch that waited this long for its turn gives up.
+const WAIT_FOR: Duration = Duration::from_secs(10 * 60);
 /// A fetch not finished after this much fetching gives up: a swarm with no
 /// peer does not keep a torrent running on an idle device.
 const FETCH_FOR: Duration = Duration::from_secs(120);
+/// A torrent whose fetch gave up or failed is not asked again for this long.
+const BACKOFF: Duration = Duration::from_secs(30 * 60);
 
-/// Where an open playback reads, once it plays past its start.
+/// Where an open playback reads, once it plays on past its start.
 pub(crate) struct Point {
     pub(crate) torrent: TorrentHandle,
     pub(crate) file: usize,
@@ -37,20 +45,38 @@ pub(crate) struct Point {
 /// once it closed, `Some(None)` while a start runs or when not looked at.
 type Watch = Box<dyn Fn(bool) -> Option<Option<Point>> + Send + Sync>;
 
-/// The torrent a fetch started, with its engine, for the pause at its stop.
+/// The torrent a fetch added, with its engine, for the pause at its stop.
 type Started = Arc<Mutex<Option<(Engine, TorrentHandle)>>>;
 
-/// The device's one prepared torrent and the playbacks it yields to.
-#[derive(Default)]
+/// The device's one prepared torrent, the playbacks it yields to, and the
+/// torrents it gave up on.
 pub(crate) struct Lane {
     plays: Mutex<Vec<Watch>>,
     prepared: Mutex<Option<Prepared>>,
+    backoff: Mutex<HashMap<String, mq_rt::StdInstant>>,
+    /// `FETCH_FOR` and `BACKOFF` in milliseconds (tests shorten them).
+    fetch_ms: AtomicU64,
+    backoff_ms: AtomicU64,
+}
+
+impl Default for Lane {
+    fn default() -> Self {
+        Self {
+            plays: Mutex::default(),
+            prepared: Mutex::default(),
+            backoff: Mutex::default(),
+            fetch_ms: AtomicU64::new(FETCH_FOR.as_millis() as u64),
+            backoff_ms: AtomicU64::new(BACKOFF.as_millis() as u64),
+        }
+    }
 }
 
 struct Prepared {
     hash: String,
     started: Started,
     task: mq_rt::JoinHandle<()>,
+    /// Where its stop's pause runs, from any thread.
+    rt: tokio::runtime::Handle,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -87,29 +113,46 @@ impl Lane {
             old.stop();
         }
     }
+
+    fn backed_off(&self, hash: &str) -> bool {
+        let wait = Duration::from_millis(self.backoff_ms.load(Ordering::Relaxed));
+        lock(&self.backoff)
+            .get(hash)
+            .is_some_and(|at| at.elapsed() < wait)
+    }
+
+    fn back_off(&self, hash: &str) {
+        let mut backoff = lock(&self.backoff);
+        // ponytail: dropped whole at 256 hashes; a device gives up on few.
+        if backoff.len() >= 256 {
+            backoff.clear();
+        }
+        backoff.insert(hash.to_owned(), mq_rt::StdInstant::now());
+    }
 }
 
 impl Prepared {
     fn stop(self) {
         self.task.abort();
-        let Ok(rt) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
-        rt.spawn(async move {
+        let (task, started) = (self.task, self.started);
+        self.rt.spawn(async move {
             // Its ranges close as the task ends; then nothing holds it.
-            let _ = self.task.await;
-            let started = lock(&self.started).take();
-            if let Some((engine, torrent)) = started {
+            let _ = task.await;
+            let added = lock(&started).take();
+            if let Some((engine, torrent)) = added {
                 let _ = engine.pause_idle(torrent).await;
             }
         });
     }
 }
 
-/// What the lane does now.
+/// What the lane may do now.
 #[derive(Debug, PartialEq)]
 enum Look {
+    /// Nothing plays, or every play's readahead is at its target.
     Fetch,
+    /// A play's readahead is within a tenth of its target.
+    Near,
     Wait,
     /// A playback may play this torrent: it is the playback's.
     Leave,
@@ -117,10 +160,10 @@ enum Look {
 
 /// Prepares the resume of `video_id` of `item_id` (Continue Watching's
 /// first item as Home shows, a title page's resume): when its torrent
-/// played here before and this device does not hold that start, the start
-/// and the file's tail are fetched once nothing else needs the network,
-/// then the torrent pauses. In Incognito and on kids profiles the lane
-/// stops instead.
+/// played here before (its details kept) and this device does not hold
+/// what Play waits on there, that is fetched once nothing else needs the
+/// network, then the torrent pauses. In Incognito and on kids profiles
+/// the lane stops instead.
 pub async fn prepare(core: &Core, kind: &str, item_id: &str, video_id: &str) {
     let lane = core.prepare_lane();
     if core.incognito() || core.policy().kids() {
@@ -133,11 +176,11 @@ pub async fn prepare(core: &Core, kind: &str, item_id: &str, video_id: &str) {
     let Some(kept) = kept_torrent(core, item_id, video_id) else {
         return;
     };
-    let busy = lock(&lane.prepared)
-        .as_ref()
-        .is_some_and(|p| p.hash == kept.hash && !p.task.is_finished());
+    if lane.backed_off(&kept.hash) || runs(lane, &kept.hash) {
+        return;
+    }
     // Held here already, or its details are not (that add would ask peers).
-    if busy || held_here(core, &kept).await != Some(false) {
+    if held_here(core, &kept).await != Some(false) {
         return;
     }
     // This prepare's own check, as a playback's: a hold placed after it is
@@ -148,9 +191,21 @@ pub async fn prepare(core: &Core, kind: &str, item_id: &str, video_id: &str) {
     else {
         return;
     };
+    let Ok(rt) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    // One check and one replace under one lock: two asks for the same
+    // torrent start one fetch.
+    let mut slot = lock(&lane.prepared);
+    if slot
+        .as_ref()
+        .is_some_and(|p| p.hash == kept.hash && !p.task.is_finished())
+    {
+        return;
+    }
     let started = Started::default();
-    let task = mq_rt::spawn(fetch(
-        core.clone(),
+    let task = rt.spawn(fetch(
+        core.downgrade(),
         kept.clone(),
         generation,
         started.clone(),
@@ -159,10 +214,18 @@ pub async fn prepare(core: &Core, kind: &str, item_id: &str, video_id: &str) {
         hash: kept.hash,
         started,
         task,
+        rt,
     };
-    if let Some(old) = lock(&lane.prepared).replace(new) {
+    if let Some(old) = slot.replace(new) {
         old.stop();
     }
+}
+
+/// A fetch of `hash` runs now.
+fn runs(lane: &Lane, hash: &str) -> bool {
+    lock(&lane.prepared)
+        .as_ref()
+        .is_some_and(|p| p.hash == hash && !p.task.is_finished())
 }
 
 /// The torrent the lane prepares now, while its fetch runs (tests).
@@ -182,69 +245,172 @@ pub fn starting(core: &Core) -> Arc<()> {
     guard
 }
 
-/// Fetches `kept`'s start and tail whenever the lane may, pausing the
-/// torrent the moment it may not, and at the end.
-async fn fetch(core: Core, kept: KeptTorrent, generation: u64, started: Started) {
-    let mut left = FETCH_FOR;
+/// Tests: a playback playing `file` of `torrent` (`len` bytes) at `pos`
+/// until the guard drops.
+#[doc(hidden)]
+pub fn playing_at(core: &Core, torrent: TorrentHandle, file: usize, pos: u64, len: u64) -> Arc<()> {
+    let guard = Arc::new(());
+    let weak = Arc::downgrade(&guard);
+    lock(&core.prepare_lane().plays).push(Box::new(move |look| {
+        weak.upgrade().map(|_| {
+            look.then(|| Point {
+                torrent,
+                file,
+                pos,
+                len,
+                hashes: Vec::new(),
+            })
+        })
+    }));
+    guard
+}
+
+/// Tests: the fetch's give-up and the backoff after it.
+#[doc(hidden)]
+pub fn set_times_for_tests(core: &Core, fetch_for: Duration, backoff: Duration) {
+    let lane = core.prepare_lane();
+    lane.fetch_ms
+        .store(fetch_for.as_millis() as u64, Ordering::Relaxed);
+    lane.backoff_ms
+        .store(backoff.as_millis() as u64, Ordering::Relaxed);
+}
+
+/// Fetches `kept` whenever the lane may, pausing the torrent the moment it
+/// may not and at the end; one that gives up or fails backs off.
+async fn fetch(weak: WeakCore, kept: KeptTorrent, generation: u64, started: Started) {
+    if !rounds(&weak, &kept, generation, &started).await
+        && let Some(core) = weak.upgrade()
+    {
+        core.prepare_lane().back_off(&kept.hash);
+    }
+}
+
+/// Whether `kept`'s start is held at the end.
+async fn rounds(weak: &WeakCore, kept: &KeptTorrent, generation: u64, started: &Started) -> bool {
+    let Some(mut left) = weak
+        .upgrade()
+        .map(|c| Duration::from_millis(c.prepare_lane().fetch_ms.load(Ordering::Relaxed)))
+    else {
+        return false;
+    };
     loop {
-        match look(&core, &kept.hash).await {
-            Look::Leave => return,
-            Look::Wait => {
-                mq_rt::sleep(WAIT).await;
-                continue;
-            }
-            Look::Fetch => {}
+        if !turn(weak, &kept.hash).await {
+            return false;
         }
-        let Ok(engine) = core.torrent_engine().await else {
-            return;
+        let Some(core) = weak.upgrade() else {
+            return false;
         };
-        // Known already, or from its kept details: no peer is asked.
-        let Ok(torrent) = engine.add_magnet(&kept.hash, &[], &[]).await else {
-            return;
-        };
-        *lock(&started) = Some((engine.clone(), torrent));
-        let profile = core.profile();
-        if let Err(e) = engine.release_hold(torrent, profile, generation).await {
-            tracing::debug!("prepared torrent hold: {e}");
-        }
         let begun = mq_rt::Instant::now();
-        let reads = async {
-            let reader = engine.open_reader(torrent, profile, kept.file).await?;
-            let len = reader.len();
-            let head_end = (kept.at + engine.blocking_bytes()).min(len);
-            let mut head = reader.range(kept.at, Some(head_end)).await?;
-            let mut tail = reader.range(len.saturating_sub(TAIL), None).await?;
-            head.ready().await?;
-            tokio::io::copy(&mut tail, &mut tokio::io::sink()).await?;
-            Ok::<_, mq_engine::EngineError>(())
-        };
+        // The add, the file choice and the reads all yield and time out.
         let done = tokio::select! {
-            read = mq_rt::timeout(left, reads) => Some(read.ok().and_then(Result::ok).is_some()),
+            r = mq_rt::timeout(left, round(&core, kept, generation, started)) => {
+                Some(matches!(r, Ok(Ok(true))))
+            }
             look = yields(&core, &kept.hash) => (look == Look::Leave).then_some(false),
         };
         // At once, whichever ended: a read left open is an anchor the
         // scheduler keeps reading around.
-        let _ = engine.pause_idle(torrent).await;
+        let added = lock(started).clone();
+        if let Some((engine, torrent)) = added {
+            let _ = engine.pause_idle(torrent).await;
+        }
         left = left.saturating_sub(begun.elapsed());
-        if done.is_some() || left.is_zero() {
-            return;
+        match done {
+            Some(held) => return held,
+            None if left.is_zero() => return false,
+            None => {}
         }
     }
 }
 
-/// Resolves once the lane may not fetch.
+/// One fetch: the torrent from what this device knows of it (no peer is
+/// asked for its details), its file chosen with no budget round, then what
+/// Play waits on for this resume (`open_torrent`: the resume point's
+/// blocking window and the index, and the head's blocking window). Whether
+/// the start is held after it.
+async fn round(
+    core: &Core,
+    kept: &KeptTorrent,
+    generation: u64,
+    started: &Started,
+) -> Result<bool, EngineError> {
+    let Ok(engine) = core.torrent_engine().await else {
+        return Ok(false);
+    };
+    // Never into the disk's reserve.
+    if engine
+        .free()
+        .is_some_and(|free| free < mq_engine::RESERVE_BYTES)
+    {
+        return Ok(false);
+    }
+    let Some(torrent) = engine.add_known(&kept.hash).await else {
+        return Ok(false);
+    };
+    *lock(started) = Some((engine.clone(), torrent));
+    let profile = core.profile();
+    if let Err(e) = engine.release_hold(torrent, profile, generation).await {
+        tracing::debug!("prepared torrent hold: {e}");
+    }
+    engine.select_idle(torrent, profile, kept.file).await?;
+    let reader = engine.open_reader(torrent, profile, kept.file).await?;
+    let blocking = engine.blocking_bytes();
+    let at = Some(kept.at).filter(|&at| at > blocking);
+    let mut from = match at {
+        Some(at) => Some(reader.range(at, None).await?),
+        None => None,
+    };
+    let mut head = reader.range(0, at.map(|_| blocking)).await?;
+    if let Some(from) = from.as_mut() {
+        from.ready().await?;
+    }
+    head.ready().await?;
+    drop((from, head));
+    Ok(held_here(core, kept).await == Some(true))
+}
+
+/// Waits for the lane's turn: nothing plays, or every play's readahead is
+/// at its target, or within a tenth of it for `DWELL`. False when the
+/// torrent is a playback's, the device went, or it waited `WAIT_FOR`.
+async fn turn(weak: &WeakCore, hash: &str) -> bool {
+    let begun = mq_rt::Instant::now();
+    let mut near: Option<mq_rt::Instant> = None;
+    loop {
+        let Some(core) = weak.upgrade() else {
+            return false;
+        };
+        match look(&core, hash).await {
+            Look::Fetch => return true,
+            Look::Near => {
+                if near.get_or_insert_with(mq_rt::Instant::now).elapsed() >= DWELL {
+                    return true;
+                }
+            }
+            Look::Wait => near = None,
+            Look::Leave => return false,
+        }
+        drop(core);
+        if begun.elapsed() >= WAIT_FOR {
+            return false;
+        }
+        mq_rt::sleep(WAIT).await;
+    }
+}
+
+/// Resolves once the lane may not fetch: a running fetch goes on near its
+/// target, so it does not flap around it.
 async fn yields(core: &Core, hash: &str) -> Look {
     loop {
         match look(core, hash).await {
-            Look::Fetch => mq_rt::sleep(LOOK).await,
+            Look::Fetch | Look::Near => mq_rt::sleep(LOOK).await,
             other => return other,
         }
     }
 }
 
-/// Whether the lane may fetch `hash` now: its setting is on, the link
-/// allows it, and every open playback plays past its start with its
-/// readahead at its target.
+/// What the lane may do with `hash` now: its setting is on, the link
+/// allows it, and every open playback plays on past its start with its
+/// readahead at (or near) its target.
 async fn look(core: &Core, hash: &str) -> Look {
     if !core.downloads().may_prepare() {
         return Look::Wait;
@@ -253,9 +419,11 @@ async fn look(core: &Core, hash: &str) -> Look {
     if points.is_empty() {
         return Look::Fetch;
     }
+    // A play with no engine plays from HTTP: its need is unknown.
     let Some(engine) = core.running_engine() else {
         return Look::Wait;
     };
+    let mut worst = Look::Fetch;
     for point in points {
         let Some(p) = point else {
             return Look::Wait;
@@ -271,14 +439,16 @@ async fn look(core: &Core, hash: &str) -> Look {
         else {
             return Look::Wait;
         };
-        // ponytail: a tenth of slack, as the readahead refills a piece
-        // behind the play; a hysteresis if the lane flaps.
-        let need = target.min(p.len.saturating_sub(p.pos)) / 10 * 9;
-        if engine.held_ahead(p.torrent, p.file, p.pos).await < need {
+        let need = target.min(p.len.saturating_sub(p.pos));
+        let held = engine.held_ahead(p.torrent, p.file, p.pos).await;
+        if held < need / 10 * 9 {
             return Look::Wait;
         }
+        if held < need {
+            worst = Look::Near;
+        }
     }
-    Look::Fetch
+    worst
 }
 
 #[cfg(test)]

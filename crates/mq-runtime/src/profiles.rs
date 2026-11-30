@@ -120,6 +120,9 @@ impl Core {
             && left != self.profile()
         {
             self.for_profile(&left).trakt_leave_profile();
+            // What the profile left was preparing is its own.
+            #[cfg(feature = "torrent")]
+            self.prepare_lane().stop();
         }
         Ok(self.device_library().set_active_profile(self.profile())?)
     }
