@@ -5,7 +5,7 @@ import Wrench from "lucide-solid/icons/wrench";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Sparkle from "lucide-solid/icons/sparkle";
 import ShieldAlert from "lucide-solid/icons/shield-alert";
-import { createEffect, createRenderEffect, createSignal, For, Match, on, onCleanup, type ParentProps, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createRenderEffect, createSignal, For, Match, on, onCleanup, type ParentProps, Show, Switch } from "solid-js";
 import { HeroCarousel } from "../components/hero";
 import { CONTINUE_ROW, leftOut, RemovalNote, Row, settleRemovals } from "../components/row";
 import { UpdateNote } from "../components/update-row";
@@ -23,6 +23,7 @@ import { accountWords as aw, activeProfile, needsSecondWayIn, type Card, cancelU
 import { Tick } from "./sign-in";
 import { cardOffer, defaultsWords } from "../lib/defaults";
 import { allFailed } from "../lib/rows";
+import { continueFirst, prepareKey } from "../lib/prepare";
 import { autoFocusSoon, inputCount } from "../focus/dom";
 import { form } from "../form";
 import { syncWords } from "../lib/words";
@@ -276,6 +277,12 @@ export default function Home() {
   // A title removed from Continue Watching is left out until its Undo passes and the core's row drops it.
   createEffect(() => home.status.state === "open" && settleRemovals(home.rows.find((r) => r.rowId === CONTINUE_ROW)?.tiles.map((t) => t.id) ?? []));
   const shown = (row: HomeRow) => (row.rowId === CONTINUE_ROW ? { ...row, tiles: row.tiles.filter((t) => !leftOut(t.id)) } : row);
+  // Continue Watching's first item: the core may load its resume while idle (plans/idle-prefetch.md 2.3.1).
+  const ready = createMemo(() => continueFirst(home.rows.map(shown)), null, { equals: (a, b) => prepareKey(a) === prepareKey(b) });
+  createEffect(() => {
+    const p = ready();
+    if (p) op("prepare", p).catch(() => {});
+  });
   const empty = () => home.status.state === "open" && home.rows.length === 0;
   const hero = () => home.heroes.length > 0;
   // Rows still on their way: only then is a missing hero still coming. When

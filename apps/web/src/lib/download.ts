@@ -283,6 +283,8 @@ export const downloadWords = {
   titleOffline: "Showing what's downloaded",
   smart: "Smart downloads",
   smartLine: "When you finish a downloaded episode, the next one downloads and the one you watched is deleted.",
+  prepare: "Get the next one ready",
+  prepareLine: "While you watch, Momotus finds the next episode's versions and loads the start of what you are likely to play next. Not on mobile data.",
   pick: "Pick the version to keep on this device",
   pickAction: "Download this version",
 };

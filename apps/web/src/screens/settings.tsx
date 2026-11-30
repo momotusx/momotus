@@ -10,6 +10,7 @@ import MonitorSmartphone from "lucide-solid/icons/monitor-smartphone";
 import Radio from "lucide-solid/icons/radio";
 import Rows3 from "lucide-solid/icons/rows-3";
 import SlidersHorizontal from "lucide-solid/icons/sliders-horizontal";
+import SkipForward from "lucide-solid/icons/skip-forward";
 import Sparkles from "lucide-solid/icons/sparkles";
 import Trash from "lucide-solid/icons/trash";
 import ArrowDownToLine from "lucide-solid/icons/arrow-down-to-line";
@@ -918,7 +919,8 @@ function ReportsRow() {
   );
 }
 
-/** Settings > Downloads (plans/offline-downloads.md 3.7): Smart downloads, the storage line and Delete
+/** Settings > Downloads (plans/offline-downloads.md 3.7): Smart downloads, Get the next one ready
+ * (plans/idle-prefetch.md 2.5), the storage line and Delete
  * all downloads with its inline confirmation. "Download on Wi-Fi only" is not offered: a browser sends
  * no cost flag, so its network is never metered. */
 function DownloadsSection() {
@@ -955,6 +957,30 @@ function DownloadsSection() {
               </span>
               <span class="dword" aria-hidden="true">
                 {s().settings.smart ? "On" : "Off"}
+              </span>
+            </button>
+            <button
+              class="drow"
+              role="switch"
+              aria-checked={s().settings.prepare}
+              data-f="settings:prepare"
+              onClick={() => {
+                setError(null);
+                op("setDownloadSettings", { prepare: !s().settings.prepare }).catch((e) => setError(reasonOf(e)));
+              }}
+            >
+              <span class="dlogo" aria-hidden="true">
+                <SkipForward />
+              </span>
+              <span class="dtext">
+                <b>{downloadWords.prepare}</b>
+                <small>{downloadWords.prepareLine}</small>
+              </span>
+              <span class="switch" aria-hidden="true">
+                <i />
+              </span>
+              <span class="dword" aria-hidden="true">
+                {s().settings.prepare ? "On" : "Off"}
               </span>
             </button>
           </div>
