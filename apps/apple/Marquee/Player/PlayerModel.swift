@@ -124,6 +124,12 @@ final class PlayerModel {
     /// The next episode's Versions, kept when nothing played so the end card can open them.
     private(set) var nextVersions: VersionsModel?
     private(set) var startingNext = false
+    /// The next episode's Versions, opened at the core's Ready and held while this one plays, with the binge group
+    /// they were opened for (plans/idle-prefetch.md 2.1).
+    private(set) var heldNext: VersionsModel?
+    @ObservationIgnored private var heldBinge: String?
+    /// The core's source was Ready once in this play; it stays true through a later failover.
+    @ObservationIgnored private var sourceReady = false
     /// Where Skip credits was pressed: Up Next shows from there, and seeking
     /// back before it hides the card again.
     private(set) var skippedAt: Int64?
@@ -601,18 +607,18 @@ final class PlayerModel {
         nextCancelled = true
     }
 
-    /// Opens Versions for the next episode with this stream's binge group and
-    /// plays its pick once it settles; if there is none, says so.
+    /// Plays the pick of the next episode's Versions, with this stream's binge group: the ones held since Ready
+    /// (`holdNext`), which have settled by now, else opened here; if there is none, says so.
     func playNext() async {
         guard let next, !startingNext else { return }
         startingNext = true
         defer { startingNext = false }
         report()
-        let current = route.target
-        let target = PlayTargetInfo(
-            kind: current.kind, itemId: current.itemId, videoId: next.videoId, title: current.title,
-            poster: current.poster, resumeMs: nil, season: next.season, episode: next.episode)
-        let model = VersionsModel(target: target, core: core, bingeGroup: playback?.bingeGroup)
+        let target = NextHold.target(current: route.target, next: next)
+        let binge = playback?.bingeGroup
+        let model = heldNext.flatMap { NextHold.serves($0.target, heldBinge, next: target, binge: binge) ? $0 : nil }
+            ?? VersionsModel(target: target, core: core, bingeGroup: binge)
+        heldNext = nil
         guard let pick = await model.settledPick() else {
             player.pause()
             nextVersions = model
@@ -625,7 +631,7 @@ final class PlayerModel {
         // The next episode gets its own start subtitle.
         route = choices.nextEpisode(pick)
         (loadedURL, rendered, firstFrameMs, playback, ended, nextCancelled, nextFailure, nextVersions) = (nil, false, nil, nil, false, false, nil, nil)
-        (loadedAttempt, stoppedAt, pendingStart) = (nil, nil, nil)
+        (loadedAttempt, stoppedAt, pendingStart, sourceReady) = (nil, nil, nil, false)
         (position, duration, skippedAt) = (0, 0, nil)
         heatHandled = false
         selectSubtitle(nil)
@@ -634,6 +640,32 @@ final class PlayerModel {
         // Floating in Picture in Picture there is no page to start the new
         // run: the model starts it, and a page brought back joins it.
         if floating { Task { await drive() } }
+    }
+
+    /// Opens the next episode's Versions at the core's Ready and keeps them while this one plays (the model's
+    /// life), so Next and autoplay take their settled pick at once (plans/idle-prefetch.md 2.1).
+    private func holdNext() {
+        // Next is taking the held ones over: nothing opens again for the episode it starts.
+        guard !startingNext else { return }
+        let target = NextHold.target(ready: sourceReady, current: route.target, next: next, downloaded: nextDownloaded)
+        let binge = playback?.bingeGroup
+        if let held = heldNext, let target, NextHold.serves(held.target, heldBinge, next: target, binge: binge) { return }
+        heldNext = nil
+        guard let target else { return }
+        let model = VersionsModel(target: target, core: core, bingeGroup: binge)
+        model.start()
+        (heldNext, heldBinge) = (model, binge)
+    }
+
+    /// The next episode is downloaded on this device: it plays from disk, and needs no Versions held.
+    private var nextDownloaded: Bool {
+        #if os(tvOS)
+        return false
+        #else
+        guard let next else { return false }
+        let title = DownloadKeeper.current?.snapshot?.titles.first { $0.itemId == route.target.itemId }
+        return title?.rows.contains { $0.videoId == next.videoId && $0.state == .done } ?? false
+        #endif
     }
 
     /// The page's run of the view. A page shown again over a floating film
@@ -1183,6 +1215,8 @@ final class PlayerModel {
         }
         let startAudioChanged = snapshot.audioLanguages != playback?.audioLanguages
         playback = snapshot
+        if snapshot.phase == "ready" { sourceReady = true }
+        holdNext()
         showTraktNotice(snapshot.trakt)
         // The core named the start audio after the tracks came: it turns on while the engine's own pick still plays.
         if startAudioChanged, !viewerPickedAudio { startAudio() }
@@ -1736,6 +1770,27 @@ final class PlayerModel {
         aether?.stop()
         backend = .avPlayer
         sub = nil
+    }
+}
+
+/// Which next episode's Versions a play holds open (plans/idle-prefetch.md 2.1).
+enum NextHold {
+    /// The next episode as a target: this title, its video, no resume.
+    static func target(current: PlayTargetInfo, next: NextEpisode) -> PlayTargetInfo {
+        PlayTargetInfo(
+            kind: current.kind, itemId: current.itemId, videoId: next.videoId, title: current.title,
+            poster: current.poster, resumeMs: nil, season: next.season, episode: next.episode)
+    }
+
+    /// What to hold: from the core's Ready on, the next episode; none with no next one, or one downloaded here.
+    static func target(ready: Bool, current: PlayTargetInfo, next: NextEpisode?, downloaded: Bool) -> PlayTargetInfo? {
+        guard ready, let next, !downloaded else { return nil }
+        return target(current: current, next: next)
+    }
+
+    /// Whether Versions held for `held` with `heldBinge` are the ones Next asks for.
+    static func serves(_ held: PlayTargetInfo, _ heldBinge: String?, next: PlayTargetInfo, binge: String?) -> Bool {
+        held.videoId == next.videoId && heldBinge == binge
     }
 }
 
