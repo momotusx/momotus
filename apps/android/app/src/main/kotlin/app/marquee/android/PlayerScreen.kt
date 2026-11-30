@@ -25,6 +25,7 @@ import app.marquee.core.ZapCopy
 import app.marquee.core.client.CoreLog
 import app.marquee.core.client.snapshotValues
 import app.marquee.core.model.Dial
+import app.marquee.core.model.DownloadState
 import app.marquee.core.model.EmptyKind
 import app.marquee.core.model.NextEpisode
 import app.marquee.core.model.SubtitleBackground
@@ -86,6 +87,29 @@ internal fun startsOver(
 
 private const val STARTED_OVER = "startedOver"
 
+/** The Versions view a player route plays from. */
+internal fun playKey(route: Route.Player): VersionsKey =
+    keyFor(route.kind, route.id, route.videoId, route.title, route.binge)
+
+/** The player route Next and autoplay replace [route] with: the next episode, Play's pick from [binge]'s line. */
+internal fun nextRoute(
+    route: Route.Player,
+    next: NextEpisode,
+    binge: String?,
+): Route.Player = Route.Player(route.kind, route.id, next.videoId, route.title, key = null, binge = binge)
+
+/**
+ * The next episode's Versions held open while [route] plays (plans/idle-prefetch.md 2.1): from the core's Ready on,
+ * so Next and autoplay find its pick settled. None with no next episode, or one downloaded here (it plays from disk).
+ */
+internal fun nextToHold(
+    route: Route.Player,
+    ready: Boolean,
+    next: NextEpisode?,
+    binge: String?,
+    downloaded: Boolean,
+): VersionsKey? = if (!ready || next == null || downloaded) null else playKey(nextRoute(route, next, binge))
+
 /**
  * The player of one Player route: the ExoPlayer, the controller that follows the core, and the
  * steps before them (find the ranked versions, pick one, open the core's playback). Lives as long
@@ -104,6 +128,9 @@ class PlayerHolder(
     /** The title's art for the loading screen (its backdrop and logo). */
     private val art = session.title(route.kind, route.id)
     private var finished = false
+
+    /** The next episode's Versions this play holds open ([nextToHold]). */
+    private var heldNext: VersionsKey? = null
 
     val controller =
         PlaybackController(
@@ -261,7 +288,7 @@ class PlayerHolder(
         viewModelScope.launch { session.serverMoved.collect { controller.serverMoved() } }
         // The Versions button names the quality of what plays, also after a failover.
         viewModelScope.launch {
-            val key = keyFor(route.kind, route.id, route.videoId, route.title, route.binge)
+            val key = playKey(route)
             snapshotValues {
                 val playing = controller.playingKey
                 val snapshot = versions.view(key)?.snapshot
@@ -270,10 +297,27 @@ class PlayerHolder(
                     ?.let { VersionsCopy.cell(it.quality) }
             }.collect { controller.versionLabel = it }
         }
+        // The next episode's Versions open at Ready and stay open while this one plays (plans/idle-prefetch.md 2.1).
+        viewModelScope.launch {
+            snapshotValues {
+                val next = controller.next
+                val downloaded =
+                    art.episodes
+                        .firstOrNull { it.videoId == next?.videoId }
+                        ?.download
+                        ?.state == DownloadState.Done
+                nextToHold(route, controller.sourceReady, next, controller.bingeGroup, downloaded)
+            }.collect { key ->
+                if (finished || key == heldNext) return@collect
+                heldNext?.let(versions::release)
+                heldNext = key
+                key?.let(versions::hold)
+            }
+        }
     }
 
     private suspend fun start() {
-        val key = keyFor(route.kind, route.id, route.videoId, route.title, route.binge)
+        val key = playKey(route)
         versions.use(key)
         val view = snapshotValues { versions.view(key) }.filterNotNull().first()
         // After an episode the next one should start by itself: if no pick shows up in time, say so.
@@ -376,10 +420,14 @@ class PlayerHolder(
         }
     }
 
-    /** Reports where the player is and lets go of it; safe to call twice. */
-    fun shutdown() {
+    /**
+     * Reports where the player is and lets go of it; safe to call twice. Held Versions for [next], the view the
+     * player that comes next plays from, are handed to it; any others close.
+     */
+    fun shutdown(next: VersionsKey? = null) {
         if (finished) return
         finished = true
+        heldNext?.takeIf { it != next }?.let(versions::release)
         controller.release()
         host.release()
         prefs.close()
@@ -443,7 +491,7 @@ fun PlayerScreen(
         onVersions()
     }
     val next: (NextEpisode, String?) -> Unit = { episode, binge ->
-        holder.shutdown()
+        holder.shutdown(next = playKey(nextRoute(route, episode, binge)))
         onNext(episode, binge)
     }
     val offer: (String) -> Unit = { key ->

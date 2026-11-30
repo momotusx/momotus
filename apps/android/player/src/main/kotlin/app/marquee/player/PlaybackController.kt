@@ -219,8 +219,12 @@ class PlaybackController(
     var next: NextEpisode? by mutableStateOf(null)
 
     /** Pass to Versions of the next episode so the same release line is picked. */
-    var bingeGroup: String? = null
+    var bingeGroup: String? by mutableStateOf(null)
         private set
+
+    /** The core's source was Ready once in this play (its phase); it stays true through a later failover. */
+    @set:VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    var sourceReady by mutableStateOf(false)
 
     /** Skip segments the core found for the playing version (intro, recap, credits, preview); empty while unknown. */
     @set:VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
@@ -615,6 +619,7 @@ class PlaybackController(
         }
         when (s.phase) {
             PlaybackPhase.Ready -> {
+                sourceReady = true
                 val url = s.url
                 if (url != null && url != loadedUrl) load(s, url)
             }
