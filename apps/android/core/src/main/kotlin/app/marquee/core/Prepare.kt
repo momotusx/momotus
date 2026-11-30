@@ -17,7 +17,12 @@ object Prepare {
 
     /** Continue Watching's first tile, when it is Home's first row and names its video. */
     fun continueFirst(rows: List<HomeRow>): Target? {
-        val tile = rows.firstOrNull()?.takeIf { TileCopy.isContinue(it.rowId) }?.tiles?.firstOrNull() ?: return null
+        val tile =
+            rows
+                .firstOrNull()
+                ?.takeIf { TileCopy.isContinue(it.rowId) }
+                ?.tiles
+                ?.firstOrNull() ?: return null
         return tile.videoId?.let { Target(tile.kind, tile.id, it) }
     }
 
