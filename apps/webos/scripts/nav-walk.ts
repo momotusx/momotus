@@ -154,7 +154,7 @@ async function hold(c: Cdp, rep: number) {
   }
   const releasedWall = Date.now();
   sent.push(c.send("Input.dispatchKeyEvent", { type: "keyUp", ...base }));
-  await Promise.all(sent);
+  await Promise.allSettled(sent);
   await sleep(3000);
   const h: { frames: number[]; moves: number[]; keys: number; offset: number } = await c.eval("(window.__hold.run = false, window.__hold)");
   const released = releasedWall - h.offset;
@@ -168,7 +168,7 @@ async function hold(c: Cdp, rep: number) {
   const after = h.moves.filter((t) => t > released);
   appendFileSync(opt.out as string, `${JSON.stringify({
     date: new Date().toISOString().slice(0, 10), label: opt.label, cpuThrottle: rate, rep, walk: "hold", keysSent: n, repeatMs: every,
-    keysSeen: h.keys, moves: h.moves.length, heldMs: Math.round(to - from), fps: r1(gaps.length / ((to - from) / 1000)),
+    keysSeen: h.keys, moves: h.moves.length, heldMs: Math.round(to - from), fps: r1(gaps.length / (Math.max(1, to - from) / 1000)),
     frameP50Ms: r1(q(0.5)), frameP90Ms: r1(q(0.9)), frameGapMaxMs: r1(Math.max(0, ...gaps)), framesOver33: gaps.filter((g) => g > 33.4).length,
     movesAfterRelease: after.length, settleMs: after.length ? Math.round((after[after.length - 1] as number) - released) : 0,
   })}\n`);

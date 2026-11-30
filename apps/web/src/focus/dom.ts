@@ -609,7 +609,7 @@ export function installFocus(onBack: () => void) {
     if (recovering) return;
     if (group) memory.set(group, key);
     screens.set(path(), key);
-    if (group) spots.set(path(), { group, index: (s && i >= 0 ? s.els : candidates()).filter((c) => groupOf(c) === group).indexOf(el) });
+    if (group) spots.set(path(), { group, index: candidates().filter((c) => groupOf(c) === group).indexOf(el) });
     else spots.delete(path());
     if (group !== "rail") content.set(path(), key);
   });
