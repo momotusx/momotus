@@ -127,6 +127,9 @@ impl Core {
         if host.free_bytes().is_some_and(|free| free < MIN_FREE) {
             return Err(IncognitoError::NoSpace);
         }
+        // Nothing is prepared for a profile once Incognito begins.
+        #[cfg(feature = "torrent")]
+        self.prepare_lane().stop();
         let mut bytes = [0u8; 8];
         getrandom::fill(&mut bytes).expect("os randomness");
         let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
