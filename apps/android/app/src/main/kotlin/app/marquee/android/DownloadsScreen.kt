@@ -399,7 +399,7 @@ private fun Storage(storage: DownloadStorage) {
     }
 }
 
-/** Settings > Downloads (3.7): Wi-Fi only, Smart downloads, the storage line and Delete all. */
+/** Settings > Downloads (3.7): Wi-Fi only, Smart downloads, Get the next one ready, the storage line and Delete all. */
 @Composable
 internal fun DownloadsSettings(session: CoreSession) {
     val snapshot = downloadsView(session).current() ?: return
@@ -426,6 +426,9 @@ internal fun DownloadsSettings(session: CoreSession) {
             }
             SettingSwitch("Smart downloads", DownloadCopy.SMART_LINE, settings.smart) {
                 send { session.ops.setDownloadSettings(smart = !settings.smart) }
+            }
+            SettingSwitch(DownloadCopy.PREPARE, DownloadCopy.PREPARE_LINE, settings.prepare) {
+                send { session.ops.setDownloadSettings(prepare = !settings.prepare) }
             }
             MqText(DownloadCopy.storage(snapshot.storage), role = TextRole.Callout, color = Marquee.colors.muted)
             if (snapshot.storage.downloadsBytes > 0) {
