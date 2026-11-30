@@ -24,8 +24,10 @@ private let next = NextEpisode(videoId: "tt1:1:4", title: "Four", season: 1, epi
 
 @Test func heldVersionsServeNextOnlyForTheSameVideoAndBingeGroup() {
     let target = NextHold.target(current: current, next: next)
-    #expect(NextHold.serves(target, "line|1080p", next: target, binge: "line|1080p"))
-    #expect(!NextHold.serves(target, "line|1080p", next: target, binge: "line|2160p"))
+    #expect(NextHold.serves(target, "line|1080p", failed: false, next: target, binge: "line|1080p"))
+    #expect(!NextHold.serves(target, "line|1080p", failed: false, next: target, binge: "line|2160p"))
+    // Held Versions that failed to open are never Next's: it opens its own.
+    #expect(!NextHold.serves(target, "line|1080p", failed: true, next: target, binge: "line|1080p"))
     let other = NextHold.target(current: current, next: NextEpisode(videoId: "tt1:2:1", title: "One", season: 2, episode: 1, thumbnail: nil))
-    #expect(!NextHold.serves(target, nil, next: other, binge: nil))
+    #expect(!NextHold.serves(target, nil, failed: false, next: other, binge: nil))
 }
