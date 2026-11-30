@@ -9,6 +9,11 @@
  * frame of the 180 ms, inside the frames a D-pad press and its scroll need. */
 [data-form="tv"] { --motion-focus: 0ms; }
 
+/* app.css, art fading in: a poster shows once decoded, with no 400 ms fade (plans/webos-smooth.md 7). Every tile of a
+ * row mounting under a press faded on its own layer through the frames of that press's scroll. The backdrop (`.bd`)
+ * keeps its fade. */
+:not(.bd) > .fade { transition: none; }
+
 /* app.css, TV focus: the white lift on a button, without the `:not()` of a complex selector Chromium 79 drops
  * (with it, the whole focus rule). `.btn` four times keeps the original rule's weight, so it wins where it did. */
 [data-form="tv"] .btn.btn.btn.btn:focus {
