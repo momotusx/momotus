@@ -374,6 +374,9 @@ enum DownloadCopy {
     static let wifiOnly = "Download on Wi-Fi only"
     static let smart = "Smart downloads"
     static let smartLine = "When you finish a downloaded episode, the next one downloads and the one you watched is deleted."
+    static let prepare = "Get the next one ready"
+    static let prepareLine =
+        "While you watch, Momotus finds the next episode's versions and loads the start of what you are likely to play next. Not on mobile data."
     static let deleteAllButton = "Delete all downloads"
     static let pick = "Pick the version to keep on this device"
     static let pickAction = "Download this version"

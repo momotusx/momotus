@@ -198,10 +198,11 @@ final class DownloadKeeper {
         return true
     }
 
-    func setSettings(wifiOnly: Bool? = nil, smart: Bool? = nil) {
+    func setSettings(wifiOnly: Bool? = nil, smart: Bool? = nil, prepare: Bool? = nil) {
         var fields: [String: any Sendable] = [:]
         if let wifiOnly { fields["wifiOnly"] = wifiOnly }
         if let smart { fields["smart"] = smart }
+        if let prepare { fields["prepare"] = prepare }
         send("setDownloadSettings", fields)
     }
 

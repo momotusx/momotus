@@ -3,7 +3,8 @@
 import SwiftUI
 
 /// Settings' Downloads (plans/offline-downloads.md 3.7): Wi-Fi only (iPhone and iPad: a Mac always
-/// tells the core its network is not metered), Smart downloads with its line, the storage line, and
+/// tells the core its network is not metered), Smart downloads and Get the next one ready with their lines, the
+/// storage line, and
 /// Delete all downloads, which asks first.
 struct DownloadSettingsSection: View {
     let keeper: DownloadKeeper
@@ -16,6 +17,7 @@ struct DownloadSettingsSection: View {
             SwitchRow(title: DownloadCopy.wifiOnly, line: nil, isOn: Binding(get: { snapshot.settings.wifiOnly }, set: { keeper.setSettings(wifiOnly: $0) }))
             #endif
             SwitchRow(title: DownloadCopy.smart, line: DownloadCopy.smartLine, isOn: Binding(get: { snapshot.settings.smart }, set: { keeper.setSettings(smart: $0) }))
+            SwitchRow(title: DownloadCopy.prepare, line: DownloadCopy.prepareLine, isOn: Binding(get: { snapshot.settings.prepare }, set: { keeper.setSettings(prepare: $0) }))
             Text(DownloadCopy.storage(snapshot.storage))
                 .textFont(Theme.type.callout, relativeTo: .callout)
                 .foregroundStyle(Theme.Palette.muted)

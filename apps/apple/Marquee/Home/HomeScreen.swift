@@ -133,6 +133,8 @@ struct HomeScreen: View {
         }
         .task(id: model.offer.addons.taskId) { model.offer.start() }
         .task(id: model.offer.addons.snapshot) { await model.offer.refresh() }
+        // Continue Watching's first item: the core may load its resume while idle.
+        .onChange(of: Prepare.continueFirst(model.rows), initial: true) { _, ready in ready?.send(core) }
         // First run: the recommended addons before anything else.
         .onChange(of: model.offer.fresh, initial: true) { _, fresh in if fresh { onboarding = true } }
         .navigationDestination(isPresented: $showHeroVersions) {

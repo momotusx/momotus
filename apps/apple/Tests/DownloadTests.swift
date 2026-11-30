@@ -410,7 +410,7 @@ private func submits(_ effects: [KeeperEffect]) -> Int {
 // The done set is read again only when the titles or their done count changed (review r2 m-r2-4).
 @Test func theDoneSetIsReadOnlyWhenItCanHaveChanged() throws {
     let json = #"""
-    {"storage": {"downloadsBytes": 0, "freeBytes": null, "neededBytes": null}, "settings": {"wifiOnly": true, "smart": true},
+    {"storage": {"downloadsBytes": 0, "freeBytes": null, "neededBytes": null}, "settings": {"wifiOnly": true, "smart": true, "prepare": true},
      "active": {"running": 1, "queued": 0, "waiting": 0, "mobileData": false, "bytesDone": 0, "bytesTotal": 0, "title": null},
      "downloading": [], "locked": false,
      "titles": [{"itemId": "tt1", "kind": "movie", "name": "Sintel", "poster": null, "count": 1, "bytes": 1, "rows": [
@@ -488,7 +488,7 @@ private func submits(_ effects: [KeeperEffect]) -> Int {
     }
     let json = { (rows: [String]) in
         #"""
-        {"storage": {"downloadsBytes": 0, "freeBytes": null, "neededBytes": null}, "settings": {"wifiOnly": true, "smart": true},
+        {"storage": {"downloadsBytes": 0, "freeBytes": null, "neededBytes": null}, "settings": {"wifiOnly": true, "smart": true, "prepare": true},
          "active": {"running": 3, "queued": 2, "waiting": 0, "mobileData": false, "bytesDone": 0, "bytesTotal": 0, "title": null},
          "downloading": [\#(rows.joined(separator: ","))], "titles": []}
         """#
@@ -516,7 +516,7 @@ private func submits(_ effects: [KeeperEffect]) -> Int {
 // and a locked session's `active` (no rows) counts the same (the core's 0ba7e2f63).
 @Test func waitingDownloadsAreLeftToDo() throws {
     let json = #"""
-    {"storage": {"downloadsBytes": 0, "freeBytes": null, "neededBytes": null}, "settings": {"wifiOnly": true, "smart": true},
+    {"storage": {"downloadsBytes": 0, "freeBytes": null, "neededBytes": null}, "settings": {"wifiOnly": true, "smart": true, "prepare": true},
      "active": {"running": 1, "queued": 2, "waiting": 3, "mobileData": true, "bytesDone": 5, "bytesTotal": 10, "title": null},
      "downloading": [], "titles": []}
     """#
@@ -699,7 +699,7 @@ private func submits(_ effects: [KeeperEffect]) -> Int {
     downloads.start()
     #expect(await eventually { downloads.snapshot != nil })
     #expect(downloads.failure == nil)
-    #expect(downloads.snapshot?.settings == DownloadSettings(wifiOnly: true, smart: true))
+    #expect(downloads.snapshot?.settings == DownloadSettings(wifiOnly: true, smart: true, prepare: true))
     #expect(downloads.snapshot?.downloading.isEmpty == true && downloads.snapshot?.titles.isEmpty == true)
     downloads.performNow("setDownloadSettings", ["smart": false])
     #expect(await eventually { downloads.snapshot?.settings.smart == false })
@@ -755,7 +755,7 @@ private func offlineSnapshot(_ states: [String]) throws -> DownloadsSnapshot {
     }
     let titles = rows.isEmpty ? "" : #"{"itemId": "tt1", "kind": "movie", "name": "Sintel", "poster": null, "count": \#(rows.count), "bytes": 1, "rows": [\#(rows.joined(separator: ","))]}"#
     let json = #"""
-    {"storage": {"downloadsBytes": 0, "freeBytes": null, "neededBytes": null}, "settings": {"wifiOnly": true, "smart": true},
+    {"storage": {"downloadsBytes": 0, "freeBytes": null, "neededBytes": null}, "settings": {"wifiOnly": true, "smart": true, "prepare": true},
      "active": {"running": 0, "queued": 0, "waiting": 0, "mobileData": false, "bytesDone": 0, "bytesTotal": 0, "title": null},
      "downloading": [], "titles": [\#(titles)], "profile": "default"}
     """#
