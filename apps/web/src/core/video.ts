@@ -3,7 +3,7 @@
 
 import { createEffect, createMemo } from "solid-js";
 import { episodeLabel, parseVideo } from "../lib/format";
-import { titleView, versionsView } from "./client";
+import { titleView, versionsView, type TitleView, type VersionsParams } from "./client";
 
 /** `purpose` "download": the versions to keep on this device (plans/offline-downloads.md 3.2). */
 export function videoContext(kind: string, id: string, videoId: string, bingeGroup?: string, purpose?: "download") {
@@ -20,25 +20,8 @@ export function videoContext(kind: string, id: string, videoId: string, bingeGro
   const details = () => title.state.header?.details ?? null;
   const episode = () => title.state.episodes.find((e) => e.videoId === videoId) ?? null;
   const versions = createMemo(() => {
-    const d = details();
-    if (!d?.name) return null;
-    // What the title and episode say now; the view opens once per video, so
-    // facts that arrive later are the core's to read from the meta.
-    const season = ref?.season != null ? title.state.episodes.filter((e) => e.season === ref.season).length : 0;
-    return versionsView({
-      kind,
-      videoId,
-      title: d.name,
-      season: ref?.season ?? undefined,
-      episode: ref?.episode,
-      bingeGroup,
-      runtime: d.runtime ?? undefined,
-      releaseInfo: d.releaseInfo ?? undefined,
-      released: episode()?.released ?? undefined,
-      episodesInSeason: season || undefined,
-      itemId: id,
-      ...(purpose ? { purpose } : {}),
-    });
+    const p = versionsParams(title, kind, id, videoId, bingeGroup, purpose);
+    return p && versionsView(p);
   });
   const label = () => (ref ? `${episodeLabel(ref.season, ref.episode)}${episode()?.title ? ` ${episode()?.title}` : ""}` : null);
   // The title could not be opened (its meta addon failed): the reason, else null.
@@ -49,4 +32,35 @@ export function videoContext(kind: string, id: string, videoId: string, bingeGro
     return h?.state === "failed" ? h.reason : null;
   };
   return { title, details, versions, episode, ref, label, failure };
+}
+
+/** Versions params for `videoId` of the title `title` shows, null until its name is known. What the title and episode
+ * say now: the view opens once per video, so facts that arrive later are the core's to read from the meta. */
+export function versionsParams(
+  title: TitleView,
+  kind: string,
+  id: string,
+  videoId: string,
+  bingeGroup?: string,
+  purpose?: "download",
+): VersionsParams | null {
+  const d = title.state.header?.details;
+  if (!d?.name) return null;
+  const ref = parseVideo(id, videoId);
+  const episode = title.state.episodes.find((e) => e.videoId === videoId);
+  const season = ref?.season != null ? title.state.episodes.filter((e) => e.season === ref.season).length : 0;
+  return {
+    kind,
+    videoId,
+    title: d.name,
+    season: ref?.season ?? undefined,
+    episode: ref?.episode,
+    bingeGroup,
+    runtime: d.runtime ?? undefined,
+    releaseInfo: d.releaseInfo ?? undefined,
+    released: episode?.released ?? undefined,
+    episodesInSeason: season || undefined,
+    itemId: id,
+    ...(purpose ? { purpose } : {}),
+  };
 }
