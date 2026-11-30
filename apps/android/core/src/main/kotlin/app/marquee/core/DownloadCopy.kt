@@ -383,4 +383,8 @@ object DownloadCopy {
     const val NOTIFICATION_ASK = "Momotus shows download progress in a notification."
     const val SMART_LINE =
         "When you finish a downloaded episode, the next one downloads and the one you watched is deleted."
+    const val PREPARE = "Get the next one ready"
+    const val PREPARE_LINE =
+        "While you watch, Momotus finds the next episode's versions and loads the start of what you are " +
+            "likely to play next. Not on mobile data."
 }
