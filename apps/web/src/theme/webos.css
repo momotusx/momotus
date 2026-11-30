@@ -5,6 +5,10 @@
  * starts with neither part, so a parent's never reaches a child. */
 *, ::before, ::after { --mq-tl: translate(0); --mq-t: translate(0); }
 
+/* Focus lands at once (plans/webos-smooth.md 1): Chromium 79 repaints an eased shadow, outline and colours on every
+ * frame of the 180 ms, inside the frames a D-pad press and its scroll need. */
+[data-form="tv"] { --motion-focus: 0ms; }
+
 /* app.css, TV focus: the white lift on a button, without the `:not()` of a complex selector Chromium 79 drops
  * (with it, the whole focus rule). `.btn` four times keeps the original rule's weight, so it wins where it did. */
 [data-form="tv"] .btn.btn.btn.btn:focus {
