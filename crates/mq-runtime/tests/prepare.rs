@@ -25,6 +25,18 @@ fn open(dir: &Path) -> Core {
         device_id: 0,
     })
     .unwrap();
+    // Incognito copies an addon list.
+    let row = mq_library::AddonRow {
+        transport_url: "http://127.0.0.1:9/manifest.json".into(),
+        manifest_json: r#"{"id":"x","version":"1.0.0","name":"X","resources":[],"types":[]}"#
+            .into(),
+        position: 0,
+        enabled: true,
+        allow_private: true,
+    };
+    core.library()
+        .set_addons(OWNER, &[row], core.clock())
+        .unwrap();
     // The app told the network: unmetered.
     core.downloads().set_link(Link::default());
     core
@@ -234,7 +246,7 @@ async fn incognito_and_kids_profiles_stop_it() {
     until("paused for Incognito", || paused(&engine, t)).await;
     incognito.end_incognito();
 
-    core.set_pin(OWNER, Some("1234"), None).await.unwrap();
+    core.set_pin(OWNER, Some("4826"), None).await.unwrap();
     let kid = core.for_profile(&core.create_kids_profile("Kid", "fox").unwrap());
     prepare(&core, "movie", "tt1", "tt1").await;
     until("it runs", || running(&engine, t)).await;
