@@ -499,6 +499,10 @@ pub struct Downloads {
     /// waits for every release of it (code review r3 N2, r5 R5-2).
     #[cfg(feature = "torrent")]
     releasing: Mutex<Vec<(String, mq_rt::JoinHandle<()>)>>,
+    /// "Get the next one ready" as last read or set: the prepare lane asks
+    /// every few dozen milliseconds, and only `set_settings` changes it.
+    #[cfg(feature = "torrent")]
+    prepare_on: std::sync::OnceLock<std::sync::atomic::AtomicBool>,
 }
 
 /// A smart download's step, kept on the episode it finished (4.14).
@@ -609,6 +613,8 @@ impl Downloads {
             versions: Mutex::default(),
             #[cfg(feature = "torrent")]
             releasing: Mutex::default(),
+            #[cfg(feature = "torrent")]
+            prepare_on: std::sync::OnceLock::new(),
         })
     }
 
@@ -667,8 +673,12 @@ impl Downloads {
         core.device_library()
             .set_device_value(SETTINGS_KEY, &value)?;
         #[cfg(feature = "torrent")]
-        if !s.prepare {
-            core.prepare_lane().stop();
+        {
+            self.prepare_flag()
+                .store(s.prepare, std::sync::atomic::Ordering::Relaxed);
+            if !s.prepare {
+                core.prepare_lane().stop();
+            }
         }
         self.changed();
         Ok(())
@@ -1737,7 +1747,15 @@ impl Downloads {
     /// or Low Data network whatever the downloads' Wi-Fi only says.
     #[cfg(feature = "torrent")]
     pub(crate) fn may_prepare(&self) -> bool {
-        self.settings().prepare && self.link_holds(true).is_none()
+        self.prepare_flag()
+            .load(std::sync::atomic::Ordering::Relaxed)
+            && self.link_holds(true).is_none()
+    }
+
+    #[cfg(feature = "torrent")]
+    fn prepare_flag(&self) -> &std::sync::atomic::AtomicBool {
+        self.prepare_on
+            .get_or_init(|| std::sync::atomic::AtomicBool::new(self.settings().prepare))
     }
 
     /// One look at the queue: holds and releases, stops what was removed or

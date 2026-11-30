@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use mq_engine::{Engine, EngineConfig, TorrentHandle};
 use mq_library::OWNER;
 use mq_runtime::downloads::Link;
-use mq_runtime::prepare::{prepare, preparing, starting};
+use mq_runtime::prepare::{playing_at, prepare, preparing, set_times_for_tests, starting};
 use mq_runtime::{Core, CoreConfig};
 
 fn open(dir: &Path) -> Core {
@@ -114,10 +114,23 @@ async fn until<F: std::future::Future<Output = bool>>(what: &str, done: impl Fn(
     panic!("waited 10 s for {what}");
 }
 
-/// The resume's start and the file's tail come in, then the torrent
-/// pauses; held, a second call fetches nothing.
+/// The torrent and file of `s` once a progress row of `item` stands at
+/// `permille` of its duration.
+fn resume_at(core: &Core, item: &str, permille: i64) {
+    let p = mq_library::ProgressRow {
+        video_id: item,
+        item_id: item,
+        position_ms: permille * 1_000,
+        duration_ms: 1_000_000,
+        updated_ms: 5,
+    };
+    core.library().set_progress(OWNER, p, &core.hlc()).unwrap();
+}
+
+/// Play's start at 0 comes in (its blocking window and the index), then
+/// the torrent pauses; held, a second ask fetches nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_resume_is_fetched_then_the_torrent_pauses() {
+async fn the_start_is_fetched_then_the_torrent_pauses() {
     let s = support::swarm(true).await;
     let dir = tempfile::tempdir().unwrap();
     let core = open(dir.path());
@@ -127,18 +140,134 @@ async fn the_resume_is_fetched_then_the_torrent_pauses() {
     assert!(!engine.cached(&hash, file, 0).await.unwrap().ready);
 
     prepare(&core, "movie", "tt1", "tt1").await;
-    until("the start held", || async {
-        engine.cached(&hash, file, 0).await.unwrap().ready
-    })
-    .await;
-    until("the pause", || paused(&engine, t)).await;
     until("the fetch ended", || async { preparing(&core).is_none() }).await;
-    let len = s.movie.len() as u64;
-    assert!(engine.held_ahead(t, file, len - (4 << 20)).await >= 4 << 20);
+    assert!(engine.cached(&hash, file, 0).await.unwrap().ready);
+    assert!(engine.held_ahead(t, file, 0).await >= engine.blocking_bytes());
+    until("the pause", || paused(&engine, t)).await;
 
     prepare(&core, "movie", "tt1", "tt1").await;
     assert_eq!(preparing(&core), None, "held already");
     assert!(paused(&engine, t).await);
+}
+
+/// A saved resume: Play's point there and its head are what is fetched,
+/// and nothing between them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_resume_fetches_its_point_and_the_head() {
+    let s = support::swarm_big(24 << 20, 256 * 1024).await;
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let engine = engine(&core).await;
+    let (t, file) = played(&core, &engine, &s, "tt1", &[s.seeder_addr]).await;
+    resume_at(&core, "tt1", 600);
+    let len = s.movie.len() as u64;
+    let at = len * 6 / 10;
+    let hash = s.info_hash.to_ascii_lowercase();
+
+    prepare(&core, "movie", "tt1", "tt1").await;
+    until("the fetch ended", || async { preparing(&core).is_none() }).await;
+    let blocking = engine.blocking_bytes();
+    assert!(
+        engine.cached(&hash, file, at).await.unwrap().ready,
+        "the resume"
+    );
+    assert!(
+        engine.held_ahead(t, file, at).await >= blocking,
+        "the point"
+    );
+    assert!(engine.held_ahead(t, file, 0).await >= blocking, "the head");
+    assert_eq!(engine.held_ahead(t, file, len * 3 / 10).await, 0, "between");
+    until("the pause", || paused(&engine, t)).await;
+}
+
+/// No details kept and none loaded: nothing is asked, no engine starts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_torrent_with_no_details_here_is_never_added() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let memory = serde_json::json!({
+        "key": "k",
+        "torrent": {"hash": "a".repeat(40), "file": 0, "len": 1_000_000, "videoId": "tt1"},
+    });
+    core.library()
+        .set_stream_memory(OWNER, "tt1", None, &memory.to_string(), core.clock())
+        .unwrap();
+    prepare(&core, "movie", "tt1", "tt1").await;
+    assert_eq!(preparing(&core), None);
+    assert!(!core.engine_started());
+}
+
+/// A fetch with no peer gives up, pauses, and is not asked again until its
+/// backoff ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_fetch_that_gives_up_backs_off() {
+    let s = support::swarm(true).await;
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let engine = engine(&core).await;
+    let (t, _) = played(&core, &engine, &s, "tt1", &[]).await;
+    set_times_for_tests(&core, Duration::from_secs(1), Duration::from_secs(3600));
+
+    prepare(&core, "movie", "tt1", "tt1").await;
+    until("it runs", || running(&engine, t)).await;
+    until("it gave up", || async { preparing(&core).is_none() }).await;
+    until("the pause", || paused(&engine, t)).await;
+    prepare(&core, "movie", "tt1", "tt1").await;
+    assert_eq!(preparing(&core), None, "backed off");
+
+    set_times_for_tests(&core, Duration::from_secs(1), Duration::ZERO);
+    prepare(&core, "movie", "tt1", "tt1").await;
+    assert!(preparing(&core).is_some(), "the backoff ended");
+}
+
+/// A play whose readahead is short of its target holds the fetch; once it
+/// is held the fetch goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_play_short_of_its_readahead_holds_the_fetch() {
+    let (a, b) = (
+        support::swarm(true).await,
+        support::swarm_big(3 << 20, 256 * 1024).await,
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let engine = engine(&core).await;
+    // The play: `a`'s movie at its start, its rate set as a playback's.
+    let ta = engine
+        .add_magnet(&a.info_hash, &[], &[a.seeder_addr])
+        .await
+        .unwrap();
+    let fa = engine
+        .select_file(ta, OWNER, &mq_engine::FileHint::Name("movie.mkv".into()))
+        .await
+        .unwrap();
+    engine.set_rate(ta, fa, 20_000, false).await.unwrap();
+    until("the readahead target", || async {
+        engine.stats(ta).await.unwrap().readahead_bytes.is_some()
+    })
+    .await;
+    let play = playing_at(&core, ta, fa, 0, a.movie.len() as u64);
+    let (tb, fb) = played(&core, &engine, &b, "tt2", &[b.seeder_addr]).await;
+    let hash = b.info_hash.to_ascii_lowercase();
+
+    prepare(&core, "movie", "tt2", "tt2").await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(
+        engine.held_ahead(tb, fb, 0).await,
+        0,
+        "held while the play is short"
+    );
+    assert!(preparing(&core).is_some());
+
+    // The play's readahead comes in: the fetch goes on.
+    let reader = engine.open_reader(ta, OWNER, fa).await.unwrap();
+    let mut whole = reader.range(0, None).await.unwrap();
+    tokio::io::copy(&mut whole, &mut tokio::io::sink())
+        .await
+        .unwrap();
+    drop(whole);
+    until("the fetch ended", || async { preparing(&core).is_none() }).await;
+    assert!(engine.cached(&hash, fb, 0).await.unwrap().ready);
+    drop(play);
 }
 
 /// A second title replaces the first: its torrent pauses, never two run.
@@ -229,7 +358,8 @@ async fn a_metered_link_and_the_setting_stop_it() {
     assert_eq!(preparing(&core), None, "none with the setting off");
 }
 
-/// Incognito and a kids profile never prepare, and stop what runs.
+/// Incognito beginning, a switch to a kids profile and a kids profile's
+/// ask stop what runs; neither prepares.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn incognito_and_kids_profiles_stop_it() {
     let s = support::swarm(true).await;
@@ -241,16 +371,20 @@ async fn incognito_and_kids_profiles_stop_it() {
     prepare(&core, "movie", "tt1", "tt1").await;
     until("it runs", || running(&engine, t)).await;
     let incognito = core.open_incognito().unwrap();
-    prepare(&incognito, "movie", "tt1", "tt1").await;
     assert_eq!(preparing(&core), None);
-    until("paused for Incognito", || paused(&engine, t)).await;
+    until("paused as Incognito began", || paused(&engine, t)).await;
+    prepare(&incognito, "movie", "tt1", "tt1").await;
+    assert_eq!(preparing(&core), None, "none in Incognito");
     incognito.end_incognito();
 
     core.set_pin(OWNER, Some("4826"), None).await.unwrap();
     let kid = core.for_profile(&core.create_kids_profile("Kid", "fox").unwrap());
+    core.make_active().unwrap();
     prepare(&core, "movie", "tt1", "tt1").await;
     until("it runs", || running(&engine, t)).await;
-    prepare(&kid, "movie", "tt1", "tt1").await;
+    kid.make_active().unwrap();
     assert_eq!(preparing(&core), None);
-    until("paused for the kids profile", || paused(&engine, t)).await;
+    until("paused at the switch", || paused(&engine, t)).await;
+    prepare(&kid, "movie", "tt1", "tt1").await;
+    assert_eq!(preparing(&core), None, "none on a kids profile");
 }
