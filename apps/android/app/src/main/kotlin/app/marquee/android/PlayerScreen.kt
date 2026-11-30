@@ -129,8 +129,12 @@ class PlayerHolder(
     private val art = session.title(route.kind, route.id)
     private var finished = false
 
-    /** The next episode's Versions this play holds open ([nextToHold]). */
-    private var heldNext: VersionsKey? = null
+    /**
+     * The next episode's Versions this play holds open ([nextToHold]): from Ready, or adopted at once from the player
+     * this one replaced (Next's own view, or another version's same next episode), so a hand-over never leaks.
+     */
+    var heldNext: VersionsKey? = versions.adopt()
+        private set
 
     val controller =
         PlaybackController(
@@ -306,9 +310,11 @@ class PlayerHolder(
                         .firstOrNull { it.videoId == next?.videoId }
                         ?.download
                         ?.state == DownloadState.Done
-                nextToHold(route, controller.sourceReady, next, controller.bingeGroup, downloaded)
-            }.collect { key ->
-                if (finished || key == heldNext) return@collect
+                controller.sourceReady to
+                    nextToHold(route, controller.sourceReady, next, controller.bingeGroup, downloaded)
+            }.collect { (ready, key) ->
+                // Before Ready an adopted hold waits: this play's own next episode is not known yet.
+                if (!ready || finished || key == heldNext) return@collect
                 heldNext?.let(versions::release)
                 heldNext = key
                 key?.let(versions::hold)
@@ -421,13 +427,13 @@ class PlayerHolder(
     }
 
     /**
-     * Reports where the player is and lets go of it; safe to call twice. Held Versions for [next], the view the
-     * player that comes next plays from, are handed to it; any others close.
+     * Reports where the player is and lets go of it; safe to call twice. Held Versions for [next], which the player
+     * that comes next plays from or holds, are handed to it; any others close.
      */
     fun shutdown(next: VersionsKey? = null) {
         if (finished) return
         finished = true
-        heldNext?.takeIf { it != next }?.let(versions::release)
+        heldNext?.let { if (it == next) versions.handOver(it) else versions.release(it) }
         controller.release()
         host.release()
         prefs.close()
@@ -494,8 +500,9 @@ fun PlayerScreen(
         holder.shutdown(next = playKey(nextRoute(route, episode, binge)))
         onNext(episode, binge)
     }
+    // Another version of this video: the same next episode, so its held Versions go on to that player.
     val offer: (String) -> Unit = { key ->
-        holder.shutdown()
+        holder.shutdown(next = holder.heldNext)
         onOffer(key)
     }
     val zap = if (route.zapAt == null) null else zapControls(route, holder, holder.dial(), onReplace)

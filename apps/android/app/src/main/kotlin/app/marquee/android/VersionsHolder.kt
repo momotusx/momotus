@@ -78,6 +78,18 @@ class VersionsHolder(
         if (key in held) close(key)
     }
 
+    /** A held view a leaving player passed to the player replacing it, until that one [adopt]s it. */
+    private var handed: VersionsKey? = null
+
+    /** Passes held [key] to the player that comes next; one passed before and never adopted closes. */
+    fun handOver(key: VersionsKey?) {
+        handed?.takeIf { it != key }?.let(::release)
+        handed = key
+    }
+
+    /** The view the last player handed over, now the caller's to [release]; null when there is none. */
+    fun adopt(): VersionsKey? = handed.also { handed = null }
+
     private suspend fun open(key: VersionsKey) {
         try {
             val params = caps()
