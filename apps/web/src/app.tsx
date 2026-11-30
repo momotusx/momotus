@@ -25,7 +25,7 @@ import "./core/wipe";
 import { gateOpen, incognito, intro, profiles, profilesFailed, resetProfileState } from "./core/profiles";
 import { EndedNotice, IncognitoIntro, IncognitoWarning } from "./components/incognito";
 import { setTitle } from "./incognito";
-import { autoFocusSoon, focusRail, installFocus, readPathFrom, move, railHasFocus, restoreSoon, viewerMoving } from "./focus/dom";
+import { autoFocusSoon, focusRail, installFocus, readPathFrom, move, railHasFocus, restoreSoon, sliding, viewerMoving } from "./focus/dom";
 import { screenChanged } from "./focus/ghost-tap";
 import { type Form, form } from "./form";
 import { parentOf } from "./lib/parent";
@@ -324,6 +324,8 @@ function Shell(props: RouteSectionProps) {
       "scroll",
       (e) => {
         const page = e.target;
+        // webOS: a slide (focus/dom.ts) has the page scrolled before its rows arrive; the scroll its end sends counts.
+        if (sliding()) return;
         if (page instanceof HTMLElement && page.hasAttribute("data-vscroll")) setScrolled(page.scrollTop > 0);
       },
       { capture: true, passive: true },

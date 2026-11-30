@@ -129,7 +129,12 @@ export function spring(a: Axis, dt: number): boolean {
 // compositor runs; a new aim starts from wherever the slide has the content then.
 const SLIDE_MS = 300;
 const SLIDE_EASE = "cubic-bezier(0.22, 1, 0.36, 1)"; // tokens.css --ease
-const slides = new WeakMap<HTMLElement, Animation>();
+// Rows join a screen and a half ahead of the page's scroll (components/row.tsx), and the scroll is already at the aim
+// while the slide still shows the way there: a longer slide would pass rows that never joined, so it lands at once.
+const SLIDE_MAX_SCREENS = 1.4;
+const slides = new Map<HTMLElement, Animation>();
+/** A slide is under way: the content is not where its scroll says. */
+export const sliding = () => slides.size > 0;
 const slider = (el: HTMLElement) => {
   const c = el.firstElementChild;
   return isWebOS() && c instanceof HTMLElement && c.hasAttribute("data-slide") ? c : null;
@@ -142,24 +147,45 @@ function shift(el: HTMLElement): { x: number; y: number } {
   const m = /^matrix\((.+)\)$/.exec(getComputedStyle(c).transform)?.[1]?.split(",").map(Number) ?? [];
   return { x: m[4] || 0, y: m[5] || 0 };
 }
+/** A slide over: its scroller's listeners hear a scroll then, where the content arrived (app.tsx's scrim waits for it). */
+function ended(el: HTMLElement) {
+  slides.delete(el);
+  el.dispatchEvent(new Event("scroll"));
+}
+// A wheel or a touch scrolls from where the scroll is: the slide gives way at once, or the content would jump back
+// under the viewer's own scroll.
+const giveWay = () => {
+  for (const [el, a] of slides) {
+    a.cancel();
+    ended(el);
+  }
+};
+let watching = false;
 
 export function slide(el: HTMLElement, content: HTMLElement, to: { left?: number; top?: number }) {
+  if (!watching && typeof window.addEventListener === "function") {
+    watching = true;
+    for (const type of ["wheel", "touchstart"]) window.addEventListener(type, giveWay, { capture: true, passive: true });
+  }
   const now = shift(el);
   const [left, top] = [el.scrollLeft, el.scrollTop];
-  slides.get(el)?.cancel();
+  const was = slides.get(el);
+  was?.cancel();
   slides.delete(el);
   el.scrollTo({ left: to.left ?? left, top: to.top ?? top, behavior: "instant" });
   const dx = el.scrollLeft - left + now.x;
   const dy = el.scrollTop - top + now.y;
-  // A far jump (more than three screens) and reduced motion land at once, as the glide does.
-  if (reducedMotion() || Math.abs(dx) > 3 * el.clientWidth || Math.abs(dy) > 3 * el.clientHeight) return;
-  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+  const far = Math.abs(dx) > SLIDE_MAX_SCREENS * el.clientWidth || Math.abs(dy) > SLIDE_MAX_SCREENS * el.clientHeight;
+  if (reducedMotion() || far || (Math.abs(dx) < 1 && Math.abs(dy) < 1)) {
+    if (was) ended(el);
+    return;
+  }
   const a = content.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0px, 0px)" }], {
     duration: SLIDE_MS,
     easing: SLIDE_EASE,
   });
   slides.set(el, a);
-  a.onfinish = () => slides.get(el) === a && slides.delete(el);
+  a.onfinish = () => slides.get(el) === a && ended(el);
 }
 
 function glide(el: HTMLElement, to: { left?: number; top?: number }) {
@@ -591,6 +617,8 @@ export function restoreSoon(back: boolean) {
  * edge, not on hover), and the system's `cursorStateChange` says whether the pointer or the 5-way keys are in use. */
 function magicRemote() {
   document.addEventListener("pointerover", (e) => {
+    // A slide moves the page under a still cursor: that is no pointing, and the remote keeps its focus.
+    if (sliding()) return;
     const el = e.target instanceof Element ? e.target.closest<HTMLElement>(SEL) : null;
     if (el && el !== document.activeElement && !el.matches("input, textarea, select")) el.focus({ preventScroll: true });
   });
