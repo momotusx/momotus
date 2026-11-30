@@ -9,6 +9,9 @@
 // --chrome launches it headless at 1920x1080 with a webOS user agent and a profile under $TMPDIR; --attach takes the
 // first page of a running inspector and reloads nothing (start on Home with the hero's Play focused). --rate is CDP CPU
 // throttling (none on a TV), --reps repeats the walk (reloading --url each time), --label names the rows.
+// --walk: `full` (the shared walk), `down` (Home Down twelve times, a press every 600 ms), or `hold` (Down held on Home:
+// --hold-keys repeats every --repeat-ms, sent as a remote does without waiting on the page, then the release; one row per
+// rep with the frame rate and frame times while held, and the focus moves the page made after the release).
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -24,6 +27,9 @@ const { values: opt } = parseArgs({
     rate: { type: "string", default: "1" },
     reps: { type: "string", default: "1" },
     label: { type: "string", default: "walk" },
+    walk: { type: "string", default: "full" },
+    "hold-keys": { type: "string", default: "30" },
+    "repeat-ms": { type: "string", default: "50" },
     out: { type: "string", default: "nav-walk.jsonl" },
   },
 });
@@ -107,7 +113,7 @@ async function press(c: Cdp, k: string) {
 }
 
 const SLOW = 2000;
-const WALK: [action: string, key: string, wait?: number][] = [
+const FULL: [action: string, key: string, wait?: number][] = [
   ["home down", "ArrowDown"], ["home down", "ArrowDown"], ["home down", "ArrowDown"],
   ["home right", "ArrowRight"], ["home right", "ArrowRight"], ["home right", "ArrowRight"], ["home right", "ArrowRight"], ["home right", "ArrowRight"],
   // The action right of Play opens: Versions or the Trailer, by title (the row names its focus).
@@ -120,6 +126,54 @@ const WALK: [action: string, key: string, wait?: number][] = [
   ["bar right", "ArrowRight", SLOW], ["bar right", "ArrowRight", SLOW], ["bar to search", "ArrowRight", SLOW],
   ["search down", "ArrowDown"], ["type", "t:b", 900], ["type", "t:a", 900], ["type", "t:t", 1500], ["search back", "Back", SLOW],
 ];
+const DOWN: typeof FULL = Array.from({ length: 12 }, () => ["home down", "ArrowDown"]);
+const WALK = opt.walk === "down" ? DOWN : FULL;
+
+// Down held: every frame's start, every focus move's time, and the page clock's offset from the wall clock (the release
+// is sent from here).
+const HOLD = `(() => {
+  const h = (window.__hold = { frames: [], moves: [], keys: 0, offset: Date.now() - performance.now(), run: true });
+  addEventListener('keydown', () => h.keys++, true);
+  addEventListener('focusin', () => h.moves.push(performance.now()), true);
+  const loop = (t) => {
+    h.frames.push(t);
+    if (h.run) requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+})()`;
+
+async function hold(c: Cdp, rep: number) {
+  const n = Number(opt["hold-keys"]);
+  const every = Number(opt["repeat-ms"]);
+  const base = { key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, nativeVirtualKeyCode: 40 };
+  await c.eval(HOLD);
+  const sent: Promise<unknown>[] = [];
+  for (let i = 0; i < n; i++) {
+    sent.push(c.send("Input.dispatchKeyEvent", { type: "rawKeyDown", autoRepeat: i > 0, ...base }));
+    await sleep(every);
+  }
+  const releasedWall = Date.now();
+  sent.push(c.send("Input.dispatchKeyEvent", { type: "keyUp", ...base }));
+  await Promise.all(sent);
+  await sleep(3000);
+  const h: { frames: number[]; moves: number[]; keys: number; offset: number } = await c.eval("(window.__hold.run = false, window.__hold)");
+  const released = releasedWall - h.offset;
+  // While held: from the first move to the release, or to the last move when the page was still moving after it.
+  const from = h.moves[0] ?? released;
+  const to = Math.max(released, h.moves[h.moves.length - 1] ?? released);
+  const held = h.frames.filter((t) => t >= from && t <= to);
+  const gaps = held.slice(1).map((t, i) => t - (held[i] as number));
+  const q = (p: number) => [...gaps].sort((a, b) => a - b)[Math.max(0, Math.ceil(gaps.length * p) - 1)] ?? 0;
+  const r1 = (x: number) => Math.round(x * 10) / 10;
+  const after = h.moves.filter((t) => t > released);
+  appendFileSync(opt.out as string, `${JSON.stringify({
+    date: new Date().toISOString().slice(0, 10), label: opt.label, cpuThrottle: rate, rep, walk: "hold", keysSent: n, repeatMs: every,
+    keysSeen: h.keys, moves: h.moves.length, heldMs: Math.round(to - from), fps: r1(gaps.length / ((to - from) / 1000)),
+    frameP50Ms: r1(q(0.5)), frameP90Ms: r1(q(0.9)), frameGapMaxMs: r1(Math.max(0, ...gaps)), framesOver33: gaps.filter((g) => g > 33.4).length,
+    movesAfterRelease: after.length, settleMs: after.length ? Math.round((after[after.length - 1] as number) - released) : 0,
+  })}\n`);
+  console.log(`${opt.label} x${rate} rep ${rep}: hold, ${h.moves.length} moves for ${n} keys, ${after.length} after the release`);
+}
 
 // Per key: its time, the first frame's end, the end of the first frame whose animation frame saw a new focus, path or
 // field value (until a newer key), and every frame's start for 1.5 s.
@@ -207,12 +261,18 @@ try {
   if (opt.chrome) await c.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
   const focused = () => c.eval<string>("(document.activeElement && document.activeElement.getAttribute('data-f')) || ''").catch(() => "");
   for (let rep = 0; rep < Number(opt.reps); rep++) {
-    if (opt.url) await c.send("Page.navigate", { url: opt.url });
+    // The page drops its token from the address once read: a second rep loads it again from a blank page, not as a hash change.
+    if (opt.url) for (const url of ["about:blank", opt.url]) await c.send("Page.navigate", { url });
     for (let i = 0; i < 120 && (await focused()) !== "hero:play"; i++) await sleep(500);
-    if ((await focused()) !== "hero:play") throw new Error("Home's Play never took the focus");
+    if ((await focused()) !== "hero:play") throw new Error(`Home's Play never took the focus: ${await c.eval<string>("location.href + ' ' + (document.activeElement && document.activeElement.outerHTML.slice(0, 200)) + ' ' + document.body.innerText.slice(0, 300)").catch(String)}`);
     await sleep(5000);
-    await c.eval(PROBE);
     if (rate !== 1) await c.send("Emulation.setCPUThrottlingRate", { rate });
+    if (opt.walk === "hold") {
+      await hold(c, rep);
+      if (rate !== 1) await c.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+      continue;
+    }
+    await c.eval(PROBE);
     const events: T[] = [];
     const collect = (e: Ev) => e.method === "Tracing.dataCollected" && events.push(...e.params.value);
     c.on.push(collect);
