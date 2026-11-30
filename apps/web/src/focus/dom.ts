@@ -513,6 +513,8 @@ function initialIfMarked(late: boolean): HTMLElement | null {
 }
 
 const DIRS: Record<string, Direction> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+// An arrow's move is waiting for its frame.
+let drawing = false;
 // Tizen and webOS remotes send these for Back.
 const BACK_CODES = new Set([10009, 461]);
 
@@ -648,6 +650,11 @@ export function installFocus(onBack: () => void) {
     if (dir) {
       if (inField) return;
       e.preventDefault();
+      // A held arrow repeats faster than an old TV draws a move (plans/webos-smooth.md 5): a repeat before the last move's
+      // frame is dropped, so the focus never runs on past what the screen shows, nor after the key is let go.
+      if (e.repeat && drawing) return;
+      drawing = true;
+      requestAnimationFrame(() => (drawing = false));
       move(dir);
       return;
     }
