@@ -19,6 +19,8 @@ pub mod learn;
 pub mod live;
 pub mod plugin_directory;
 pub mod plugins;
+#[cfg(feature = "torrent")]
+pub mod prepare;
 mod profiles;
 pub mod ratings;
 pub mod reports;

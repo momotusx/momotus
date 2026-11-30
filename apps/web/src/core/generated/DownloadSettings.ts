@@ -3,4 +3,8 @@
 /**
  * The device's downloads settings (3.7), kept in `device_state`.
  */
-export type DownloadSettings = { wifiOnly: boolean, smart: boolean, };
+export type DownloadSettings = { wifiOnly: boolean, smart: boolean, 
+/**
+ * "Get the next one ready" (plans/idle-prefetch.md 2.5).
+ */
+prepare: boolean, };

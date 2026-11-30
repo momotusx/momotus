@@ -179,7 +179,7 @@ class DownloadKeeperLogicTest {
             locked = false,
             profile = "owner",
             storage = DownloadStorage(0),
-            settings = DownloadSettings(wifiOnly = wifiOnly, smart = true),
+            settings = DownloadSettings(wifiOnly = wifiOnly, smart = true, prepare = true),
             active = DownloadActivity(1, 1, 0, 0, waiting = waiting, mobileData = mobileData),
         )
         assertEquals(3, KeeperFacts.of(snapshot(waiting = 1)).left)

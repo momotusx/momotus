@@ -1085,6 +1085,9 @@ impl PlaybackView {
         state.snapshot.audio_languages = chosen_audio(core);
         let snapshot = SharedObservable::new(state.snapshot.clone());
         let shared = Arc::new(Mutex::new(state));
+        #[cfg(feature = "torrent")]
+        core.prepare_lane()
+            .watch(Arc::downgrade(&shared), play_point);
         if lock(&shared).snapshot.audio_languages.is_empty() {
             spawn_original(core, &target, &shared, &snapshot);
         }
@@ -4024,6 +4027,36 @@ fn torrent_id(hash: &str) -> String {
         .map_or_else(|_| hash.to_ascii_lowercase(), |id| id.as_string())
 }
 
+/// Where this playback reads, for the prepare lane (plans/idle-prefetch.md
+/// 2.2): none while a start runs, before it plays past its start, or with
+/// its duration unknown.
+#[cfg(feature = "torrent")]
+fn play_point(state: &Mutex<State>) -> Option<crate::prepare::Point> {
+    let s = lock(state);
+    let (torrent, file, len) = s.rate_of?;
+    let (at, dur) = s.last?;
+    if s.snapshot.phase != PlaybackPhase::Ready || !s.progressed || dur == 0 {
+        return None;
+    }
+    let hashes = s
+        .candidates
+        .iter()
+        .filter_map(|c| match &c.source {
+            Source::Torrent { info_hash, .. } => Some(torrent_id(info_hash)),
+            _ => None,
+        })
+        .chain(s.ahead.iter().map(|a| a.hash.clone()))
+        .collect();
+    Some(crate::prepare::Point {
+        torrent,
+        file,
+        // ponytail: the last report's position, a second or so behind.
+        pos: resume_offset(at, dur, len).unwrap_or(len),
+        len,
+        hashes,
+    })
+}
+
 /// Starts the metadata of the next torrent candidate after the one opening
 /// now (`current`, as `torrent_id` spells it), when it is another torrent that has
 /// not failed in this view and nothing fetches it yet (start-latency 4.1).
@@ -6330,6 +6363,24 @@ pub(crate) const DOWNLOADED: &str = "Downloaded";
 /// folder answers alone (`mq_engine::cached_on_disk`).
 #[cfg(feature = "torrent")]
 pub(crate) async fn kept_start(core: &Core, item_id: &str, video_id: &str) -> Option<String> {
+    let kept = kept_torrent(core, item_id, video_id)?;
+    held_here(core, &kept).await?.then_some(kept.key).flatten()
+}
+
+/// The torrent `item_id`'s stream memory keeps for `video_id` and the byte
+/// its resume starts at.
+#[cfg(feature = "torrent")]
+#[derive(Clone)]
+pub(crate) struct KeptTorrent {
+    pub(crate) hash: String,
+    pub(crate) file: usize,
+    pub(crate) at: u64,
+    pub(crate) key: Option<String>,
+}
+
+/// The torrent the last play of `item_id` used, when it played `video_id`.
+#[cfg(feature = "torrent")]
+pub(crate) fn kept_torrent(core: &Core, item_id: &str, video_id: &str) -> Option<KeptTorrent> {
     let memory = core
         .library()
         .stream_memory(core.profile(), item_id)
@@ -6350,22 +6401,31 @@ pub(crate) async fn kept_start(core: &Core, item_id: &str, video_id: &str) -> Op
         .zip(progress.map(|(_, dur)| dur.max(0) as u64))
         .and_then(|(pos, dur)| resume_offset(pos, dur, len))
         .unwrap_or(0);
-    // A running engine answers for what it has loaded; else the data folder
-    // answers alone, and no engine starts (no DHT or trackers at a launch).
-    let file = file as usize;
+    Some(KeptTorrent {
+        hash: torrent_id(hash),
+        file: file as usize,
+        at,
+        key: memory["key"].as_str().map(str::to_owned),
+    })
+}
+
+/// Whether this device holds what Ready waits on at `kept`'s resume;
+/// `None` when the torrent's details are not here. A running engine
+/// answers for what it has loaded; else the data folder answers alone,
+/// and no engine starts (no DHT or trackers at a launch).
+#[cfg(feature = "torrent")]
+pub(crate) async fn held_here(core: &Core, kept: &KeptTorrent) -> Option<bool> {
+    let (file, at) = (kept.file, kept.at);
     let cached = match core.running_engine() {
-        Some(engine) => engine.cached(hash, file, at).await?,
+        Some(engine) => engine.cached(&kept.hash, file, at).await?,
         None => {
-            let (dir, hash) = (core.torrent_dir().to_owned(), hash.to_owned());
+            let (dir, hash) = (core.torrent_dir().to_owned(), kept.hash.clone());
             mq_rt::spawn_blocking(move || mq_engine::cached_on_disk(&dir, &hash, file, at))
                 .await
                 .ok()??
         }
     };
-    cached
-        .ready
-        .then(|| memory["key"].as_str().map(str::to_owned))
-        .flatten()
+    Some(cached.ready)
 }
 
 /// The stream `key` names in `item_id`'s stream memory, built from what

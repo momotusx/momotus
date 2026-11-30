@@ -128,7 +128,7 @@ class DownloadsScreenTest {
         locked = false,
         profile = "owner",
         storage = DownloadStorage(downloadsBytes = 2_000, freeBytes = 48_000_000_000),
-        settings = DownloadSettings(wifiOnly = true, smart = true),
+        settings = DownloadSettings(wifiOnly = true, smart = true, prepare = true),
         active = DownloadActivity(1, 0, 500, 1_000, waiting = 0, mobileData = false, title = "Severance"),
         downloading = downloading,
         titles = titles,
@@ -251,7 +251,7 @@ class DownloadsScreenTest {
     /** Settings > Downloads: each setting is a switch with its state, not a grey pill that never says on or off. */
     @Test
     fun `Wi-Fi only and Smart downloads are switches that say their state`() {
-        core(snapshot().copy(settings = DownloadSettings(wifiOnly = true, smart = false)))
+        core(snapshot().copy(settings = DownloadSettings(wifiOnly = true, smart = false, prepare = true)))
         compose.setContent { MarqueeTheme(Form.Phone) { DownloadsSettings(session) } }
         until("the settings drew") { shows("Smart downloads") }
         val switch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
