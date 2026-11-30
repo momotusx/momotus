@@ -472,7 +472,8 @@ export interface VersionsParams {
 }
 
 const versions = versionsSlots<LiveView<VersionsSnapshot>>((v) => v.state.status.state === "failed");
-const versionsKey = (p: VersionsParams) => `${p.kind}|${p.videoId}|${p.bingeGroup ?? ""}|${p.purpose ?? ""}`;
+export const versionsKey = (p: Pick<VersionsParams, "kind" | "videoId" | "bingeGroup" | "purpose">) =>
+  `${p.kind}|${p.videoId}|${p.bingeGroup ?? ""}|${p.purpose ?? ""}`;
 // Rows merge by their `key`, so a row keeps its element (and the focus) when
 // a late addon or a re-rank moves it.
 const openVersions = (p: VersionsParams) => liveView<VersionsSnapshot>("versions", { ...p, ...displayCaps(), network: networkType() }, true, "key");
@@ -490,6 +491,12 @@ export function versionsView(p: VersionsParams): LiveView<VersionsSnapshot> {
 export function holdVersions(p: VersionsParams | null) {
   versions.hold(p && versionsKey(p), () => openVersions(p as VersionsParams));
 }
+
+/** The page of a held video opened: the held view waits for its ask (core/versions-slots.ts). */
+export const keepVersions = (key: string) => versions.keep(key);
+
+/** The player that held `key` left: the held view closes unless a page kept it. */
+export const releaseVersions = (key: string) => versions.release(key);
 
 // A kind was asked of the kept view since every kind was last listed: its answer may not be in yet.
 let kindAsked = false;

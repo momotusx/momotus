@@ -24,7 +24,7 @@ import { played } from "../components/row";
 import { EmptyActs } from "../components/empty-acts";
 import { Why } from "../components/why";
 import { KeyedPage } from "../components/keyed-page";
-import { holdVersions, liveView, op, prefsView, probeSource, rawOf, serverMoves } from "../core/client";
+import { holdVersions, liveView, op, prefsView, probeSource, rawOf, releaseVersions, serverMoves, versionsKey } from "../core/client";
 import type { EmptyVersions } from "../core/generated/EmptyVersions";
 import type { PlaybackSnapshot } from "../core/generated/PlaybackSnapshot";
 import type { Segment } from "../core/generated/Segment";
@@ -33,7 +33,7 @@ import type { SubtitleBackground } from "../core/generated/SubtitleBackground";
 import type { SubtitleSize } from "../core/generated/SubtitleSize";
 import type { SubtitleTrack } from "../core/generated/SubtitleTrack";
 import { versionsParams, videoContext } from "../core/video";
-import { nextToHold } from "../core/versions-slots";
+import { nextToHold, playerHold } from "../core/versions-slots";
 import { autoFocusSoon, focusEl, goBack, isBackKey, restoreSoon } from "../focus/dom";
 import { touchChangedScreen } from "../focus/ghost-tap";
 import { form, viewport } from "../form";
@@ -1193,13 +1193,16 @@ function PlayerPage(props: {
   createEffect(() => {
     if (snap()?.phase === "ready") setSourceReady(true);
   });
+  const nextHold = playerHold(releaseVersions);
   createEffect(() => {
     const n = next();
     const downloaded = ctx.title.state.episodes.find((e) => e.videoId === n?.videoId)?.download?.state === "done";
     const videoId = nextToHold(sourceReady(), n, downloaded);
     const p = videoId ? versionsParams(ctx.title, props.kind, props.id, videoId, snap()?.bingeGroup ?? undefined) : null;
-    untrack(() => holdVersions(p));
+    untrack(() => nextHold.want(p && versionsKey(p), () => holdVersions(p)));
   });
+  // The play ends: the held view closes with it, unless the page it went to (Next's) keeps it.
+  onCleanup(() => nextHold.leave());
   // Another version of this video (the failure card's offer): a new play at
   // its own address, on the same Versions view (same binge group).
   const playKey = (key: string) =>
