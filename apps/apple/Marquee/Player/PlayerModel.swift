@@ -616,7 +616,9 @@ final class PlayerModel {
         report()
         let target = NextHold.target(current: route.target, next: next)
         let binge = playback?.bingeGroup
-        let model = heldNext.flatMap { NextHold.serves($0.target, heldBinge, next: target, binge: binge) ? $0 : nil }
+        let model = heldNext.flatMap {
+            NextHold.serves($0.target, heldBinge, failed: $0.failure != nil, next: target, binge: binge) ? $0 : nil
+        }
             ?? VersionsModel(target: target, core: core, bingeGroup: binge)
         heldNext = nil
         guard let pick = await model.settledPick() else {
@@ -645,11 +647,15 @@ final class PlayerModel {
     /// Opens the next episode's Versions at the core's Ready and keeps them while this one plays (the model's
     /// life), so Next and autoplay take their settled pick at once (plans/idle-prefetch.md 2.1).
     private func holdNext() {
-        // Next is taking the held ones over: nothing opens again for the episode it starts.
-        guard !startingNext else { return }
+        // Next is taking the held ones over, or found no pick in them and keeps them for the end card: nothing
+        // opens again for that episode.
+        guard !startingNext, nextVersions == nil else { return }
         let target = NextHold.target(ready: sourceReady, current: route.target, next: next, downloaded: nextDownloaded)
         let binge = playback?.bingeGroup
-        if let held = heldNext, let target, NextHold.serves(held.target, heldBinge, next: target, binge: binge) { return }
+        // A held view that failed stays until the target changes (Next then opens its own): no reopen per snapshot.
+        if let held = heldNext, let target, NextHold.serves(held.target, heldBinge, failed: false, next: target, binge: binge) {
+            return
+        }
         heldNext = nil
         guard let target else { return }
         let model = VersionsModel(target: target, core: core, bingeGroup: binge)
@@ -688,6 +694,7 @@ final class PlayerModel {
     /// The floating window closed with its X: the film ends as Back ends it.
     func end() {
         floating = false
+        heldNext = nil
         close()
         running?.task.cancel()
     }
@@ -1770,27 +1777,8 @@ final class PlayerModel {
         aether?.stop()
         backend = .avPlayer
         sub = nil
-    }
-}
-
-/// Which next episode's Versions a play holds open (plans/idle-prefetch.md 2.1).
-enum NextHold {
-    /// The next episode as a target: this title, its video, no resume.
-    static func target(current: PlayTargetInfo, next: NextEpisode) -> PlayTargetInfo {
-        PlayTargetInfo(
-            kind: current.kind, itemId: current.itemId, videoId: next.videoId, title: current.title,
-            poster: current.poster, resumeMs: nil, season: next.season, episode: next.episode)
-    }
-
-    /// What to hold: from the core's Ready on, the next episode; none with no next one, or one downloaded here.
-    static func target(ready: Bool, current: PlayTargetInfo, next: NextEpisode?, downloaded: Bool) -> PlayTargetInfo? {
-        guard ready, let next, !downloaded else { return nil }
-        return target(current: current, next: next)
-    }
-
-    /// Whether Versions held for `held` with `heldBinge` are the ones Next asks for.
-    static func serves(_ held: PlayTargetInfo, _ heldBinge: String?, next: PlayTargetInfo, binge: String?) -> Bool {
-        held.videoId == next.videoId && heldBinge == binge
+        // The play ended: the next episode's held Versions close with it (their record's task ends, which unsubscribes).
+        heldNext = nil
     }
 }
 
