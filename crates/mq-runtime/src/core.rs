@@ -183,6 +183,9 @@ struct Inner {
     incognito_handles: std::sync::Mutex<HashMap<String, mq_engine::TorrentHandle>>,
     #[cfg(feature = "torrent")]
     engine: OnceCell<mq_engine::Engine>,
+    /// The one torrent idle moments prepare (plans/idle-prefetch.md 2.2).
+    #[cfg(feature = "torrent")]
+    prepare: crate::prepare::Lane,
     debrid: Arc<crate::debrid::Accounts>,
     /// Skip segment lookups and their session cache.
     segments: crate::segments::Finder,
@@ -432,6 +435,8 @@ impl Core {
                 torrent_dir,
                 #[cfg(feature = "torrent")]
                 engine: OnceCell::new(),
+                #[cfg(feature = "torrent")]
+                prepare: crate::prepare::Lane::default(),
                 #[cfg(feature = "torrent")]
                 incognito_handles: std::sync::Mutex::default(),
                 debrid: crate::debrid::Accounts::new(http.clone()),
@@ -1124,6 +1129,12 @@ impl Core {
     #[doc(hidden)]
     pub fn set_torrent_engine(&self, engine: mq_engine::Engine) {
         let _ = self.inner.engine.set(engine);
+    }
+
+    /// The device's prepare lane (plans/idle-prefetch.md 2.2).
+    #[cfg(feature = "torrent")]
+    pub(crate) fn prepare_lane(&self) -> &crate::prepare::Lane {
+        &self.inner.prepare
     }
 
     /// The torrent engine when this launch started it; none before.

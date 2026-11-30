@@ -89,3 +89,7 @@ required-features = ["plugins"]
 [[test]]
 name = "incognito_torrents"
 required-features = ["torrent"]
+
+[[test]]
+name = "prepare"
+required-features = ["torrent"]
