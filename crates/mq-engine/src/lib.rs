@@ -844,6 +844,21 @@ impl Engine {
             .await
     }
 
+    /// `info_hash` when this engine knows it or its details are kept on
+    /// this device: no peer is ever asked; `None` otherwise (idle-time work,
+    /// plans/idle-prefetch.md 2.3.1).
+    pub async fn add_known(&self, info_hash: &str) -> Option<TorrentHandle> {
+        let hex = hex_hash(info_hash.trim())?;
+        let known = lock(&self.inner.torrents)
+            .iter()
+            .find(|(_, t)| t.info_hash == hex)
+            .map(|(&h, _)| h);
+        match known {
+            Some(h) => Some(h),
+            None => self.add_kept(&hex).await,
+        }
+    }
+
     /// Loads `hex` from its kept details alone, for a delete: no metadata
     /// round and no added trackers; `None` with no details kept, so a delete
     /// offline fails fast instead of waiting on the network.
@@ -1013,6 +1028,13 @@ impl Engine {
         hint: &FileHint,
     ) -> Result<usize> {
         self.select(h, profile, hint, true).await
+    }
+
+    /// [`Engine::select_file`] for idle-time work (plans/idle-prefetch.md
+    /// 2.2): no disk budget round for the whole file, so a few MiB read
+    /// ahead of a press never evict another torrent's start.
+    pub async fn select_idle(&self, h: TorrentHandle, profile: &str, file: usize) -> Result<usize> {
+        self.select(h, profile, &FileHint::Index(file), false).await
     }
 
     /// [`Engine::select_file`]; `budget` false for a delete or a recovery,
