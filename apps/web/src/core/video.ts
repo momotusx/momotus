@@ -3,7 +3,7 @@
 
 import { createEffect, createMemo } from "solid-js";
 import { episodeLabel, parseVideo } from "../lib/format";
-import { titleView, versionsView, type TitleView, type VersionsParams } from "./client";
+import { keepVersions, titleView, versionsKey, versionsView, type TitleView, type VersionsParams } from "./client";
 
 /** `purpose` "download": the versions to keep on this device (plans/offline-downloads.md 3.2). */
 export function videoContext(kind: string, id: string, videoId: string, bingeGroup?: string, purpose?: "download") {
@@ -19,6 +19,8 @@ export function videoContext(kind: string, id: string, videoId: string, bingeGro
   });
   const details = () => title.state.header?.details ?? null;
   const episode = () => title.state.episodes.find((e) => e.videoId === videoId) ?? null;
+  // Next's page: the view the last player held for this video waits for the ask below (it needs the title's name).
+  keepVersions(versionsKey({ kind, videoId, bingeGroup, purpose }));
   const versions = createMemo(() => {
     const p = versionsParams(title, kind, id, videoId, bingeGroup, purpose);
     return p && versionsView(p);
