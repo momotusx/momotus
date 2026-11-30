@@ -202,15 +202,30 @@ class CoreOps(
     suspend fun setDownloadSettings(
         wifiOnly: Boolean? = null,
         smart: Boolean? = null,
+        prepare: Boolean? = null,
     ) {
         client.request(
             "setDownloadSettings",
             buildMap {
                 wifiOnly?.let { put("wifiOnly", JsonPrimitive(it)) }
                 smart?.let { put("smart", JsonPrimitive(it)) }
+                prepare?.let { put("prepare", JsonPrimitive(it)) }
             },
         )
     }
+
+    /**
+     * Home shows Continue Watching's first item, or a title page its resume: the core may load that resume's
+     * start while the device is idle (plans/idle-prefetch.md 2.3.1). It checks everything else itself.
+     */
+    fun prepare(
+        kind: String,
+        itemId: String,
+        videoId: String,
+    ) = client.post(
+        "prepare",
+        mapOf("kind" to text(kind), "itemId" to text(itemId), "videoId" to text(videoId)),
+    )
 
     /** The keeper's say: whether downloads may run now (the system keeps the app running for them). */
     fun downloadsAllowed(allowed: Boolean) = client.post("downloadsAllowed", mapOf("allowed" to JsonPrimitive(allowed)))
