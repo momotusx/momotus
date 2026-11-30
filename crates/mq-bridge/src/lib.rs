@@ -549,6 +549,18 @@ enum Request {
         #[serde(rename = "itemId")]
         item_id: String,
     },
+    /// Home shows Continue Watching's first item, or a title page its
+    /// resume: the device may fetch that resume's start while idle
+    /// (plans/idle-prefetch.md 2.3.1). Replies `{}` at once; in Incognito
+    /// and on a kids profile it stops what is being prepared.
+    Prepare {
+        id: u64,
+        kind: String,
+        #[serde(rename = "itemId")]
+        item_id: String,
+        #[serde(rename = "videoId")]
+        video_id: String,
+    },
     /// Every language the core knows, for the language pickers. Replies
     /// `[{code, name, device}]`, `device` on the one the device's code
     /// (`device`, "nb") reads as.
@@ -644,6 +656,9 @@ enum Request {
         wifi_only: Option<bool>,
         #[serde(default)]
         smart: Option<bool>,
+        /// "Get the next one ready" (plans/idle-prefetch.md 2.5).
+        #[serde(default)]
+        prepare: Option<bool>,
     },
     /// The platform's say: whether downloads may run now (an iPhone left
     /// in the background without a continued task, an Android job the
@@ -915,7 +930,8 @@ impl Request {
             | Request::RestoreDebrid { .. }
             | Request::AckDebrid { .. }
             // A zap there saves nothing until it plays on (plans/zap.md 1.3).
-            | Request::Zap { .. } => true,
+            | Request::Zap { .. }
+            | Request::Prepare { .. } => true,
             Request::DefaultAddons { .. }
             | Request::FirstRunWall { .. }
             | Request::FinishProfileStep { .. }
@@ -1016,7 +1032,8 @@ impl Request {
             | Request::StreamConditions { .. }
             | Request::Languages { .. }
             | Request::LanguagePicker { .. }
-            | Request::RemoveFromContinue { .. } => true,
+            | Request::RemoveFromContinue { .. }
+            | Request::Prepare { .. } => true,
             Request::PreviewAddon { .. }
             // Zap draws past a kid's list (plans/zap.md 1.3).
             | Request::Zap { .. }
@@ -1115,7 +1132,8 @@ impl Request {
             | Request::SetReports { .. }
             | Request::DebugPanic { .. }
             | Request::DownloadsAllowed { .. }
-            | Request::Lifecycle { .. } => false,
+            | Request::Lifecycle { .. }
+            | Request::Prepare { .. } => false,
             Request::Subscribe { .. }
             | Request::PreviewAddon { .. }
             | Request::Zap { .. }
@@ -2521,6 +2539,23 @@ impl Session {
                 let result = core.remove_from_continue(&item_id);
                 self.reply(json!(id), done(result));
             }
+            Request::Prepare {
+                id,
+                kind,
+                item_id,
+                video_id,
+            } => {
+                #[cfg(feature = "torrent")]
+                {
+                    let core = core.clone();
+                    mq_rt::spawn(async move {
+                        mq_runtime::prepare::prepare(&core, &kind, &item_id, &video_id).await;
+                    });
+                }
+                #[cfg(not(feature = "torrent"))]
+                let _ = (kind, item_id, video_id);
+                self.reply(json!(id), Ok::<_, Failure>(json!({})));
+            }
             Request::DownloadAdd {
                 id,
                 kind,
@@ -2579,9 +2614,10 @@ impl Session {
                 id,
                 wifi_only,
                 smart,
+                prepare,
             } => {
                 let result = mq_runtime::downloads::owner(&core)
-                    .and_then(|d| d.set_settings(wifi_only, smart));
+                    .and_then(|d| d.set_settings(wifi_only, smart, prepare));
                 self.reply(json!(id), done(result));
             }
             Request::DownloadsAllowed {

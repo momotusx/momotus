@@ -569,6 +569,8 @@ data class DownloadRow(
 data class DownloadSettings(
     val wifiOnly: Boolean,
     val smart: Boolean,
+    /** "Get the next one ready" (plans/idle-prefetch.md 2.5). */
+    val prepare: Boolean,
 )
 
 @Serializable

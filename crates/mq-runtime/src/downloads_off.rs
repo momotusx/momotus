@@ -118,6 +118,7 @@ impl DownloadRow {
 pub struct DownloadSettings {
     pub wifi_only: bool,
     pub smart: bool,
+    pub prepare: bool,
 }
 
 impl Default for DownloadSettings {
@@ -125,6 +126,7 @@ impl Default for DownloadSettings {
         Self {
             wifi_only: true,
             smart: true,
+            prepare: true,
         }
     }
 }
@@ -212,7 +214,12 @@ impl Downloads {
         DownloadSettings::default()
     }
 
-    pub fn set_settings(&self, _: Option<bool>, _: Option<bool>) -> Result<(), CoreError> {
+    pub fn set_settings(
+        &self,
+        _: Option<bool>,
+        _: Option<bool>,
+        _: Option<bool>,
+    ) -> Result<(), CoreError> {
         Err(off())
     }
 

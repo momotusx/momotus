@@ -322,6 +322,8 @@ impl DownloadRow {
 pub struct DownloadSettings {
     pub wifi_only: bool,
     pub smart: bool,
+    /// "Get the next one ready" (plans/idle-prefetch.md 2.5).
+    pub prepare: bool,
 }
 
 impl Default for DownloadSettings {
@@ -329,6 +331,7 @@ impl Default for DownloadSettings {
         Self {
             wifi_only: true,
             smart: true,
+            prepare: true,
         }
     }
 }
@@ -651,6 +654,7 @@ impl Downloads {
         &self,
         wifi_only: Option<bool>,
         smart: Option<bool>,
+        prepare: Option<bool>,
     ) -> Result<(), CoreError> {
         let Some(core) = self.core() else {
             return Ok(());
@@ -658,9 +662,14 @@ impl Downloads {
         let mut s = self.settings();
         s.wifi_only = wifi_only.unwrap_or(s.wifi_only);
         s.smart = smart.unwrap_or(s.smart);
+        s.prepare = prepare.unwrap_or(s.prepare);
         let value = serde_json::to_string(&s).map_err(|e| CoreError::Downloads(e.to_string()))?;
         core.device_library()
             .set_device_value(SETTINGS_KEY, &value)?;
+        #[cfg(feature = "torrent")]
+        if !s.prepare {
+            core.prepare_lane().stop();
+        }
         self.changed();
         Ok(())
     }
@@ -1690,20 +1699,8 @@ impl Downloads {
     /// Why nothing may run now for a job of `torrent` (its info hash, for
     /// a torrent), if anything holds it.
     fn held_by(&self, mobile_data: bool, torrent: Option<&str>) -> Option<DownloadReason> {
-        let link = self.link();
-        if link.offline || !self.reported.load(std::sync::atomic::Ordering::Relaxed) {
-            return Some(DownloadReason::Network);
-        }
-        if !lock(&self.allowed).allowed {
-            return Some(DownloadReason::App);
-        }
-        if self.settings().wifi_only && !mobile_data {
-            if link.low_data {
-                return Some(DownloadReason::LowData);
-            }
-            if link.metered {
-                return Some(DownloadReason::Wifi);
-            }
+        if let Some(why) = self.link_holds(self.settings().wifi_only && !mobile_data) {
+            return Some(why);
         }
         let other = lock(&self.streams)
             .values()
@@ -1712,6 +1709,34 @@ impl Downloads {
             return Some(DownloadReason::Playing);
         }
         None
+    }
+
+    /// Why the link holds work now: offline or unreported, the platform's
+    /// no, and with `wifi_only` a metered or Low Data network.
+    fn link_holds(&self, wifi_only: bool) -> Option<DownloadReason> {
+        let link = self.link();
+        if link.offline || !self.reported.load(std::sync::atomic::Ordering::Relaxed) {
+            return Some(DownloadReason::Network);
+        }
+        if !lock(&self.allowed).allowed {
+            return Some(DownloadReason::App);
+        }
+        if wifi_only {
+            if link.low_data {
+                return Some(DownloadReason::LowData);
+            }
+            if link.metered {
+                return Some(DownloadReason::Wifi);
+            }
+        }
+        None
+    }
+
+    /// Whether idle-time preparing may run (plans/idle-prefetch.md 2.2):
+    /// its setting is on and the link holds nothing, never on a metered
+    /// or Low Data network whatever the downloads' Wi-Fi only says.
+    pub(crate) fn may_prepare(&self) -> bool {
+        self.settings().prepare && self.link_holds(true).is_none()
     }
 
     /// One look at the queue: holds and releases, stops what was removed or
