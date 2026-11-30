@@ -1394,6 +1394,46 @@ impl Engine {
         Ok(true)
     }
 
+    /// Pauses `h` after idle-time work (plans/idle-prefetch.md 2.2): the
+    /// session stops at once and no profile is held, so the next range of
+    /// any profile wakes it (unlike [`Engine::pause_now`]). A torrent a
+    /// playback claims, a reader has open or a download runs on keeps going.
+    pub async fn pause_idle(&self, h: TorrentHandle) -> Result<()> {
+        let t = self.torrent(h)?;
+        let live = t.live.lock().await;
+        if t.active() || t.readers.load(Ordering::Relaxed) > 0 {
+            return Ok(());
+        }
+        if let Some(l) = live.as_ref().filter(|l| !l.managed.is_paused()) {
+            let _round = t.keeper.lock().await;
+            self.inner.session.pause(&l.managed).await?;
+            let _ = l.msgs.send(adapter::Msg::Stopped);
+        }
+        Ok(())
+    }
+
+    /// Verified bytes of `file` held contiguously from `pos`
+    /// (file-relative): what a playback at `pos` can read with no fetch.
+    /// 0 for a torrent not live or unknown.
+    pub async fn held_ahead(&self, h: TorrentHandle, file: usize, pos: u64) -> u64 {
+        let Ok(t) = self.torrent(h) else {
+            return 0;
+        };
+        let Some(f) = t.files.get(file) else {
+            return 0;
+        };
+        let start: u64 = t.files[..file].iter().map(|f| f.len).sum();
+        let have = t
+            .live
+            .lock()
+            .await
+            .as_ref()
+            .and_then(|l| l.managed.ext_have_pieces());
+        have.map_or(0, |have| {
+            contiguous(&have, u64::from(t.piece_len), start, f.len, pos)
+        })
+    }
+
     /// The device's scheduler settings, its readahead within a quarter of
     /// the disk budget.
     fn sched_config(&self) -> SchedConfig {
@@ -2676,6 +2716,24 @@ fn kept_torrent(path: &Path, hex: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// Bytes of the file at `start` (torrent offset) of `len` verified in
+/// `have` (a BEP 3 bitfield) without a gap from `pos` (file-relative).
+fn contiguous(have: &[u8], piece_len: u64, start: u64, len: u64, pos: u64) -> u64 {
+    if pos >= len || piece_len == 0 {
+        return 0;
+    }
+    let has = |p: u64| {
+        have.get((p / 8) as usize)
+            .is_some_and(|b| b & (0x80 >> (p % 8)) != 0)
+    };
+    let (at, end) = (start + pos, start + len);
+    let mut piece = at / piece_len;
+    while piece * piece_len < end && has(piece) {
+        piece += 1;
+    }
+    (piece * piece_len).min(end).saturating_sub(at)
+}
+
 /// [`Engine::cached`] with no engine running (a launch that has not started
 /// one): the same answer from `data_dir` alone, a torrent's kept details and
 /// its `.have`. Blocking: reads the disk, so call it off the async workers.
@@ -3155,6 +3213,24 @@ mod tests {
     }
 
     use super::*;
+
+    /// Held bytes run from the position to the first missing piece, cut at
+    /// the file's end, across a file that starts mid-piece.
+    #[test]
+    fn contiguous_counts_from_the_position_to_the_first_gap() {
+        // Pieces of 100; the file is bytes 150..650 of the torrent
+        // (pieces 1 to 6). Held: 0, 1, 2, 3 and 5, 6 (piece 4 missing).
+        let have = [0b1111_0110];
+        let at = |pos| contiguous(&have, 100, 150, 500, pos);
+        assert_eq!(at(0), 250, "to piece 4 at torrent byte 400");
+        assert_eq!(at(100), 150);
+        assert_eq!(at(249), 1);
+        assert_eq!(at(250), 0, "the missing piece");
+        assert_eq!(at(350), 150, "piece 5 then 6, cut at the file's end");
+        assert_eq!(at(500), 0, "past the end");
+        assert_eq!(contiguous(&[], 100, 0, 500, 0), 0, "nothing held");
+        assert_eq!(contiguous(&[0xff], 100, 0, 500, 0), 500, "whole file");
+    }
 
     /// A file that fits keeps 120 s of itself ahead off a metered network
     /// (the playback window's 30 s plus 90 s of readahead), never under the
