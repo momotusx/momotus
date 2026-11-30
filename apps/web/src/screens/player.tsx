@@ -24,7 +24,7 @@ import { played } from "../components/row";
 import { EmptyActs } from "../components/empty-acts";
 import { Why } from "../components/why";
 import { KeyedPage } from "../components/keyed-page";
-import { liveView, op, prefsView, probeSource, rawOf, serverMoves } from "../core/client";
+import { holdVersions, liveView, op, prefsView, probeSource, rawOf, serverMoves } from "../core/client";
 import type { EmptyVersions } from "../core/generated/EmptyVersions";
 import type { PlaybackSnapshot } from "../core/generated/PlaybackSnapshot";
 import type { Segment } from "../core/generated/Segment";
@@ -32,7 +32,8 @@ import type { SegmentKind } from "../core/generated/SegmentKind";
 import type { SubtitleBackground } from "../core/generated/SubtitleBackground";
 import type { SubtitleSize } from "../core/generated/SubtitleSize";
 import type { SubtitleTrack } from "../core/generated/SubtitleTrack";
-import { videoContext } from "../core/video";
+import { versionsParams, videoContext } from "../core/video";
+import { nextToHold } from "../core/versions-slots";
 import { autoFocusSoon, focusEl, goBack, isBackKey, restoreSoon } from "../focus/dom";
 import { touchChangedScreen } from "../focus/ghost-tap";
 import { form, viewport } from "../form";
@@ -1182,6 +1183,19 @@ function PlayerPage(props: {
     const binge = snap()?.bingeGroup;
     return `${playPath(props.kind, props.id, n.videoId)}${binge ? `?binge=${encodeURIComponent(binge)}` : ""}`;
   };
+  // The next episode's Versions open at the core's Ready and stay held while this one plays, so Next and autoplay
+  // find its pick settled (plans/idle-prefetch.md 2.1). Its params are the ones nextHref's page asks for.
+  const [sourceReady, setSourceReady] = createSignal(false);
+  createEffect(() => {
+    if (snap()?.phase === "ready") setSourceReady(true);
+  });
+  createEffect(() => {
+    const n = next();
+    const downloaded = ctx.title.state.episodes.find((e) => e.videoId === n?.videoId)?.download?.state === "done";
+    const videoId = nextToHold(sourceReady(), n, downloaded);
+    const p = videoId ? versionsParams(ctx.title, props.kind, props.id, videoId, snap()?.bingeGroup ?? undefined) : null;
+    untrack(() => holdVersions(p));
+  });
   // Another version of this video (the failure card's offer): a new play at
   // its own address, on the same Versions view (same binge group).
   const playKey = (key: string) =>
