@@ -20,7 +20,7 @@ struct Prepare: Hashable, Sendable {
     }
 
     /// Sent without waiting: it is idle work, and nothing shows for it.
-    func send(_ core: CoreClient) {
+    @MainActor func send(_ core: CoreClient) {
         Task { try? await core.perform("prepare", ["kind": kind, "itemId": itemId, "videoId": videoId]) }
     }
 }
