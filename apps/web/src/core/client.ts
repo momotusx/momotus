@@ -19,6 +19,7 @@ import type { HomeUpdate } from "./generated/HomeUpdate";
 import type { LibrarySnapshot } from "./generated/LibrarySnapshot";
 import type { Prefs } from "./generated/Prefs";
 import { commandQueue } from "./command-queue";
+import { versionsSlots } from "./versions-slots";
 import type { SourceKind } from "./generated/SourceKind";
 import type { Tile } from "./generated/Tile";
 import type { TitleHeader } from "./generated/TitleHeader";
@@ -470,21 +471,24 @@ export interface VersionsParams {
   itemId: string;
 }
 
-let versions: { key: string; view: LiveView<VersionsSnapshot> } | null = null;
+const versions = versionsSlots<LiveView<VersionsSnapshot>>((v) => v.state.status.state === "failed");
+const versionsKey = (p: VersionsParams) => `${p.kind}|${p.videoId}|${p.bingeGroup ?? ""}|${p.purpose ?? ""}`;
+// Rows merge by their `key`, so a row keeps its element (and the focus) when
+// a late addon or a re-rank moves it.
+const openVersions = (p: VersionsParams) => liveView<VersionsSnapshot>("versions", { ...p, ...displayCaps(), network: networkType() }, true, "key");
 
 /** One Versions view at a time, shared by the Versions screen and the player:
  * playback takes rows by key from the same open view, so it outlives both
- * screens until a different video asks for versions. */
+ * screens until a different video asks for versions (core/versions-slots.ts). */
 export function versionsView(p: VersionsParams): LiveView<VersionsSnapshot> {
-  const key = `${p.kind}|${p.videoId}|${p.bingeGroup ?? ""}|${p.purpose ?? ""}`;
-  if (versions?.key === key && versions.view.state.status.state !== "failed") return versions.view;
-  versions?.view.close();
-  // Rows merge by their `key`, so a row keeps its element (and the focus) when
-  // a late addon or a re-rank moves it.
-  const view = liveView<VersionsSnapshot>("versions", { ...p, ...displayCaps(), network: networkType() }, true, "key");
-  kindAsked = false;
-  versions = { key, view };
+  const { view, fresh } = versions.use(versionsKey(p), () => openVersions(p));
+  if (fresh) kindAsked = false;
   return view;
+}
+
+/** Holds the next episode's Versions open while this one plays (plans/idle-prefetch.md 2.1); null lets it go. */
+export function holdVersions(p: VersionsParams | null) {
+  versions.hold(p && versionsKey(p), () => openVersions(p as VersionsParams));
 }
 
 // A kind was asked of the kept view since every kind was last listed: its answer may not be in yet.
@@ -494,13 +498,13 @@ let kindAsked = false;
  * card, rows and sections (plans/plugins-and-marketplace.md 4.2). */
 export function askKind(kind: SourceKind | null): Promise<void> | undefined {
   kindAsked = kind !== null;
-  return versions?.view.command({ type: "setKind", kind });
+  return versions.shared()?.command({ type: "setKind", kind });
 }
 
 /** A kind holds while the video's Versions page or player is open; any other page lists every kind again, so the
  * title's Play plays the core's pick. */
 export function listEveryKind() {
-  if (kindAsked || versions?.view.state.data?.selectedKind) void askKind(null);
+  if (kindAsked || versions.shared()?.state.data?.selectedKind) void askKind(null);
 }
 
 let prefs: LiveView<Prefs> | undefined;
@@ -524,10 +528,9 @@ export function libraryView(): LiveView<LibrarySnapshot> {
  * the app's life belong to the old profile, so they close and reopen fresh.
  * Settles once the core closed each of them, including one still opening. */
 export async function closeProfileViews() {
-  const closing = [homeOpening && closeWhenOpen(homeOpening), versions?.view.close(), prefs?.close(), discover?.close(), library?.close()];
+  const closing = [homeOpening && closeWhenOpen(homeOpening), ...versions.closeAll(), prefs?.close(), discover?.close(), library?.close()];
   home = undefined;
   homeOpening = undefined;
-  versions = null;
   prefs = undefined;
   discover = undefined;
   library = undefined;
