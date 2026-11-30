@@ -26,7 +26,7 @@ import { leftOut, RemovalNote, removeSoon, Row } from "../components/row";
 import { separators } from "../components/separators";
 import { TrailerOverlay } from "../components/trailer";
 import { muted, playTrailer, setMuted, type TrailerControl, trailerPlaying } from "../components/yt-player";
-import { type LiveView, rawOf, type TitleView, titleView, versionsView } from "../core/client";
+import { type LiveView, op, rawOf, type TitleView, titleView, versionsView } from "../core/client";
 import type { CastMember } from "../core/generated/CastMember";
 import type { DownloadBadge } from "../core/generated/DownloadBadge";
 import type { EmptyKind } from "../core/generated/EmptyKind";
@@ -35,6 +35,7 @@ import type { Episode } from "../core/generated/Episode";
 import type { VersionsSnapshot } from "../core/generated/VersionsSnapshot";
 import { focusEl, goBack, pointerInUse, reducedMotion, remember } from "../focus/dom";
 import { isWebOS } from "../lib/webos";
+import { prepareKey, resumeOf } from "../lib/prepare";
 import { form, viewport } from "../form";
 import { airDate, clock, decoded, episodeLabel, initials, offersLibrary, parseVideo, pct, playPath, playState, runtimeMinutes, seasonName, versionsPath } from "../lib/format";
 import { capableNow, coverSize, headerOnTvNow, meteredNow, previewsOn, REVEAL_MS, trailerAllowed, walkNow } from "../lib/trailers";
@@ -296,6 +297,13 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
       if (button) focusEl(button);
     });
   };
+
+  // A resume: the core may load its start while idle (plans/idle-prefetch.md 2.3.1).
+  const ready = createMemo(() => resumeOf(props.kind, props.id, target()), null, { equals: (a, b) => prepareKey(a) === prepareKey(b) });
+  createEffect(() => {
+    const p = ready();
+    if (p) op("prepare", p).catch(() => {});
+  });
 
   // Open Versions for the play target as soon as the name is known: the
   // line under Play shows the pick, and the core warms it before Play.
