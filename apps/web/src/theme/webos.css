@@ -51,3 +51,7 @@
 [data-form="tv"] .player-scr [data-f]:focus::after {
   content: ""; position: absolute; top: calc(-2 * var(--mq-ring)); right: calc(-2 * var(--mq-ring)); bottom: calc(-2 * var(--mq-ring));
   left: calc(-2 * var(--mq-ring)); border: var(--mq-ring) solid var(--key); border-radius: inherit; pointer-events: none; }
+
+/* Home's rows slide on their own layer (plans/webos-smooth.md 2, focus/dom.ts glide): the page jumps to its new row and
+ * the compositor moves this layer there, so no frame of the move repaints the page or runs its scroll listeners. */
+.home-body { will-change: transform; }
