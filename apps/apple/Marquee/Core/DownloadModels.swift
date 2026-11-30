@@ -93,6 +93,8 @@ struct DownloadStorage: Decodable, Hashable, Sendable {
 struct DownloadSettings: Decodable, Hashable, Sendable {
     let wifiOnly: Bool
     let smart: Bool
+    /// "Get the next one ready" (plans/idle-prefetch.md 2.5).
+    let prepare: Bool
 }
 
 /// What the platform keeper shows and whether it keeps the app running.
