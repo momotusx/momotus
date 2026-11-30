@@ -195,10 +195,12 @@ const PROBE = `(() => {
   }, true);
 })()`;
 
-type T = { name: string; ph: string; ts: number; dur?: number; pid: number; tid: number; args?: any };
+type T = { name: string; ph: string; ts: number; dur?: number; tts?: number; tdur?: number; pid: number; tid: number; args?: any };
 
 // Old engines write some events as B/E pairs; per key, the renderer main thread's longest task, and the split of the
-// time inside that window's tasks (each event's own time, under its nearest named ancestor).
+// time inside that window's tasks (each event's own time, under its nearest named ancestor). `cpuMs` and
+// `longestTaskCpuMs` are the same tasks in thread time: what the page asked of the CPU, which a busy machine running
+// other work does not inflate as it does wall time.
 const SPLIT: Record<string, string> = {
   FunctionCall: "script", EventDispatch: "script", TimerFire: "script", FireAnimationFrame: "script", EvaluateScript: "script",
   UpdateLayoutTree: "style", Layout: "layout", Paint: "paint", PrePaint: "paint", UpdateLayerTree: "paint", Layerize: "paint", CompositeLayers: "paint",
@@ -211,7 +213,7 @@ function perKey(raw: T[], keys: number[]) {
     if (e.ph === "B") (open.get(k) ?? open.set(k, []).get(k)!).push(e);
     else if (e.ph === "E") {
       const b = open.get(k)?.pop();
-      if (b) xs.push({ ...b, ph: "X", dur: e.ts - b.ts });
+      if (b) xs.push({ ...b, ph: "X", dur: e.ts - b.ts, tdur: e.tts !== undefined && b.tts !== undefined ? e.tts - b.tts : undefined });
     } else if (e.ph === "X") xs.push(e);
   }
   const names = new Map<string, string>();
@@ -221,7 +223,7 @@ function perKey(raw: T[], keys: number[]) {
   const main = [...names].filter(([, n]) => n === "CrRendererMain").map(([k]) => k).sort((a, b) => (count.get(b) ?? 0) - (count.get(a) ?? 0))[0];
   const own = xs.filter((e) => `${e.pid}:${e.tid}` === main).sort((a, b) => a.ts - b.ts || (b.dur ?? 0) - (a.dur ?? 0));
   const seg = (ts: number) => keys.findIndex((k, i) => ts >= k && ts < (keys[i + 1] ?? Infinity));
-  const rows = keys.map(() => ({ longestTaskMs: 0, script: 0, style: 0, layout: 0, paint: 0 }));
+  const rows = keys.map(() => ({ longestTaskMs: 0, cpuMs: 0, longestTaskCpuMs: 0, script: 0, style: 0, layout: 0, paint: 0 }));
   const stack: { e: T; cat?: string; child: number }[] = [];
   const done = (top: { e: T; cat?: string; child: number }) => {
     const s = seg(top.e.ts);
@@ -233,7 +235,11 @@ function perKey(raw: T[], keys: number[]) {
     if (parent) parent.child += e.dur ?? 0;
     else if (/RunTask$/.test(e.name)) {
       const s = seg(e.ts);
-      if (s >= 0) rows[s]!.longestTaskMs = Math.max(rows[s]!.longestTaskMs, (e.dur ?? 0) / 1000);
+      if (s >= 0) {
+        rows[s]!.longestTaskMs = Math.max(rows[s]!.longestTaskMs, (e.dur ?? 0) / 1000);
+        rows[s]!.cpuMs += (e.tdur ?? 0) / 1000;
+        rows[s]!.longestTaskCpuMs = Math.max(rows[s]!.longestTaskCpuMs, (e.tdur ?? 0) / 1000);
+      }
     }
     stack.push({ e, cat: SPLIT[e.name] ?? parent?.cat, child: 0 });
   }
