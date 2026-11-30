@@ -1735,6 +1735,7 @@ impl Downloads {
     /// Whether idle-time preparing may run (plans/idle-prefetch.md 2.2):
     /// its setting is on and the link holds nothing, never on a metered
     /// or Low Data network whatever the downloads' Wi-Fi only says.
+    #[cfg(feature = "torrent")]
     pub(crate) fn may_prepare(&self) -> bool {
         self.settings().prepare && self.link_holds(true).is_none()
     }
