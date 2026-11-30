@@ -314,6 +314,10 @@ export function move(dir: Direction): boolean {
   }
 }
 
+// The move under way: its focusin reads these candidates and rects, taken before the focus moved, instead of laying the
+// page out again for them (plans/webos-smooth.md 4).
+let stepping: { els: HTMLElement[]; list: Candidate<string>[] } | null = null;
+
 function step(dir: Direction): boolean {
   cancelRestore();
   const els = candidates();
@@ -358,7 +362,12 @@ function step(dir: Direction): boolean {
   }
   const el = target === null ? null : els[list.findIndex((c) => c.key === target)];
   if (!el) return false;
-  focusEl(el);
+  stepping = { els, list };
+  try {
+    focusEl(el);
+  } finally {
+    stepping = null;
+  }
   return true;
 }
 
@@ -590,13 +599,15 @@ export function installFocus(onBack: () => void) {
     const key = el.dataset?.f;
     if (!key) return;
     const group = groupOf(el);
-    const r = el.getBoundingClientRect();
+    const s = stepping;
+    const i = s ? s.els.indexOf(el) : -1;
+    const r = s && i >= 0 ? (s.list[i] as Candidate<string>).rect : el.getBoundingClientRect();
     last = { path: path(), key, group, x: r.left + r.width / 2, y: r.top + r.height / 2 };
     railByViewer = group === "rail" && viewerMove;
     if (recovering) return;
     if (group) memory.set(group, key);
     screens.set(path(), key);
-    if (group) spots.set(path(), { group, index: candidates().filter((c) => groupOf(c) === group).indexOf(el) });
+    if (group) spots.set(path(), { group, index: (s && i >= 0 ? s.els : candidates()).filter((c) => groupOf(c) === group).indexOf(el) });
     else spots.delete(path());
     if (group !== "rail") content.set(path(), key);
   });
