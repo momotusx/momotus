@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { SubtitleTrack } from "../core/generated/SubtitleTrack";
-import { bestOption, byLanguage, FITS, fileChoice, flagFile, flagGlyph, MATCHES, matchesLanguage, middle, offSummary, optionCount, pickerLanguages, sameLanguage, secondLanguages, startOption, trackDetail } from "./subtitles";
+import { bestOption, byLanguage, cardParts, FITS, fileChoice, fileParts, flagFile, flagGlyph, languageFiles, MATCHES, matchesLanguage, middle, offSummary, optionCount, pickerLanguages, sameLanguage, secondLanguages, startOption, stepFile, trackDetail } from "./subtitles";
 
 const track = (language: string, languageName: string, name: string, more: Partial<SubtitleTrack> = {}): SubtitleTrack => ({
   url: `http://127.0.0.1/sub/${language}/${name}`,
@@ -243,4 +243,38 @@ test("Sintel's real list reads clean: no addon or provider, no [SRT] or extensio
   const names = (language: string) => sections.find((s) => s.name === language)?.tracks.map(({ track }) => track.name);
   expect(names("English")).toEqual(["English 1", "English 2", "English 3", "English 4", "English 5", "English 6"]);
   expect(names("Hebrew")).toContain("Hebrew 4");
+});
+
+test("the strip lists a language's files as the picker does: the file's own first, then the core's best fit first", () => {
+  const [tr] = pickerLanguages(tracks, [{ id: "3", lang: "tur" }], (c) => c);
+  expect(languageFiles(tr!).map((f) => ("file" in f ? `file ${f.file.id}` : f.track.name))).toEqual(["file 3", "TOPAZ"]);
+});
+
+test("the quick swap steps round a language's files, and from no place Up starts at the first", () => {
+  expect(stepFile(6, 0, 1)).toBe(1);
+  expect(stepFile(6, 5, 1)).toBe(0);
+  expect(stepFile(6, 0, -1)).toBe(5);
+  expect(stepFile(6, 3, -1)).toBe(2);
+  // One file: it stays, and the toast still names it.
+  expect(stepFile(1, 0, 1)).toBe(0);
+  expect(stepFile(6, -1, 1)).toBe(0);
+  expect(stepFile(6, -1, -1)).toBe(5);
+});
+
+test("a card's line puts the fit first, then the tags and last time's timing; the release only when nothing else tells it apart", () => {
+  const words = (t: SubtitleTrack) => cardParts(t).map((p) => `${p.kind}:${p.text}`);
+  expect(words(track("tr", "Turkish", "CAKES, WEB 1080p", { hashMatch: true, fits: true, hearingImpaired: true }))).toEqual([
+    `fit:${MATCHES}`,
+    `fit:${FITS}`,
+    "tag:For the hard of hearing",
+  ]);
+  expect(words(track("tr", "Turkish", "TOPAZ, DVDRip", { madeForFps: 25, forced: true }))).toEqual(["warn:Made for 25 fps", "tag:Forced"]);
+  expect(words(track("tr", "Turkish", "FLUX, WEB-DL 1080p", { delayMs: 750 }))).toEqual(["time:+0.75 s last time"]);
+  expect(words(track("tr", "Turkish", "FLUX, WEB-DL 1080p", { delayMs: -500 }))).toEqual(["time:−0.5 s last time"]);
+  const release = "Sintel.2010.1080p.WEB-DL.DDP5.1.H264-FLUX.Turkish.Subtitles";
+  expect(words(track("tr", "Turkish", "FLUX, WEB-DL 1080p", { release }))).toEqual([`rel:${middle(release, 34)}`]);
+  expect(words(track("tr", "Turkish", "FLUX, WEB-DL 1080p", { release, fits: true }))).toEqual([`fit:${FITS}`]);
+  // Never the addon's name.
+  expect(words(track("tr", "Turkish", "OpenSubtitles v3")).join()).not.toContain("OpenSubtitles");
+  expect(fileParts({ id: "1", lang: "tur", forced: true }).map((p) => p.text)).toEqual(["In the file", "Forced"]);
 });

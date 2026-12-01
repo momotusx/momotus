@@ -6,27 +6,22 @@
  * value is the one focus stop: OK enters adjust mode, where Left and Right shift by the same rules, held or not;
  * OK, Up and Down leave it (Back too, through the player), and so does focus leaving.
  *
- * The subtitle strip opens over the bar's right end: its languages as chips (D5), More languages (today's full
- * picker), the shift, Style (a row above: size, position, background) and Close. The audio strip mirrors it over
- * the left with the tracks and Choose a version. */
+ * The audio strip opens over the bar's left end with the tracks and Choose a version; the subtitle strip has its own
+ * place along the screen's foot (sub-strip.tsx) and takes the Style row from here. */
 
 import AudioLines from "lucide-solid/icons/audio-lines";
-import Captions from "lucide-solid/icons/captions";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import ChevronLeft from "lucide-solid/icons/chevron-left";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import ChevronUp from "lucide-solid/icons/chevron-up";
-import LoaderCircle from "lucide-solid/icons/loader-circle";
 import Minus from "lucide-solid/icons/minus";
 import Plus from "lucide-solid/icons/plus";
-import Type from "lucide-solid/icons/type";
 import X from "lucide-solid/icons/x";
 import { createEffect, createMemo, For, type JSX, on, onCleanup, Show } from "solid-js";
 import type { SubtitleBackground } from "../core/generated/SubtitleBackground";
 import { form } from "../form";
 import { barWords, shiftName } from "../lib/bar";
 import { delayText, hold, nudge, QUICK, QUICK_STEP } from "../lib/delay";
-import { Flag } from "./flags";
 
 const names = barWords.names;
 
@@ -152,7 +147,7 @@ export function QuickShift(props: {
 }
 
 /** A stepper of the Style row: its label, minus, the value and plus (absent ends disabled). */
-type Tune = { text: string; less?: () => void; more?: () => void };
+export type Tune = { text: string; less?: () => void; more?: () => void };
 function Stepper(props: { label: string; tune: Tune; keys: [string, string]; words: [string, string]; icons: [JSX.Element, JSX.Element]; note?: string }) {
   return (
     <span class="si" role="group" aria-label={props.label}>
@@ -172,127 +167,51 @@ function Stepper(props: { label: string; tune: Tune; keys: [string, string]; wor
 
 const BACKGROUNDS: SubtitleBackground[] = ["box", "outline", "shadow"];
 
-export type SubtitleStripProps = {
-  /** The languages after Off (lib/bar.ts stripLanguages). */
-  languages: { language: string; name: string }[];
-  /** The language on now, or null for Off. */
-  checked: string | null;
-  pick: (language: string | null) => void;
-  /** The core still asks and nothing is listed yet. */
-  searching: boolean;
-  more: () => void;
-  shift: { value: number; set: (sec: number) => void; track: string } | null;
-  adjusting: boolean;
-  setAdjusting: (on: boolean) => void;
-  onHold: (on: boolean) => void;
-  style: boolean;
-  toggleStyle: () => void;
+/** The Style row (plans/player-bar.md 5): Size, Position and Background, the profile's look; the subtitle strip shows it
+ * over its first row while Style is on. */
+export function StyleRow(props: {
   size: Tune;
   position: Tune;
   /** Why Position does nothing here (an upright phone draws in the band under the picture). */
   positionNote?: string;
   background: { value: SubtitleBackground; set: (b: SubtitleBackground) => void };
-  close: () => void;
-};
+}) {
+  return (
+    <div class="bsrow s2">
+      <Stepper label={barWords.size} tune={props.size} keys={["strip:smaller", "strip:larger"]} words={[names.smaller, names.larger]} icons={[<Minus aria-hidden />, <Plus aria-hidden />]} />
+      <span class="svr" aria-hidden="true" />
+      <Stepper
+        label={barWords.position}
+        tune={props.position}
+        keys={["strip:lower", "strip:higher"]}
+        words={[barWords.lower, barWords.higher]}
+        icons={[<ChevronDown aria-hidden />, <ChevronUp aria-hidden />]}
+        note={props.positionNote}
+      />
+      <span class="svr" aria-hidden="true" />
+      <span class="si">
+        <span class="slb" id="strip-bg">
+          {barWords.background}
+        </span>
+        <span class="sseg" role="group" aria-labelledby="strip-bg">
+          <For each={BACKGROUNDS}>
+            {(b) => (
+              <button data-f={`strip:bg:${b}`} aria-pressed={props.background.value === b} onClick={() => props.background.set(b)}>
+                {barWords.backgrounds[b]}
+              </button>
+            )}
+          </For>
+        </span>
+      </span>
+    </div>
+  );
+}
 
-const closeButton = (close: () => void) => (
+export const closeButton = (close: () => void) => (
   <button class="qb sx" data-f="strip:close" aria-label={barWords.close} title={barWords.close} onClick={close}>
     <X aria-hidden />
   </button>
 );
-
-export function SubtitleStrip(props: SubtitleStripProps) {
-  const tv = () => form() === "tv";
-  return (
-    <div class="bstrip sub" role="region" aria-label={names.subtitles} data-fgroup="strip">
-      <div class="bsrow s1">
-        {/* The label, the chips, the shift, Style and Close flow as one wrapping row: nothing is clipped or hidden
-         * behind a scroll (QA r5 R5-3, R5-4). */}
-        <div class="sscr">
-          <span class="slb">
-            <Captions aria-hidden />
-            {names.subtitles}
-          </span>
-          <div class="strk" role="radiogroup" aria-label={names.subtitleLanguage}>
-            <button class="chip3" role="radio" aria-checked={props.checked === null} data-f="strip:sub:off" onClick={() => props.pick(null)}>
-              <svg class="fs" viewBox="0 0 26 26" aria-hidden="true">
-                <circle cx="13" cy="13" r="12" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2" />
-              </svg>
-              <span class="cl">{barWords.off}</span>
-            </button>
-            <For each={props.languages}>
-              {(l) => (
-                <button class="chip3" role="radio" aria-checked={props.checked === l.language} data-f={`strip:sub:${l.language}`} onClick={() => props.pick(l.language)}>
-                  <Flag language={l.language} />
-                  <span class="cl">{l.name}</span>
-                </button>
-              )}
-            </For>
-            <Show when={props.searching}>
-              <span class="snote" role="status">
-                <LoaderCircle class="spin" aria-hidden />
-                {barWords.stillSearching}
-              </span>
-            </Show>
-            <button class="chip3 ghost" data-f="strip:more" onClick={() => props.more()}>
-              <span class="cl">{barWords.moreLanguages}</span>
-              <ChevronRight aria-hidden />
-            </button>
-          </div>
-          <Show when={props.shift}>
-            {(s) => (
-              <>
-                <span class="svr" aria-hidden="true" />
-                <QuickShift at="strip" value={s().value} set={s().set} track={s().track} adjusting={props.adjusting} setAdjusting={props.setAdjusting} onHold={props.onHold} />
-                {/* D22: a remote cannot press the value to reset (OK adjusts), so TV has Reset while it is not 0. */}
-                <Show when={tv() && s().value !== 0}>
-                  <button class="chip3 ghost" data-f="strip:reset" onClick={() => s().set(0)}>
-                    <span class="cl">{barWords.reset}</span>
-                  </button>
-                </Show>
-              </>
-            )}
-          </Show>
-        </div>
-        <span class="svr" aria-hidden="true" />
-        <button class="chip3 ghost" data-f="strip:style" aria-expanded={props.style} onClick={() => props.toggleStyle()}>
-          <Type aria-hidden />
-          <span class="cl">{barWords.style}</span>
-        </button>
-        {closeButton(props.close)}
-      </div>
-      <Show when={props.style}>
-        <div class="bsrow s2">
-          <Stepper label={barWords.size} tune={props.size} keys={["strip:smaller", "strip:larger"]} words={[names.smaller, names.larger]} icons={[<Minus aria-hidden />, <Plus aria-hidden />]} />
-          <span class="svr" aria-hidden="true" />
-          <Stepper
-            label={barWords.position}
-            tune={props.position}
-            keys={["strip:lower", "strip:higher"]}
-            words={[barWords.lower, barWords.higher]}
-            icons={[<ChevronDown aria-hidden />, <ChevronUp aria-hidden />]}
-            note={props.positionNote}
-          />
-          <span class="svr" aria-hidden="true" />
-          <span class="si">
-            <span class="slb" id="strip-bg">
-              {barWords.background}
-            </span>
-            <span class="sseg" role="group" aria-labelledby="strip-bg">
-              <For each={BACKGROUNDS}>
-                {(b) => (
-                  <button data-f={`strip:bg:${b}`} aria-pressed={props.background.value === b} onClick={() => props.background.set(b)}>
-                    {barWords.backgrounds[b]}
-                  </button>
-                )}
-              </For>
-            </span>
-          </span>
-        </div>
-      </Show>
-    </div>
-  );
-}
 
 export function AudioStrip(props: {
   /** `detail`: the file's own label for a track, when it says more than its name (said with it). */

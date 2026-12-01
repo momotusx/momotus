@@ -43,7 +43,8 @@ import { Loading, type Wait } from "../player/loading";
 import type { Dial } from "../core/generated/Dial";
 import { ZAP_TRIES, zapPath, zapWords } from "./zap";
 import { SubtitlePicker } from "../player/subtitle-picker";
-import { AudioStrip, inStrip, QuickShift, type ShiftAt, stripEntry, SubtitleStrip } from "../player/bar-strip";
+import { AudioStrip, inStrip, QuickShift, type ShiftAt, stripEntry } from "../player/bar-strip";
+import { fileView, PartsLine, SubtitleStrip, subsEntry } from "../player/sub-strip";
 import { hlsLease } from "../player/hls";
 import { createVideoEngine } from "../player/video-engine";
 import { loadedSource, probeGet, type Retry, sourceStart, TRYING_AGAIN_MS, tryingAgain } from "../lib/failover";
@@ -52,7 +53,7 @@ import { DELAY_SETTLE_MS, nudge, QUICK_STEP } from "../lib/delay";
 import { barWords, chipCap, desktopFit, type Fit, nextShown, phoneFit, positionStep, positionText, shiftSaid, shiftShown, stripLanguages } from "../lib/bar";
 import { cuePlace, cueSpot, cueTop, SAFE_LINE } from "../lib/cues";
 import { bufferShare, loadingLines, pickedListed, STALL_AHEAD_S, startFill } from "../lib/loading";
-import { bestOption, fileChoice, offSummary, pickerLanguages, sameLanguage, startOption } from "../lib/subtitles";
+import { bestOption, type CardPart, fileChoice, languageFiles, offSummary, pickerLanguages, sameLanguage, startOption, stepFile } from "../lib/subtitles";
 import { NOTICE_MS, noticeShows, noticeSince, traktWords } from "../lib/trakt";
 import { audioTrackName, choiceWords, emptyWords, languageName, nextVersion, qualityCell, qualityText, restartLine, subtitleNote, subtitleNoteLines } from "../lib/words";
 import { VersionsPage } from "./versions";
@@ -63,6 +64,8 @@ import { RouteA } from "../components/route-link";
 
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
 const HIDE_MS = 4000;
+// The quick swap's toast (plans/subtitle-strip.md 2): it only names the change, so it may go by itself.
+const SWAP_MS = 3000;
 const PROGRESS_MS = 5000;
 // Up Next appears this many seconds before the end.
 const NEXT_AT = 20;
@@ -363,7 +366,7 @@ function PlayerPage(props: {
   const playing = () => [...(versions()?.recommended ? [versions()?.recommended] : []), ...(versions()?.rows ?? [])].find((r) => r?.key === (snap()?.key ?? key())) ?? null;
 
   const [osd, setOsd] = createSignal(true);
-  // The full subtitle picker, behind the strip's More languages.
+  // The full subtitle picker, behind the strip's All languages.
   const [panel, setPanel] = createSignal<"subs" | null>(null);
   // The strip over the bar (plans/player-bar.md 5): Subtitles' or Audio's, one at a time, and Style's row above it.
   const [strip, setStrip] = createSignal<"subs" | "audio" | null>(null);
@@ -547,9 +550,14 @@ function PlayerPage(props: {
       const r = document.querySelector<HTMLElement>(`.player-scr ${sel}`)?.getBoundingClientRect();
       return r && local(r);
     };
-    const bar = rect(".osd");
-    const scrubber = rect(".scrub");
-    const strip = rect(".bstrip");
+    // The subtitle strip hides the bar: its lines stand over the strip alone, its Style row included
+    // (plans/subtitle-strip.md 1.3).
+    const style = rect(".ssstyle");
+    const sstrip = rect(".sstrip");
+    const subs = sstrip && style ? { ...sstrip, top: Math.min(sstrip.top, style.top) } : sstrip;
+    const bar = subs ?? rect(".osd");
+    const scrubber = subs ? undefined : rect(".scrub");
+    const strip = subs ?? rect(".bstrip");
     const up = osd() && !ended() && !!bar;
     // Split's second line: the top bar and the first line's signs in the top half, in the page's px.
     if (topEl?.isConnected) {
@@ -558,7 +566,7 @@ function PlayerPage(props: {
         cueTop({
           box: local(screen),
           video: { width: video.videoWidth, height: video.videoHeight },
-          top: rect(".ptitle"),
+          top: subs ? undefined : rect(".ptitle"),
           up,
           lines: topEl.getBoundingClientRect().height / k,
           signs,
@@ -571,7 +579,7 @@ function PlayerPage(props: {
         video: { width: video.videoWidth, height: video.videoHeight },
         bar,
         scrubber,
-        transport: rect(".transport"),
+        transport: subs ? undefined : rect(".transport"),
         strip,
         up,
         position: prefs.state.data?.subtitlePosition ?? 8,
@@ -689,7 +697,7 @@ function PlayerPage(props: {
     on(
       strip,
       (s, was) => {
-        if (s) return autoFocusSoon(stripEntry);
+        if (s) return autoFocusSoon(s === "subs" ? subsEntry : stripEntry);
         const at = document.activeElement;
         // The opener outside any inert region, found in script: Chromium 79 throws on `:not([inert] *)`.
         if (was && (!at || at === document.body || !at.isConnected)) focusOn([...document.querySelectorAll<HTMLElement>(`[data-f="player:${was}"]`)].find((el) => !el.parentElement?.closest("[inert]")));
@@ -956,7 +964,7 @@ function PlayerPage(props: {
   // click can swap its icon (Play to Pause, Mute to Unmute), and the old icon, the target, has left the page by
   // the time the click reaches the surface (QA r1 Q5 rows 8, 9).
   const onControls = (e: MouseEvent) =>
-    e.composedPath().some((n) => n instanceof Element && n.matches("button, a, input, [role=slider], aside, .endcard, .skip-wrap, .next, .osd"));
+    e.composedPath().some((n) => n instanceof Element && n.matches("button, a, input, [role=slider], aside, .endcard, .skip-wrap, .next, .osd, .sstrip"));
   const seek = (delta: number) => {
     if (!duration()) return;
     engine.seek(Math.min(Math.max(0, engine.position() + delta), duration() - 0.5));
@@ -1243,8 +1251,15 @@ function PlayerPage(props: {
   );
   // Opening a panel moves focus into it (the press asked for it); closing
   // returns to the button that opened it.
+  // All languages opens from the subtitle strip and closes back to it: on All languages after Back, on the playing
+  // file's card (or Off) after a pick there.
+  const onNow = () => track()?.url ?? fileSubs().find((t) => t.selected)?.id ?? null;
+  let onAtAll: string | null = null;
   createEffect(
     on(panel, (p, was) => {
+      if (p) onAtAll = untrack(onNow);
+      if (!p && was && untrack(strip) === "subs")
+        return autoFocusSoon(() => (untrack(onNow) === onAtAll ? document.querySelector<HTMLElement>('[data-f="strip:all"]') : subsEntry()));
       const target = p
         ? (document.querySelector<HTMLElement>(".panel .opt.on") ?? document.querySelector<HTMLElement>(".panel .opt"))
         : was
@@ -1347,7 +1362,9 @@ function PlayerPage(props: {
   // D15: an upright phone draws three rows, and its lines sit in the band under the picture (Position does nothing).
   const upright = () => form() === "phone" && viewport().h > viewport().w;
   // The strip's languages (D5): the picker's own list, the one on now first, then the profile's, then the core's.
-  const languages = createMemo(() => pickerLanguages(snap()?.subtitles ?? [], fileSubs(), languageName));
+  // A hidden zap drops the release texts: they carry the title (plans/zap.md 2.3).
+  const subTracks = () => (hidden() ? (snap()?.subtitles ?? []).map((t) => ({ ...t, release: null })) : (snap()?.subtitles ?? []));
+  const languages = createMemo(() => pickerLanguages(subTracks(), fileSubs(), languageName));
   const chosenLanguage = () =>
     languages().find((l) => l.tracks.some((t) => t.url === track()?.url) || l.file.some((f) => !track() && f.selected))?.language ?? null;
   const chips = () => stripLanguages(languages(), chosenLanguage(), prefs.state.data?.subtitleLanguages ?? [], chipCap(form()));
@@ -1358,6 +1375,42 @@ function PlayerPage(props: {
     if (!language) chooseSubtitle(null);
     else if (best && "file" in best) pickFileSub(best.file.id);
     else if (best) chooseSubtitle(best.track);
+  };
+  // The subtitle strip's chips in the order they had when it opened, new ones after them: a pick never moves the chip
+  // under the focus (plans/subtitle-strip.md 2).
+  let chipOrder: string[] = [];
+  const stripChips = createMemo(() => {
+    if (strip() !== "subs") return (chipOrder = []);
+    for (const l of chips()) if (!chipOrder.includes(l.language)) chipOrder.push(l.language);
+    const on = chosenLanguage();
+    if (on && !chipOrder.includes(on)) chipOrder.push(on);
+    const listed = new Set(languages().map((l) => l.language));
+    return chipOrder.filter((t) => listed.has(t));
+  });
+  // The quick swap (plans/subtitle-strip.md 2): Up or Down on the bar's Subtitles turns on the next or previous file of
+  // the language on, at once, and a toast names it and its fit for 3 s. Nothing on: no swap, the keys move as before.
+  const [swap, setSwap] = createSignal<{ place: string; name: string; parts: CardPart[] } | null>(null);
+  let swapTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(swapTimer));
+  createEffect(on(strip, (s) => s && setSwap(null)));
+  const quickSwap = (by: 1 | -1): boolean => {
+    const l = languages().find((x) => x.language === chosenLanguage());
+    if (!l) return false;
+    const files = languageFiles(l);
+    const at = files.findIndex((f) => ("file" in f ? !track() && f.file.selected : f.track.url === track()?.url));
+    const i = stepFile(files.length, at, by);
+    const next = files[i];
+    if (!next) return false;
+    if (i !== at) {
+      if ("file" in next) pickFileSub(next.file.id);
+      else chooseSubtitle(next.track);
+    }
+    const place = barWords.swapPlace.replace("{language}", l.name).replace("{n}", String(i + 1)).replace("{total}", String(files.length));
+    setSwap({ place, ...fileView(next, l.name, 40) });
+    clearTimeout(swapTimer);
+    swapTimer = setTimeout(() => setSwap(null), SWAP_MS);
+    wake();
+    return true;
   };
   const nextName = () => {
     const n = next();
@@ -1551,7 +1604,7 @@ function PlayerPage(props: {
       data-scheme="dark"
       data-subsize={prefs.state.data?.subtitleSize ?? "medium"}
       data-subbg={background()}
-      classList={{ idle: idle(), started: started(), paused: pausedNow(), loading: wait() === "start", stalling: wait() === "stall", offering: another() }}
+      classList={{ idle: idle(), started: started(), paused: pausedNow(), loading: wait() === "start", stalling: wait() === "stall", offering: another(), subs: strip() === "subs" }}
       onPointerMove={wake}
       // A control taking focus (a Tab, a click) brings the controls up, so it is never focused out of sight.
       on:focusin={(e) => (e.target as Element).closest(".osd, .ptitle") && wake()}
@@ -1566,7 +1619,7 @@ function PlayerPage(props: {
           if (!onControls(e)) touchChangedScreen();
         }
         // D21: with a strip open, the first press outside it and the bar only closes it.
-        if (strip() && !e.composedPath().some((n) => n instanceof Element && n.matches(".osd, .skip-wrap, .next"))) {
+        if (strip() && !e.composedPath().some((n) => n instanceof Element && n.matches(".osd, .skip-wrap, .next, .sstrip, .panel"))) {
           closedStrip = presses;
           closeStrip();
           wake();
@@ -1663,7 +1716,7 @@ function PlayerPage(props: {
       <div class="osd-top" />
       <div class="osd-bot" />
 
-      <header class="ptitle" ref={titleEl}>
+      <header class="ptitle" ref={titleEl} inert={strip() === "subs" || undefined}>
         {/* A remote has Back; a desktop and a phone have it here, in every state. */}
         <Show when={form() !== "tv"}>
           {/* Choose another version sits beside Back here (under the stage line on TV): Tab reaches it after Back. */}
@@ -1932,7 +1985,7 @@ function PlayerPage(props: {
       {/* Not before the first frame: the loading screen has nothing to act on
           but Back (and on TV no focus at all). */}
       <Show when={url() && !ended() && wait() !== "start"}>
-        <section class="osd" ref={mountBar} classList={{ upright: upright() }} aria-label="Playback controls" inert={panel() !== null || undefined}>
+        <section class="osd" ref={mountBar} classList={{ upright: upright() }} aria-label="Playback controls" inert={panel() !== null || strip() === "subs" || undefined}>
           <div class="tl">
             <span class="num">{clock(time())}</span>
             <div
@@ -2043,7 +2096,13 @@ function PlayerPage(props: {
                 aria-label={`${barWords.names.subtitles}, ${subsText()}${!track() && subsOff().searching ? ", still searching" : ""}`}
                 title={barWords.names.subtitles}
                 aria-expanded={strip() === "subs"}
+                aria-keyshortcuts="ArrowUp ArrowDown"
                 onClick={() => toggleStrip("subs")}
+                onKeyDown={(e) => {
+                  if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                  // A held key swaps once, not at each of the remote's repeats.
+                  if (e.repeat ? !!chosenLanguage() : quickSwap(e.key === "ArrowUp" ? 1 : -1)) e.preventDefault();
+                }}
               >
                 <Captions aria-hidden />
                 <b class="w">{barWords.names.subtitles}</b>
@@ -2108,33 +2167,6 @@ function PlayerPage(props: {
             </div>
           </div>
           {/* The open strip, last in the bar's Tab order (section 6). */}
-          <Show when={strip() === "subs"}>
-            <SubtitleStrip
-              languages={chips()}
-              checked={chosenLanguage()}
-              pick={pickLanguage}
-              searching={!!snap()?.subtitlesPending && languages().length === 0}
-              more={() => {
-                setStrip(null);
-                setPanel("subs");
-              }}
-              shift={canShift() ? shiftProps() : null}
-              adjusting={adjust() === "strip"}
-              setAdjusting={(on) => setAdjust(on ? "strip" : null)}
-              onHold={onHold}
-              style={styleOpen()}
-              toggleStyle={() => {
-                const open = !styleOpen();
-                setStyleOpen(open);
-                if (open) autoFocusSoon(() => document.querySelector<HTMLElement>('[data-f="strip:smaller"]:not(:disabled), .bstrip .s2 [data-f]:not(:disabled)'));
-              }}
-              size={sizeTune()}
-              position={positionTune()}
-              positionNote={upright() ? barWords.sidewaysOnly : undefined}
-              background={{ value: background(), set: (b) => setPref({ subtitleBackground: b }) }}
-              close={closeStrip}
-            />
-          </Show>
           <Show when={strip() === "audio"}>
             <AudioStrip
               tracks={
@@ -2159,10 +2191,61 @@ function PlayerPage(props: {
           </Show>
         </section>
       </Show>
+      {/* The subtitle strip along the foot, the bar hidden under it (plans/subtitle-strip.md 2); All languages shows the
+          full picker in its place, and Back comes back to it. */}
+      <Show when={url() && !ended() && wait() !== "start" && strip() === "subs" && !panel()}>
+        <SubtitleStrip
+          languages={languages()}
+          chips={stripChips()}
+          chosen={chosenLanguage()}
+          on={track()?.url ?? null}
+          onFile={track() ? null : (fileSubs().find((t) => t.selected)?.id ?? null)}
+          pending={!!snap()?.subtitlesPending}
+          notes={subtitleNoteLines(snap()?.subtitleNotes ?? [])}
+          timing={track() ? { value: subDelay(), set: setSubDelay, track: track()?.url ?? "" } : null}
+          style={styleOpen()}
+          toggleStyle={() => {
+            const open = !styleOpen();
+            setStyleOpen(open);
+            if (open) autoFocusSoon(() => document.querySelector<HTMLElement>('[data-f="strip:smaller"]:not(:disabled), .ssstyle [data-f]:not(:disabled)'));
+          }}
+          look={{
+            size: sizeTune(),
+            position: positionTune(),
+            positionNote: upright() ? barWords.sidewaysOnly : undefined,
+            background: { value: background(), set: (b) => setPref({ subtitleBackground: b }) },
+          }}
+          pickOff={() => pickLanguage(null)}
+          pickLanguage={pickLanguage}
+          pick={chooseSubtitle}
+          pickFile={pickFileSub}
+          all={() => setPanel("subs")}
+          close={closeStrip}
+          onSize={() => requestAnimationFrame(placeCues)}
+        />
+      </Show>
+      {/* The quick swap's toast: what it turned on and how it fits, for 3 s; the polite line says it once. */}
+      <Show when={swap()}>
+        {(s) => (
+          <div class="qswap" aria-hidden="true">
+            <span class="qsp">{s().place}</span>
+            <b>{s().name}</b>
+            <Show when={s().parts.length}>
+              <PartsLine parts={s().parts} />
+            </Show>
+            <Show when={form() !== "phone"}>
+              <span class="qsk">{barWords.swapKeys}</span>
+            </Show>
+          </div>
+        )}
+      </Show>
+      <p class="sr" aria-live="polite">
+        {swap() ? [swap()?.place, swap()?.name, ...(swap()?.parts.map((p) => p.text) ?? [])].join(", ") : ""}
+      </p>
 
       <Show when={panel() === "subs"}>
         <SubtitlePicker
-          tracks={hidden() ? (snap()?.subtitles ?? []).map((t) => ({ ...t, release: null })) : (snap()?.subtitles ?? [])}
+          tracks={subTracks()}
           fileSubs={fileSubs()}
           on={track()?.url ?? null}
           onFile={track() ? null : (fileSubs().find((t) => t.selected)?.id ?? null)}
@@ -2189,7 +2272,10 @@ function PlayerPage(props: {
           size={sizeTune()}
           pick={chooseSubtitle}
           pickFile={pickFileSub}
-          close={() => setPanel(null)}
+          close={() => {
+            setPanel(null);
+            closeStrip();
+          }}
         />
       </Show>
 
