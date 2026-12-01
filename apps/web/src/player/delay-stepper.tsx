@@ -10,9 +10,10 @@ import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "sol
 import { form } from "../form";
 import { DELAY_STEP, delayText, delayWords, hold, nudge } from "../lib/delay";
 
-/** `track` names the track the value is for: a new one ends a hold under way. */
-export function DelayStepper(props: { value: number; set: (sec: number) => void; track: string }) {
-  const tv = () => form() === "tv";
+/** `track` names the track the value is for: a new one ends a hold under way. `plain`: minus, the value and plus are
+ * each a focus stop on TV too, and the arrows only move the focus (the subtitle strip's row, plans/subtitle-strip.md 2). */
+export function DelayStepper(props: { value: number; set: (sec: number) => void; track: string; plain?: boolean }) {
+  const tv = () => form() === "tv" && !props.plain;
   const step = (by: number) => props.set(nudge(props.value, by));
   let val!: HTMLButtonElement;
   // Reset leaves with the 0 it made: the focus it held moves to the value.

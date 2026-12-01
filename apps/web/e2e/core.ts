@@ -272,19 +272,23 @@ export async function startIfPaused(page: Page) {
   if ((await toggle.getAttribute("aria-label")) === "Play") await toggle.press("Enter");
 }
 
-/** The full subtitle picker, as a viewer reaches it (plans/player-bar.md 5): Subtitles opens the strip over the bar,
- * and its More languages opens the picker. By a dispatched click (no pointer moves, the controls stay as they are),
- * or by keys when `keys` is set (Enter on Subtitles, then on More languages). */
+/** The full subtitle picker, as a viewer reaches it (plans/subtitle-strip.md 2): Subtitles opens the strip along the
+ * foot, and its All languages opens the picker in its place. By a dispatched click (no pointer moves, the controls
+ * stay as they are), or by keys when `keys` is set (Enter on Subtitles, then on All languages). */
 export async function openSubtitlePicker(page: Page, keys = false) {
   const subs = page.locator('[data-f="player:subs"]');
-  const more = page.locator('[data-f="strip:more"]');
+  const more = page.locator('[data-f="strip:all"]');
+  // A pick in the picker leaves the strip open: from there, All languages alone.
+  const open = (await page.locator(".sstrip").count()) > 0;
   if (keys) {
-    await subs.focus();
-    await page.keyboard.press("Enter");
+    if (!open) {
+      await subs.focus();
+      await page.keyboard.press("Enter");
+    }
     await more.focus();
     await page.keyboard.press("Enter");
   } else {
-    await subs.dispatchEvent("click");
+    if (!open) await subs.dispatchEvent("click");
     await more.dispatchEvent("click");
   }
   await page.locator(".subp").waitFor();

@@ -99,11 +99,16 @@ test("plays a direct source through the core's stream server", async ({ page }) 
   await expect.poll(() => focused(page)).toBe("player:toggle");
   for (let i = 0; i < 4 && (await focused(page)) !== "player:subs"; i++) await page.keyboard.press("ArrowRight");
   await expect.poll(() => focused(page)).toBe("player:subs");
-  // OK opens the strip on its checked chip; Right walks the chips to More languages, which opens the picker.
+  // OK opens the strip along the foot on the playing file's card (English started on its own); Up goes to its
+  // language's chip, and Right walks row 1 to All languages, which opens the picker.
   await page.keyboard.press("Enter");
-  await expect.poll(() => focused(page), { timeout: 30_000 }).toMatch(/^strip:sub:/);
-  for (let i = 0; i < 8 && (await focused(page)) !== "strip:more"; i++) await page.keyboard.press("ArrowRight");
-  await expect.poll(() => focused(page)).toBe("strip:more");
+  await expect.poll(() => focused(page), { timeout: 30_000 }).toMatch(/^(card:http|strip:sub:)/);
+  if ((await focused(page))?.startsWith("card:")) {
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(() => focused(page)).toBe("strip:sub:en");
+  }
+  for (let i = 0; i < 10 && (await focused(page)) !== "strip:all"; i++) await page.keyboard.press("ArrowRight");
+  await expect.poll(() => focused(page)).toBe("strip:all");
   await page.keyboard.press("Enter");
   // With no subtitle languages the device's stands in (English here, and the file's audio names no
   // language), so English started on its own and the picker opens on it. Languages go by their tag, so a
@@ -117,6 +122,9 @@ test("plays a direct source through the core's stream server", async ({ page }) 
     .poll(() => page.evaluate(() => document.querySelector<HTMLTrackElement>('video track[data-line="1"]')?.track?.cues?.length ?? 0), { timeout: 30_000 })
     .toBeGreaterThan(0);
   expect(await page.evaluate(() => document.querySelector<HTMLTrackElement>('video track[data-line="1"]')?.track?.mode)).toBe("hidden");
+  // The picker gives way to the strip again; Back closes it onto Subtitles.
+  await expect.poll(() => focused(page)).toMatch(/^(card:http|strip:all)/);
+  await page.keyboard.press("Escape");
   await expect.poll(() => focused(page)).toBe("player:subs");
   await expect(page.locator('[data-f="player:subs"] small')).not.toContainText("Off");
 

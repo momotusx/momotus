@@ -97,12 +97,11 @@ test("the shift's spoken line and its value's name", () => {
   expect(shiftName(0, true)).toBe("0.0 s, subtitles in sync, press OK to adjust");
 });
 
-test("the strips take Off, Still searching and Choose a version from the shared words, as Android and Apple do", () => {
-  expect([barWords.off, barWords.stillSearching, barWords.chooseVersion]).toEqual(["Off", "Still searching", "Choose a version"]);
-  const strip = readFileSync(join(import.meta.dir, "../player/bar-strip.tsx"), "utf8");
-  expect(strip).not.toMatch(/>\s*(Off|Still searching)\s*</);
-  expect(strip).toContain("{barWords.off}");
-  expect(strip).toContain("{barWords.stillSearching}");
+test("the strips take Off, Still searching, None found, All languages and Choose a version from the shared words, as Android and Apple do", () => {
+  expect([barWords.off, barWords.stillSearching, barWords.noneFound, barWords.allLanguages, barWords.chooseVersion]).toEqual(["Off", "Still searching", "None found", "All languages", "Choose a version"]);
+  const strip = readFileSync(join(import.meta.dir, "../player/sub-strip.tsx"), "utf8");
+  expect(strip).not.toMatch(/>\s*(Off|Still searching|None found|All languages|In the file)\s*</);
+  for (const key of ["off", "stillSearching", "noneFound", "allLanguages"]) expect(strip).toContain(`{barWords.${key}}`);
   const player = readFileSync(join(import.meta.dir, "../screens/player.tsx"), "utf8");
   expect(player).toMatch(/data-f="audio:versions">\s*<span class="cl">\{barWords\.chooseVersion\}<\/span>/);
   // The Subtitles pill's spinner says the same words.

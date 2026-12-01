@@ -311,7 +311,7 @@ test("subtitle size is the profile's; timing steps, holds and resets, and moves 
     return c ? [c.startTime, c.endTime] : null;
   });
   await expect.poll(cue, { timeout: 30_000 }).toEqual([1, 30]);
-  // Fine timing sits under the options of a language, in the full picker behind More languages.
+  // Fine timing sits under the options of a language, in the full picker behind All languages (the strip also has its own stepper).
   await openSubtitlePicker(p);
   await p.locator('[data-f="subopen:en"]').dispatchEvent("click");
   const timing = p.locator(".sub-delay .sub-val");
@@ -867,7 +867,7 @@ test("tv player: the controls bar and its strips draw focus as the white fill wi
   await p.keyboard.press("Enter");
   await expect.poll(() => p.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.f)).toBe("strip:aud:current");
   await expect.poll(() => look("strip:aud:current")).toEqual({ ring: "0px", fill: "rgba(255, 255, 255, 0.92)" });
-  // The full subtitle picker, by More languages, opens on a row drawn the picker's own way: the white fill, no ring.
+  // The full subtitle picker, by All languages, opens on a row drawn the picker's own way: the white fill, no ring.
   await p.keyboard.press("Escape");
   await openSubtitlePicker(p, true);
   await expect.poll(() => p.evaluate(() => document.activeElement?.classList.contains("opt") ?? false)).toBe(true);
@@ -1813,7 +1813,7 @@ test("TV: Up Next waits while a panel is open", async ({ browser }) => {
     await p.goto("/play/series/mqj2/mqj2:1:1?form=tv");
     await expect(p.locator('[data-f="player:toggle"]')).toBeVisible({ timeout: 30_000 });
     await startIfPaused(p);
-    // The full picker (More languages); the strip itself gives way to Up Next instead (player-bar.spec, D23).
+    // The full picker (All languages); the strip itself gives way to Up Next instead (player-bar.spec, D23).
     await openSubtitlePicker(p, true);
     await expect.poll(() => focusedKey(p)).toBe("sub:off");
     // The credits start with the Subtitles panel open.
