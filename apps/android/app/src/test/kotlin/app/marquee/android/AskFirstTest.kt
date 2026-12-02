@@ -7,8 +7,11 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,13 +38,11 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /**
- * Actions that cannot be taken back ask first on a TV, Cancel focused (plans/tv-dpad.md A3): Debrid's Disconnect and
- * Stop syncing used to act on one press of OK.
+ * Actions that cannot be taken back ask first (plans/tv-dpad.md A3): Debrid's Disconnect and, on a TV, Stop syncing
+ * used to act on one press of OK. Confirm acts exactly once, Cancel never, on a TV and on a phone.
  */
-@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class, qualifiers = "w960dp-h540dp")
 class AskFirstTest {
@@ -64,29 +65,68 @@ class AskFirstTest {
         compose.waitForIdle()
     }
 
+    /** A control of the sheet titled [title], not of the page under it. */
+    private fun inSheet(
+        title: String,
+        label: String,
+    ) = compose.onNode(hasText(label) and hasAnyAncestor(SemanticsMatcher.expectValue(PANE, title)))
+
+    private fun button(
+        form: Form,
+        onConfirm: () -> Unit,
+    ) = compose.setContent {
+        modes = LocalInputModeManager.current
+        MarqueeTheme(form) { AskFirstButton("Stop syncing", TITLE, listOf("Sure?"), "Cancel", onConfirm) }
+    }
+
     @Test
-    fun `on a TV OK opens the question with Cancel focused, and Cancel gives the focus back`() {
+    fun `on a TV OK opens the question with Cancel focused; Cancel never acts, Confirm acts once`() {
         var done = 0
-        compose.setContent {
-            modes = LocalInputModeManager.current
-            MarqueeTheme(Form.Tv) {
-                AskFirstButton("Stop syncing", "Stop syncing on this device?", listOf("Sure?"), "Cancel", { done++ })
-            }
-        }
+        button(Form.Tv) { done++ }
         remote()
-        val button = compose.onNodeWithText("Stop syncing")
-        button.requestFocus()
-        button.performKeyInput { pressKey(Key.DirectionCenter) }
+        val page = compose.onNode(hasText("Stop syncing") and !hasAnyAncestor(SemanticsMatcher.keyIsDefined(PANE)))
+        page.requestFocus()
+        page.performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitForIdle()
-        compose.onNodeWithText("Stop syncing on this device?").assertExists()
-        compose.onNodeWithText("Cancel").assertIsFocused()
+        inSheet(TITLE, "Cancel").assertIsFocused()
         assertEquals(0, done, "one press acted")
         armed()
-        compose.onNodeWithText("Cancel").performKeyInput { pressKey(Key.Enter) }
+        inSheet(TITLE, "Cancel").performKeyInput { pressKey(Key.Enter) }
         compose.waitForIdle()
-        compose.onNodeWithText("Stop syncing on this device?").assertDoesNotExist()
-        compose.onNodeWithText("Stop syncing").assertIsFocused()
+        compose.onNodeWithText(TITLE).assertDoesNotExist()
+        page.assertIsFocused()
         assertEquals(0, done, "Cancel acted")
+        // Again, and this time the remote goes on to the action.
+        page.performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        armed()
+        val confirm = inSheet(TITLE, "Stop syncing")
+        confirm.requestFocus()
+        confirm.performKeyInput { pressKey(Key.Enter) }
+        compose.waitForIdle()
+        compose.onNodeWithText(TITLE).assertDoesNotExist()
+        assertEquals(1, done)
+    }
+
+    @Test
+    fun `on a phone the sheet asks too: Cancel never acts, Confirm acts once`() {
+        var done = 0
+        button(Form.Phone) { done++ }
+        val page = compose.onNode(hasText("Stop syncing") and !hasAnyAncestor(SemanticsMatcher.keyIsDefined(PANE)))
+        page.performClick()
+        compose.waitForIdle()
+        armed()
+        inSheet(TITLE, "Cancel").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(TITLE).assertDoesNotExist()
+        assertEquals(0, done, "Cancel acted")
+        page.performClick()
+        compose.waitForIdle()
+        armed()
+        inSheet(TITLE, "Stop syncing").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(TITLE).assertDoesNotExist()
+        assertEquals(1, done)
     }
 
     @Test
@@ -104,7 +144,9 @@ class AskFirstTest {
     }
 
     @Test
-    fun `on a TV Disconnect asks first and sends nothing`() {
+    fun `on a TV Disconnect sends the core's disconnect once on Confirm and never on Cancel`() {
+        // The tombstone is stored before the core hears of it: Robolectric has no keystore of its own.
+        TestKeystore.install()
         val session = sessions.open(RuntimeEnvironment.getApplication())
         val sent = CopyOnWriteArrayList<String>()
         val accounts = """{"accounts":[{"service":"realdebrid","generation":"g1","state":"ok"}],"pending":[]}"""
@@ -119,6 +161,8 @@ class AskFirstTest {
             val result = if ("\"subscribe\"" in text) """{"sub":4,"snapshot":$accounts}""" else "{}"
             session.client.onMessage("""{"id":$id,"ok":true,"result":$result}""")
         }
+
+        fun disconnects() = sent.count { "\"disconnectDebrid\"" in it }
         compose.setContent {
             modes = LocalInputModeManager.current
             MarqueeTheme(Form.Tv) { DebridScreen(session) }
@@ -131,14 +175,39 @@ class AskFirstTest {
             Thread.sleep(10)
         }
         remote()
+        val realDebrid = DebridCopy.services.first { it.id == "realdebrid" }
+        val title = DebridCopy.disconnectAsk(realDebrid)
         val disconnect = compose.onNodeWithContentDescription("Disconnect Real-Debrid")
         disconnect.requestFocus()
         disconnect.performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitForIdle()
-        val realDebrid = DebridCopy.services.first { it.id == "realdebrid" }
-        compose.onNodeWithText(DebridCopy.disconnectAsk(realDebrid)).assertExists()
-        compose.onNodeWithText(DebridCopy.CANCEL).assertIsFocused()
+        compose.onNodeWithText(DebridCopy.DISCONNECT_TEXT).assertExists()
+        inSheet(title, DebridCopy.CANCEL).assertIsFocused()
+        armed()
+        inSheet(title, DebridCopy.CANCEL).performKeyInput { pressKey(Key.Enter) }
         compose.waitForIdle()
-        assertTrue(sent.none { "disconnect" in it.lowercase() && "subscribe" !in it }, "it disconnected: $sent")
+        Thread.sleep(200)
+        compose.waitForIdle()
+        assertEquals(0, disconnects(), "Cancel disconnected: $sent")
+        // Confirm: the core is asked once.
+        disconnect.performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        armed()
+        val confirm = inSheet(title, DebridCopy.DISCONNECT)
+        confirm.requestFocus()
+        confirm.performKeyInput { pressKey(Key.Enter) }
+        val sentBy = System.currentTimeMillis() + 10_000
+        while (disconnects() == 0 && System.currentTimeMillis() < sentBy) {
+            compose.waitForIdle()
+            Thread.sleep(10)
+        }
+        Thread.sleep(200)
+        compose.waitForIdle()
+        assertEquals(1, disconnects(), "sent $sent")
+    }
+
+    private companion object {
+        const val TITLE = "Stop syncing on this device?"
+        val PANE = SemanticsProperties.PaneTitle
     }
 }

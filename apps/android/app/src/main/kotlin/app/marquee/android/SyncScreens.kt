@@ -939,9 +939,13 @@ private fun Leave(
     }
     error?.let { Said(it, Status.Bad) }
     // A TV stops only after its own step, Cancel focused, so one press of OK never stops syncing there, as on Apple
-    // TV (plans/tv-dpad.md A3); with no screen lock it says nobody can confirm who is there.
+    // TV (plans/tv-dpad.md A3). It says what goes, and with no screen lock that nobody can confirm who is there.
     val stopTitle = "${SyncCopy.LEAVE_TITLE}?"
-    val stopLines = if (owner.secure) emptyList() else listOf(SyncCopy.TV_SURE)
+    val stopLines =
+        listOfNotNull(
+            if (removing) SyncCopy.tvStopRemoves(debrid) else SyncCopy.LEAVE_TEXT,
+            SyncCopy.TV_SURE.takeUnless { owner.secure },
+        )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(Marquee.space.xs),
         verticalArrangement = Arrangement.spacedBy(Marquee.space.xs),
