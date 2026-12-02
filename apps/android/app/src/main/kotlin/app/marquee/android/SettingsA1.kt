@@ -90,6 +90,7 @@ import app.marquee.design.marqueeFocus
 import app.marquee.ui.phone.LocalBarSpace
 import app.marquee.ui.phone.pageTop
 import app.marquee.ui.tv.FocusMemory
+import app.marquee.ui.tv.LocalTvNav
 import app.marquee.ui.tv.RestoreOnReturn
 import app.marquee.ui.tv.TvNavRoom
 import app.marquee.ui.tv.requesterFor
@@ -226,6 +227,8 @@ internal fun SettingsRow(
     text: String,
     onClick: () -> Unit,
     lines: Int = 3,
+    /** False for a row that acts in place (Check for updates) or leaves the app: Back never comes to it. */
+    opens: Boolean = true,
 ) {
     val tv = Marquee.form == Form.Tv
     var focused by remember { mutableStateOf(false) }
@@ -245,7 +248,7 @@ internal fun SettingsRow(
                 .clip(shape)
                 .background(if (focused && tv) colors.surface else Color.Transparent)
                 .semantics(mergeDescendants = true) {}
-                .focusClickable(memory.opening(key, onClick), Role.Button)
+                .focusClickable(if (opens) memory.opening(key, onClick) else onClick, Role.Button)
                 .heightIn(min = if (tv) 104.dp else 51.dp)
                 .padding(horizontal = if (tv) 30.dp else 16.dp, vertical = if (tv) 18.dp else 10.dp),
             horizontalArrangement = Arrangement.spacedBy(if (tv) 28.dp else 14.dp),
@@ -568,13 +571,15 @@ internal fun TvSettings(
         label = "header",
     )
     val active = shownPart?.section ?: SettingsSection.Sources
-    // A first open lands on the profile; Back from a page lands on the control that opened it.
-    val back = remember(focus) { focus.focusedKey }
+    // A first open, and an entry from the bar's profile button, land on the profile; Back from a page lands on the
+    // control that opened it, else on its section's menu entry (a row renamed or gone meanwhile).
+    val nav = LocalTvNav.current
+    val back = remember(focus) { focus.focusedKey.takeUnless { nav?.heldByKey == true } }
     DisposableEffect(focus, profile) {
         focus.attach(SETTINGS_PROFILE, profile)
         onDispose { focus.detach(SETTINGS_PROFILE, profile) }
     }
-    if (back == null) AutoFocus(profile) else focus.RestoreOnReturn(fallback = profile)
+    if (back == null) AutoFocus(profile) else focus.RestoreOnReturn(fallback = entries.getValue(active))
     CompositionLocalProvider(LocalSettingsFocus provides focus) {
         // Its fallback is the profile on a first open only: focus asked for by a row on the way back enters this group,
         // and a profile fallback would take it there instead.

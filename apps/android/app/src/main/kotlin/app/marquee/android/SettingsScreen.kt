@@ -1325,7 +1325,7 @@ internal fun PrivacyLine() {
                     Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
-        }, lines = 1)
+        }, lines = 1, opens = false)
     }
 }
 
