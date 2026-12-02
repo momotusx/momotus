@@ -244,13 +244,21 @@ test("TV W8: Down at a column's end stays there (a title's Add to Library, a Set
   await page.keyboard.press("ArrowDown");
   expect(await focused(page)).toBe("title:library");
 
-  await page.goto("/settings/profiles?form=tv");
-  const manage = page.locator('[data-f="settings:profiles-manage"]');
-  await expect(manage).toBeVisible({ timeout: 30_000 });
-  await manage.focus();
-  // It went on to the sections menu on the left.
+  // A section page: its rows on the right, the sections menu on the left running further down.
+  await page.goto("/settings/playback?form=tv");
+  const rows = page.locator(".set-list [data-f]");
+  await expect(rows.first()).toBeVisible({ timeout: 30_000 });
+  const last = rows.last();
+  const key = await last.getAttribute("data-f");
+  // The menu reaches below the section's last row: Down had somewhere to go there, and took the menu.
+  const below = await page.evaluate((k) => {
+    const row = document.querySelector(`[data-f="${k}"]`)!.getBoundingClientRect();
+    return [...document.querySelectorAll(".set-menu [data-f]")].some((m) => m.getBoundingClientRect().top >= row.bottom);
+  }, key);
+  expect(below).toBe(true);
+  await last.focus();
   await page.keyboard.press("ArrowDown");
-  expect(await focused(page)).toBe("settings:profiles-manage");
+  expect(await focused(page)).toBe(key);
   await context.close();
 });
 

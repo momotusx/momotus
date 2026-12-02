@@ -293,10 +293,19 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
   createEffect(on(failed, (f) => f && autoFocusSoon(() => document.querySelector<HTMLElement>('[data-f="search:retry"]')), { defer: true }));
 
   // The drawn keys' way to the results: the first hit (or title to start from), else nothing and the arrows go on.
+  const firstHit = () => document.querySelector<HTMLElement>('.palette-body [data-f]:not([data-f="recent:clear"])');
   const toFirstHit = () => {
-    const hit = document.querySelector<HTMLElement>('.palette-body [data-f]:not([data-f="recent:clear"])');
+    const hit = firstHit();
     if (hit) focusEl(hit);
     return !!hit;
+  };
+  // And back: Up from that first result is the scope pill, the row between, not the key above the result's middle.
+  const upToScope = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowUp" || !drawsKeys() || e.target !== firstHit()) return;
+    const scope = document.querySelector<HTMLElement>('[data-f="search:scope"]');
+    if (!scope) return;
+    e.preventDefault();
+    focusEl(scope);
   };
 
   let input!: HTMLInputElement;
@@ -380,7 +389,7 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
           </button>
         </Show>
       </div>
-      <div class="palette-body" data-vscroll data-fgroup="hits">
+      <div class="palette-body" data-vscroll data-fgroup="hits" onKeyDown={upToScope}>
         <Switch>
           <Match when={view.state.status.state === "failed"}>
             <div class="none-search">
