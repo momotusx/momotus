@@ -75,6 +75,9 @@
 .addon-text .st { margin-top: 10px; font-size: var(--type-caption); }
 .addon-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; max-width: 640px; }
 .addon-acts .btn { height: 60px; padding: 0 22px; font-size: var(--type-callout); gap: 10px; }
+/* TV: "Press again to remove" keeps the row on one line; the text column gives way (plans/tv-dpad.md W10). */
+[data-form="tv"] .addon-acts { flex-wrap: nowrap; max-width: none; }
+[data-form="tv"] .addon-acts .btn { white-space: nowrap; }
 /* A plugin repository's providers, a switch each (Settings > Plugins). */
 /* Under the repository's text and switches, on the row's own columns: the name under the text, each switch in
  * the switches' column, so a remote reaches every provider going down (QA r1 Q6 row 53). */
