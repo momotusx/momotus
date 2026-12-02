@@ -186,9 +186,7 @@ fun TitleScreen(
     }
     // A resume: the core may load its start while idle (plans/idle-prefetch.md 2.3.1).
     val ready = Prepare.resume(route.kind, route.id, header?.playTarget)
-    LaunchedEffect(ready) {
-        ready?.takeIf(Prepare::firstAsk)?.let { session.ops.prepare(it.kind, it.itemId, it.videoId) }
-    }
+    LaunchedEffect(ready) { ready?.let { session.ops.prepare(it.kind, it.itemId, it.videoId) } }
     val versions = playKey?.let(app.versions::view)
     val snapshot = versions?.current()
     val failed = versions?.status is ViewStatus.Failed
