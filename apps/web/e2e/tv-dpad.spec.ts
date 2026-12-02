@@ -263,3 +263,17 @@ test("TV W10: OK on the Search tab while Search is the place shown goes into it"
   await expect(page.locator(".palette-layer")).toHaveCount(0);
   await context.close();
 });
+
+test("TV W10: an addon's armed Remove keeps its row of actions on one line", async ({ browser }) => {
+  const { context, page } = await tv(browser, "/addons");
+  const remove = page.locator('[data-f="addon:0:remove"]');
+  await expect(remove).toBeVisible({ timeout: 30_000 });
+  await remove.focus();
+  await page.keyboard.press("Enter");
+  await expect(remove).toHaveText("Press again to remove");
+  // It wrapped "Press again to remove" onto a line of its own under the other three.
+  const [row, button] = await Promise.all([remove.locator("..").boundingBox(), remove.boundingBox()]);
+  // One line: the row no taller than the focused button, which its lift scales a little.
+  expect(row?.height ?? Infinity).toBeLessThan((button?.height ?? 0) * 1.5);
+  await context.close();
+});
