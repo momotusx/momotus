@@ -31,14 +31,6 @@ class PrepareTest {
     }
 
     @Test
-    fun `each target is asked once`() {
-        val target = Prepare.Target("movie", "tt-once", "tt-once")
-        assertEquals(true, Prepare.firstAsk(target))
-        assertEquals(false, Prepare.firstAsk(target.copy()))
-        assertEquals(true, Prepare.firstAsk(target.copy(videoId = "tt-other")))
-    }
-
-    @Test
     fun `a title page asks for its resume only`() {
         val resume = PlayTarget(videoId = "tt1", label = "Resume", resumeMs = 60_000)
         assertEquals(Prepare.Target("movie", "tt1", "tt1"), Prepare.resume("movie", "tt1", resume))
