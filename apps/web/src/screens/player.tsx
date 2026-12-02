@@ -217,8 +217,9 @@ function PlayerPage(props: {
   const openLayer = (e: MouseEvent) => {
     e.preventDefault();
     opener = (e.currentTarget as HTMLElement | null)?.dataset.f;
+    // Paused whatever its state (a play that starts under the layer stays still); played again on Back if it was playing.
     resume = started() && !paused();
-    if (resume) engine.pause();
+    engine.pause();
     // Marked as the app's own, so a remount (Try again) or a reload still closes it by going back.
     navigate(layerHref(), { state: { ...ownState(location.state), _layer: true } });
   };
@@ -1153,8 +1154,8 @@ function PlayerPage(props: {
   // Up Next: from the release-matched credits start when the core knows it,
   // else the last NEXT_AT seconds, or at once after Skip credits.
   const showNext = () => {
-    // A panel open (Subtitles during the credits): Up Next waits, as Skip does.
-    if (!next() || stopped() || duration() <= 60 || ended() || panel()) return false;
+    // A panel open (Subtitles during the credits) or Versions over the play: Up Next waits, as Skip does.
+    if (!next() || stopped() || duration() <= 60 || ended() || panel() || layer()) return false;
     const skipped = skippedAt();
     if (skipped !== null && time() * 1000 >= skipped) return true;
     const at = snap()?.nextAtMs;
@@ -1240,7 +1241,8 @@ function PlayerPage(props: {
   const onEnded = () => {
     report();
     const href = nextHref();
-    if (href && prefs.state.data?.autoplayNext && !stopped()) navigate(href, { replace: true, state: carried() });
+    // Never from under Versions: the viewer is choosing what plays.
+    if (href && prefs.state.data?.autoplayNext && !stopped() && !layer()) navigate(href, { replace: true, state: carried() });
     else {
       setOsd(false);
       setEnded(true);
