@@ -259,6 +259,9 @@ internal fun Keypad(
             busy = false
             digits = ""
             show(result)
+            // The keys took no focus while the try was out, so the remote had none: it goes back to 5 for the next
+            // try (plans/tv-dpad.md A4). A wait puts it on Cancel instead (show), and it comes back to 5 after.
+            if (tv && (result == Tried.Wrong || result is Tried.Problem)) focusSoon(five, KEYPAD_FOCUS_FRAMES)
         }
     }
 
@@ -370,6 +373,9 @@ internal fun Keypad(
         SecondaryButton(cancelLabel, onCancel, enabled = !busy, focusRequester = cancel)
     }
 }
+
+/** Frames the keypad tries to put the remote back on 5 after a wrong try, while its keys come back. */
+private const val KEYPAD_FOCUS_FRAMES = 10
 
 private fun digitOf(key: Key): Char? =
     when (key) {
