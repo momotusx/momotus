@@ -77,6 +77,7 @@ import "./browse.css";
 import "./settings.css";
 import "./sync.css";
 import { isWebOS } from "../lib/webos";
+import { drawsKeys, LINK_KEYS, press, TvKeys } from "../components/tv-keys";
 
 const tv = () => form() === "tv";
 /** A removal that stopped: again with what it was asked for (the debrid accounts ticked by default). */
@@ -142,9 +143,12 @@ function Field(props: {
   hint?: string;
   /** A secret typed here is masked until the user shows it. */
   secret?: boolean;
+  /** TV with no system keyboard: the link keys under it. */
+  keys?: boolean;
 }) {
   const [shown, setShown] = createSignal(false);
   return (
+    <>
     <label class="field-line">
       <span class="kicker">{props.label}</span>
       <span class="field-row">
@@ -182,6 +186,11 @@ function Field(props: {
         <small class="field-hint">{props.hint}</small>
       </Show>
     </label>
+    {/* A link typed with the drawn keys where no system keyboard comes up (plans/tv-dpad.md W5). */}
+    <Show when={props.keys && drawsKeys()}>
+      <TvKeys fkey={props.fkey} keys={LINK_KEYS} wrap echo={props.secret ? undefined : props.value} onKey={(k) => props.onInput(press(props.value, k))} />
+    </Show>
+    </>
   );
 }
 
@@ -1133,7 +1142,7 @@ function JoinForm(props: { kit: boolean }) {
             {w.advanced}
           </button>
           <Show when={advanced()}>
-            <Field label={w.server} type="url" placeholder={w.serverHint} value={server()} onInput={setServer} fkey="sync-form:server" />
+            <Field label={w.server} type="url" placeholder={w.serverHint} value={server()} onInput={setServer} fkey="sync-form:server" keys />
           </Show>
           <Show when={error()}>{(e) => <Said tone="bad">{e()}</Said>}</Show>
           <button class="btn primary" type="submit" data-f="sync-form:go" aria-busy={busy() || undefined} aria-disabled={busy() || undefined}>

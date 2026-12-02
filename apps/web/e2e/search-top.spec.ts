@@ -108,15 +108,14 @@ test("TV: the remote walks Down through Top results and the row under it, past t
   const top = p.locator(".hits.top .hit");
   await expect(top).toHaveCount(2, { timeout: 30_000 });
   await expect(p.locator(".hits:not(.top) .hit")).toHaveCount(5);
-  // Down from the field, past the drawn keys' two lines (plans/tv-dpad.md W5), the scope pill, then every hit in order.
+  // Down from the field, past the drawn keys' two lines (plans/tv-dpad.md W5), then every hit in order.
   const all = await p.locator(".hit").evaluateAll((els) => els.map((e) => e.getAttribute("data-f")));
   expect(new Set(all).size).toBe(all.length);
   for (let line = 0; line < 2; line++) {
     await p.keyboard.press("ArrowDown");
     await expect.poll(() => focused(p)).toMatch(/^search:kb:/);
   }
-  await p.keyboard.press("ArrowDown");
-  await expect.poll(() => focused(p)).toBe("search:scope");
+  // Down from the keys' last line lands on the first hit.
   const walked: (string | null)[] = [];
   for (let i = 0; i < all.length; i++) {
     await p.keyboard.press("ArrowDown");

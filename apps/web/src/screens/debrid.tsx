@@ -21,6 +21,7 @@ import { address, CODE_SERVICES, type DebridService, loginWords, SERVICES, signe
 import { waitText } from "../lib/profiles";
 import "./browse.css";
 import "./settings.css";
+import { drawsKeys, LINK_KEYS, press, TvKeys } from "../components/tv-keys";
 
 type Said = { service: string; text: string; tone: "ok" | "bad" | "idle" };
 
@@ -198,6 +199,10 @@ function Card(props: {
               data-f={`debrid:${id()}:field`}
             />
           </label>
+          {/* No echo: a key is a secret. */}
+          <Show when={drawsKeys()}>
+            <TvKeys fkey={`debrid:${id()}:field`} keys={LINK_KEYS} wrap onKey={(k) => setDraft(press(draft(), k))} />
+          </Show>
           <button class="btn primary" type="submit" data-f={`debrid:${id()}:save`} aria-label={`Save ${props.service.name} key`} aria-disabled={!draft().trim() || busy()}>
             <Check aria-hidden />
             Save
