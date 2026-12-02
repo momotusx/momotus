@@ -204,7 +204,7 @@ function PairForm() {
             <input type="url" placeholder="https://sync.example.org" value={server()} onInput={(e) => setServer(e.currentTarget.value)} data-f="pair:server" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck={false} />
           </label>
           <Show when={drawsKeys()}>
-            <TvKeys fkey="pair:server" keys={LINK_KEYS} wrap onKey={(k) => setServer(press(server(), k))} />
+            <TvKeys fkey="pair:server" keys={LINK_KEYS} wrap echo={server()} onKey={(k) => setServer(press(server(), k))} />
           </Show>
           <label class="field-line">
             <span class="kicker">This device</span>

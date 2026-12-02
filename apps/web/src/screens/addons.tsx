@@ -94,13 +94,14 @@ export function InstallField(props: { autofocus?: boolean; fkey?: string; onDraf
           value={url()}
           onInput={(e) => typed(e.currentTarget.value)}
           data-f={`${key}:url`}
+          data-fclear
           data-autofocus={props.autofocus ? "" : undefined}
           autocomplete="off"
           spellcheck={false}
         />
       </label>
       <Show when={drawsKeys()}>
-        <TvKeys fkey={key} keys={LINK_KEYS} wrap onKey={(k) => typed(press(url(), k))} />
+        <TvKeys fkey={key} keys={LINK_KEYS} wrap echo={url()} onKey={(k) => typed(press(url(), k))} />
       </Show>
       {/* White only with a link to install: an empty field has no primary action. */}
       <button class="btn" classList={{ primary: !!url().trim() && !risky() }} type="submit" data-f={`${key}:go`}>

@@ -13,6 +13,7 @@ import type { PluginRepoInfo } from "../core/generated/PluginRepoInfo";
 import type { PluginRepoPreview } from "../core/generated/PluginRepoPreview";
 import type { PluginsAnswer } from "../core/generated/PluginsAnswer";
 import { form } from "../form";
+import { drawsKeys, LINK_KEYS, press, TvKeys } from "../components/tv-keys";
 import { addsProviders, fill, pluginWords as w } from "../lib/plugins";
 import "./browse.css";
 import "./settings.css";
@@ -60,11 +61,15 @@ function AddField(props: { onAdded: (answer: PluginsAnswer) => void; autofocus?:
           value={url()}
           onInput={(e) => setUrl(e.currentTarget.value)}
           data-f="plugins:url"
+          data-fclear
           data-autofocus={props.autofocus ? "" : undefined}
           autocomplete="off"
           spellcheck={false}
         />
       </label>
+      <Show when={drawsKeys()}>
+        <TvKeys fkey="plugins" keys={LINK_KEYS} wrap echo={url()} onKey={(k) => setUrl(press(url(), k))} />
+      </Show>
       <button class="btn" classList={{ primary: !!url().trim() }} type="submit" data-f="plugins:add">
         <Plus aria-hidden />
         {w.add}

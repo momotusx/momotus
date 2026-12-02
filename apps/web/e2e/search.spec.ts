@@ -26,7 +26,8 @@ async function open(browser: Browser, form: Form, path: string) {
 
 const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.f ?? "");
 
-/** TV off webOS: Down from the field crosses the drawn keyboard's two lines first (plans/tv-dpad.md W5). */
+/** TV off webOS: Down from the field crosses the drawn keyboard's two lines, and Down from the last goes straight to the
+ * first result (plans/tv-dpad.md W5). */
 async function downPastKeys(page: Page) {
   for (let line = 0; line < 2; line++) {
     await page.keyboard.press("ArrowDown");
@@ -67,10 +68,17 @@ for (const form of Object.keys(FORMS) as Form[]) {
       await expect(page).toHaveURL(/\/title\//);
       await expect(page.locator(".palette-layer")).toHaveCount(0);
     } else {
-      // Remote and keyboard: Down from the field reaches the scope pill (on TV past the drawn keys), then the results.
-      if (form === "tv") await downPastKeys(page);
-      else await page.keyboard.press("ArrowDown");
-      await expect.poll(() => focused(page)).toBe("search:scope");
+      // Remote and keyboard: Down from the field reaches the scope pill, then the results; on TV the drawn keys lead to
+      // the first result, and Up from it reaches the pill.
+      if (form === "tv") {
+        await downPastKeys(page);
+        await expect.poll(() => focused(page)).toMatch(/^hit:/);
+        await page.keyboard.press("ArrowUp");
+        await expect.poll(() => focused(page)).toBe("search:scope");
+      } else {
+        await page.keyboard.press("ArrowDown");
+        await expect.poll(() => focused(page)).toBe("search:scope");
+      }
       await page.keyboard.press("ArrowDown");
       await expect.poll(() => focused(page)).toMatch(/^hit:/);
       if (form === "tv") {
@@ -253,7 +261,6 @@ test("tv: Back from a result reopens the palette on the result that was opened",
   await page.keyboard.type("thrones");
   await expect(page.locator(".hit").first()).toBeVisible({ timeout: 30_000 });
   await downPastKeys(page);
-  await page.keyboard.press("ArrowDown");
   await expect.poll(() => focused(page)).toMatch(/^hit:/);
   const opened = await focused(page);
   await page.keyboard.press("Enter");
@@ -415,8 +422,6 @@ test("tv: the remote reaches the shelf, with focus on a title, and Back closes",
   await expect(page.locator('[data-f="search:clear"]')).toHaveCount(0);
   await expect.poll(() => focused(page)).toBe("search:input");
   await downPastKeys(page);
-  await expect.poll(() => focused(page)).toBe("search:scope");
-  await page.keyboard.press("ArrowDown");
   await expect.poll(() => focused(page)).toMatch(/^(start|recent):/);
   await page.keyboard.press("Escape");
   await expect(page.locator(".palette-layer")).toHaveCount(0);

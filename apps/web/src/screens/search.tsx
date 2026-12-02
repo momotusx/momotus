@@ -292,6 +292,13 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
   const failed = () => view.state.status.state === "failed";
   createEffect(on(failed, (f) => f && autoFocusSoon(() => document.querySelector<HTMLElement>('[data-f="search:retry"]')), { defer: true }));
 
+  // The drawn keys' way to the results: the first hit (or title to start from), else nothing and the arrows go on.
+  const toFirstHit = () => {
+    const hit = document.querySelector<HTMLElement>('.palette-body [data-f]:not([data-f="recent:clear"])');
+    if (hit) focusEl(hit);
+    return !!hit;
+  };
+
   let input!: HTMLInputElement;
   onMount(() => {
     if (props.dialog) {
@@ -339,6 +346,7 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
           spellcheck={false}
           enterkeyhint="search"
           data-f="search:input"
+          data-fclear
           data-autofocus={failed() ? undefined : ""}
           onInput={(e) => send(e.currentTarget.value)}
         />
@@ -351,7 +359,8 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
       </label>
       {/* A TV browser with no keyboard of its own (off webOS): the drawn one types into the field. */}
       <Show when={drawsKeys()}>
-        <TvKeys fkey="search" keys={TITLE_KEYS} wrap onKey={(k) => send(press(text(), k))} />
+        {/* Down from the last line goes straight to the first result, past the scope pill (Up from it reaches the pill). */}
+        <TvKeys fkey="search" keys={TITLE_KEYS} wrap echo={text()} onKey={(k) => send(press(text(), k))} onDownOut={toFirstHit} />
       </Show>
       {/* One way in from the field: the scope pill first, then the results. */}
       <div class="palette-main" data-fentry>
