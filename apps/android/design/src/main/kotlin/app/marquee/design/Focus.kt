@@ -10,6 +10,8 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +25,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -522,4 +525,16 @@ suspend fun focusSoon(
         if (KeyPresses.count != asked) return
         if (runCatching { requester.requestFocus() }.getOrDefault(false)) return
     }
+}
+
+/**
+ * While focus is inside this node, the scroll around it shows the node whole (plans/tv-dpad.md A6): a tile's caption
+ * under its art, a day's header over its lane. A focus move brings only the focused art into view, which can leave
+ * those cut at the edge of the screen.
+ */
+@Composable
+fun Modifier.wholeInView(): Modifier {
+    val whole = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    return bringIntoViewRequester(whole).onFocusChanged { if (it.hasFocus) scope.launch { whole.bringIntoView() } }
 }

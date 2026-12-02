@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -41,8 +43,11 @@ import app.marquee.core.model.Tile
 import app.marquee.core.model.Tuple2
 import app.marquee.core.views.GenreChange
 import app.marquee.design.Form
+import app.marquee.design.Marquee
 import app.marquee.design.MarqueeTheme
 import app.marquee.design.PullDown
+import app.marquee.design.TileShape
+import app.marquee.design.laneHeight
 import app.marquee.ui.tv.FocusMemory
 import org.junit.Rule
 import org.junit.Test
@@ -306,6 +311,72 @@ internal class DiscoverScreenTest : DiscoverScreenRules() {
         visible = true
         compose.waitForIdle()
         tileNode("t5").assertIsFocused()
+    }
+
+    /** Discover kept by the page's saveable state, as the app's back stack keeps it: the grid's scroll comes back. */
+    private fun kept() {
+        compose.setContent {
+            val pages = rememberSaveableStateHolder()
+            MarqueeTheme(Form.Tv) {
+                if (visible) {
+                    pages.SaveableStateProvider("discover") {
+                        DiscoverContent(snapshot, false, { picks += it }, {}, {}, {}, {}, {}, focus)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp")
+    fun `on TV Back to a tile far down the grid puts focus on it again`() {
+        snapshot = discover(items = (0 until 60).map { tile("t$it") })
+        kept()
+        // The page, not the rail inside it, which scrolls too.
+        compose
+            .onNode(
+                hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+            ).performScrollToNode(hasContentDescription("Title t40", substring = true))
+        tileNode("t40").requestFocus()
+        compose.waitForIdle()
+        visible = false
+        compose.waitForIdle()
+        visible = true
+        compose.waitUntil(5_000) { runCatching { tileNode("t40").assertIsFocused() }.isSuccess }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp")
+    fun `on TV Down in the grid keeps each tile's caption on the screen`() {
+        var lines = 0f
+        snapshot = discover(items = (0 until 40).map { tile("t$it") })
+        compose.setContent {
+            MarqueeTheme(Form.Tv) {
+                val tiles = Marquee.tiles
+                // The room under a poster: its two caption lines, as Home's cards keep in view.
+                lines =
+                    with(LocalDensity.current) {
+                        (tiles.laneHeight(TileShape.Poster) - tiles.pad - tiles.poster.height).toPx()
+                    }
+                DiscoverContent(snapshot, false, { picks += it }, {}, {}, {}, {}, {}, focus)
+            }
+        }
+        compose.waitForIdle()
+        tileNode("t0").requestFocus()
+        compose.waitForIdle()
+        val bottom =
+            compose
+                .onRoot()
+                .fetchSemanticsNode()
+                .boundsInRoot.bottom
+        repeat(3) {
+            compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+            compose.waitForIdle()
+            val art = compose.onNode(isFocused()).fetchSemanticsNode().boundsInRoot
+            // Half the room: the focused art is scaled and lifted, so its own foot is not exact.
+            assertTrue(art.bottom + lines / 2 <= bottom + 1f, "a caption under $art is cut at $bottom")
+        }
     }
 }
 
