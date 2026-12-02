@@ -90,7 +90,17 @@ export function SubtitleStrip(props: {
   const [shown, setShown] = createSignal(untrack(() => props.chosen));
   // A pick shows its language; a late one (the core's start pick, the quick swap) never takes the row from a language
   // the viewer is looking at.
-  createEffect(on(() => props.chosen, (c, was) => c && (!shown() || shown() === was) && setShown(c), { defer: true }));
+  // The language on before this change, kept here: `on` with `defer` hands its first run no previous value.
+  let was = untrack(() => props.chosen);
+  createEffect(
+    on(
+      () => props.chosen,
+      (c) => {
+        if (c && (!shown() || shown() === was)) setShown(c);
+        was = c;
+      },
+    ),
+  );
   const lang = () => byTag().get(shown() ?? "") ?? byTag().get(props.chosen ?? "") ?? byTag().get(props.chips[0] ?? "") ?? null;
   // Another language's files start at their first card.
   createEffect(on(() => lang()?.language, () => cards && (cards.scrollLeft = 0), { defer: true }));

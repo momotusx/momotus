@@ -390,10 +390,15 @@ test("TV: two columns, the right one follows the focused language, Right moves i
   // (on the playing file's card after a change, on All languages when the pick was the file already on).
   await page.keyboard.press("ArrowUp");
   await expect.poll(() => focusedKey(page)).toMatch(/^sub:http/);
+  const picked = (await focusedKey(page)).replace(/^sub:/, "");
+  const optOn = panel.locator(".subp-opts .opt.on");
+  const wasOn = (await optOn.count()) > 0 && (await optOn.getAttribute("data-f")) === `sub:${picked}`;
   await page.keyboard.press("Enter");
   await expect(page.locator(".subp")).toHaveCount(0);
   await expect(page.locator(".sstrip")).toBeVisible();
-  await expect.poll(() => focusedKey(page)).toMatch(/^(card:http|strip:)/);
+  // Exactly: a new file's card (its language's files shown, that card pressed), or All languages for the file already on.
+  await expect.poll(() => focusedKey(page)).toBe(wasOn ? "strip:all" : `card:${picked}`);
+  await expect(page.locator(`.sstrip [data-f="card:${picked}"]`)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");
   // Timing on the remote: the value holds the focus, Left and Right step it (held, they repeat), Enter resets.
   await openSubtitlePicker(page, true);
