@@ -44,7 +44,7 @@ import type { Dial } from "../core/generated/Dial";
 import { ZAP_TRIES, zapPath, zapWords } from "./zap";
 import { SubtitlePicker } from "../player/subtitle-picker";
 import { AudioStrip, inStrip, QuickShift, type ShiftAt, stripEntry } from "../player/bar-strip";
-import { fileView, PartsLine, SubtitleStrip, subsEntry } from "../player/sub-strip";
+import { PartsLine, SubtitleStrip, subsEntry } from "../player/sub-strip";
 import { hlsLease } from "../player/hls";
 import { createVideoEngine } from "../player/video-engine";
 import { loadedSource, probeGet, type Retry, sourceStart, TRYING_AGAIN_MS, tryingAgain } from "../lib/failover";
@@ -53,7 +53,7 @@ import { DELAY_SETTLE_MS, nudge, QUICK_STEP } from "../lib/delay";
 import { barWords, chipCap, desktopFit, type Fit, nextShown, phoneFit, positionStep, positionText, shiftSaid, shiftShown, stripLanguages } from "../lib/bar";
 import { cuePlace, cueSpot, cueTop, SAFE_LINE } from "../lib/cues";
 import { bufferShare, loadingLines, pickedListed, STALL_AHEAD_S, startFill } from "../lib/loading";
-import { bestOption, type CardPart, fileChoice, languageFiles, offSummary, pickerLanguages, sameLanguage, startOption, stepFile } from "../lib/subtitles";
+import { bestOption, type CardPart, fileChoice, fileView, languageFiles, offSummary, pickerLanguages, sameLanguage, startOption, swapKey } from "../lib/subtitles";
 import { NOTICE_MS, noticeShows, noticeSince, traktWords } from "../lib/trakt";
 import { audioTrackName, choiceWords, emptyWords, languageName, nextVersion, qualityCell, qualityText, restartLine, subtitleNote, subtitleNoteLines } from "../lib/words";
 import { VersionsPage } from "./versions";
@@ -697,7 +697,13 @@ function PlayerPage(props: {
     on(
       strip,
       (s, was) => {
-        if (s) return autoFocusSoon(s === "subs" ? subsEntry : stripEntry);
+        // The subtitle strip takes the focus by any input: the Subtitles button under it goes inert.
+        if (s === "subs")
+          return requestAnimationFrame(() => {
+            const el = subsEntry();
+            if (el) focusEl(el);
+          });
+        if (s) return autoFocusSoon(stripEntry);
         const at = document.activeElement;
         // The opener outside any inert region, found in script: Chromium 79 throws on `:not([inert] *)`.
         if (was && (!at || at === document.body || !at.isConnected)) focusOn([...document.querySelectorAll<HTMLElement>(`[data-f="player:${was}"]`)].find((el) => !el.parentElement?.closest("[inert]")));
@@ -1238,6 +1244,9 @@ function PlayerPage(props: {
       { defer: true },
     ),
   );
+  // A start (a new source, the core moving on, a zap) or the end card takes the bar away: an open strip goes with it, so
+  // the bar and the title never stay inert under a strip that is not drawn.
+  createEffect(on(() => ended() || wait() === "start", (gone) => gone && closeStrip()));
   // D23: Skip or Up Next appearing closes an open strip; they take their usual place and focus.
   createEffect(on(() => showSkip() || showNext(), (shown) => shown && closeStrip()));
   // Up Next takes focus when it appears, like Skip buttons on other players.
@@ -1370,6 +1379,8 @@ function PlayerPage(props: {
   const chips = () => stripLanguages(languages(), chosenLanguage(), prefs.state.data?.subtitleLanguages ?? [], chipCap(form()));
   // A chip turns on its language's best option, as the picker's language row does; Off turns the first line off.
   const pickLanguage = (language: string | null) => {
+    // The language on already keeps the file the viewer picked in it, never its best again.
+    if (language !== null && language === chosenLanguage()) return;
     const l = language === null ? null : languages().find((x) => x.language === language);
     const best = l ? bestOption(l) : null;
     if (!language) chooseSubtitle(null);
@@ -1388,23 +1399,22 @@ function PlayerPage(props: {
     return chipOrder.filter((t) => listed.has(t));
   });
   // The quick swap (plans/subtitle-strip.md 2): Up or Down on the bar's Subtitles turns on the next or previous file of
-  // the language on, at once, and a toast names it and its fit for 3 s. Nothing on: no swap, the keys move as before.
+  // the language on, at once, and a toast names it and its fit for 3 s. With one file or none the keys move as before;
+  // a held key swaps once, and at either end nothing changes and nothing is said again (lib/subtitles.ts swapKey).
   const [swap, setSwap] = createSignal<{ place: string; name: string; parts: CardPart[] } | null>(null);
   let swapTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(swapTimer));
   createEffect(on(strip, (s) => s && setSwap(null)));
-  const quickSwap = (by: 1 | -1): boolean => {
+  const quickSwap = (by: 1 | -1, repeat: boolean): boolean => {
     const l = languages().find((x) => x.language === chosenLanguage());
-    if (!l) return false;
-    const files = languageFiles(l);
+    const files = l ? languageFiles(l) : [];
     const at = files.findIndex((f) => ("file" in f ? !track() && f.file.selected : f.track.url === track()?.url));
-    const i = stepFile(files.length, at, by);
-    const next = files[i];
-    if (!next) return false;
-    if (i !== at) {
-      if ("file" in next) pickFileSub(next.file.id);
-      else chooseSubtitle(next.track);
-    }
+    const key = swapKey(files.length, at, by, repeat);
+    const i = key.to;
+    const next = i === null ? undefined : files[i];
+    if (!l || i === null || !next) return key.take;
+    if ("file" in next) pickFileSub(next.file.id);
+    else chooseSubtitle(next.track);
     const place = barWords.swapPlace.replace("{language}", l.name).replace("{n}", String(i + 1)).replace("{total}", String(files.length));
     const view = fileView(next, l.name, 40);
     setSwap({ place, ...view });
@@ -2099,14 +2109,13 @@ function PlayerPage(props: {
                 class="pill"
                 data-f="player:subs"
                 aria-label={`${barWords.names.subtitles}, ${subsText()}${!track() && subsOff().searching ? ", still searching" : ""}`}
-                title={barWords.names.subtitles}
+                title={form() === "desktop" ? `${barWords.names.subtitles} (${barWords.swapKeys})` : barWords.names.subtitles}
                 aria-expanded={strip() === "subs"}
                 aria-keyshortcuts="ArrowUp ArrowDown"
                 onClick={() => toggleStrip("subs")}
                 onKeyDown={(e) => {
                   if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                  // A held key swaps once, not at each of the remote's repeats.
-                  if (e.repeat ? !!chosenLanguage() : quickSwap(e.key === "ArrowUp" ? 1 : -1)) e.preventDefault();
+                  if (quickSwap(e.key === "ArrowUp" ? 1 : -1, e.repeat)) e.preventDefault();
                 }}
               >
                 <Captions aria-hidden />

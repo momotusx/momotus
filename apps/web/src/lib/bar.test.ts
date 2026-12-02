@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SubtitleTrack } from "../core/generated/SubtitleTrack";
 import { barWords, chipCap, desktopFit, MIN_SCRUBBER, nextShown, phoneFit, positionStep, positionText, shiftName, shiftSaid, shiftShown, stripLanguages } from "./bar";
+import { fileCount, fileView } from "./subtitles";
 
 const track = (url: string, language = "en") => ({ url, lang: language, language, languageName: language }) as unknown as SubtitleTrack;
 
@@ -99,9 +100,15 @@ test("the shift's spoken line and its value's name", () => {
 
 test("the strips take Off, Still searching, None found, All languages and Choose a version from the shared words, as Android and Apple do", () => {
   expect([barWords.off, barWords.stillSearching, barWords.noneFound, barWords.allLanguages, barWords.chooseVersion]).toEqual(["Off", "Still searching", "None found", "All languages", "Choose a version"]);
-  const strip = readFileSync(join(import.meta.dir, "../player/sub-strip.tsx"), "utf8");
-  expect(strip).not.toMatch(/>\s*(Off|Still searching|None found|All languages|In the file)\s*</);
-  for (const key of ["off", "stillSearching", "noneFound", "allLanguages"]) expect(strip).toContain(`{barWords.${key}}`);
+  // The strip's own words come from the same file: a card's count and a track of the file's line.
+  expect([fileCount(1), fileCount(6)]).toEqual([barWords.fileOne, barWords.fileCount.replace("{n}", "6")]);
+  expect(fileView({ file: { id: "3", lang: "tur", label: "", forced: true } }, "Turkish")).toEqual({
+    name: "Turkish",
+    parts: [
+      { text: barWords.inTheFile, kind: "fit" },
+      { text: "Forced", kind: "tag" },
+    ],
+  });
   const player = readFileSync(join(import.meta.dir, "../screens/player.tsx"), "utf8");
   expect(player).toMatch(/data-f="audio:versions">\s*<span class="cl">\{barWords\.chooseVersion\}<\/span>/);
   // The Subtitles pill's spinner says the same words.
