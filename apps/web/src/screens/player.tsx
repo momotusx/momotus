@@ -212,8 +212,11 @@ function PlayerPage(props: {
   };
   // Opened over a stalled frame, the play pauses under it and plays again on Back.
   let resume = false;
+  // The control that opened it (the bar's Versions on TV) has the focus back when it closes.
+  let opener: string | undefined;
   const openLayer = (e: MouseEvent) => {
     e.preventDefault();
+    opener = (e.currentTarget as HTMLElement | null)?.dataset.f;
     resume = started() && !paused();
     if (resume) engine.pause();
     // Marked as the app's own, so a remount (Try again) or a reload still closes it by going back.
@@ -1202,7 +1205,7 @@ function PlayerPage(props: {
         autoFocusSoon(
           () =>
             document.querySelector<HTMLElement>('[data-f="player:another"]:not([inert])') ??
-            document.querySelector<HTMLElement>('[data-f="player:versionsact"]') ??
+            (opener ? document.querySelector<HTMLElement>(`[data-f="${opener}"]:not([inert])`) : null) ??
             document.querySelector<HTMLElement>('[data-f="player:toggle"]'),
         );
       },
