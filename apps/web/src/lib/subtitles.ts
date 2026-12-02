@@ -185,10 +185,11 @@ export type LanguageFile<F extends FileTrack = FileTrack> = { file: F } | { trac
 export const languageFiles = <F extends FileTrack>(l: PickerLanguage<F>): LanguageFile<F>[] => [...l.file.map((file) => ({ file })), ...l.tracks.map((track) => ({ track }))];
 
 /** The quick swap on the bar's Subtitles (plans/subtitle-strip.md 2): the place `by` steps to from `at` among
- * `count` files, round at either end; from no place, Up starts at the first and Down at the last. */
+ * `count` files. It stops at either end, as the strip's cards do: a held Up never comes round to the file it started
+ * from unseen, and the toast says "6 of 6" there. From no place, Up starts at the first and Down at the last. */
 export function stepFile(count: number, at: number, by: 1 | -1): number {
   if (at < 0 || at >= count) return by > 0 ? 0 : count - 1;
-  return (at + by + count) % count;
+  return Math.min(count - 1, Math.max(0, at + by));
 }
 
 /** A part of a file card's line: `fit` says it fits the file, `warn` a frame rate it was not made for, `time` the timing

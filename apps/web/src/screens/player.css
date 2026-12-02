@@ -170,13 +170,13 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
  * the player's strong glass, about 28 percent of a TV's height. The bar, the title and both scrims hide under it, so the
  * picture above stays undimmed and the lines stand over the strip (player.tsx placeCues). Row 1 is the languages and
  * the tools, row 2 the shown language's files as cards; each scrolls sideways on its own and keeps room for a TV's
- * focus lift. Sizes count in --u: 1.25 px on a TV (the picked frame's chips, 60 px), a screen px on a desktop, a px on a
+ * focus lift. Sizes count in --u: 1.15 px on a TV (chips 55 px, no text under 23 px), a screen px on a desktop, a px on a
  * phone. */
 .player-scr.subs .osd, .player-scr.subs .osd-top, .player-scr.subs .osd-bot, .player-scr.subs .ptitle, .player-scr.subs .clock { visibility: hidden; }
 .sstrip { --u: 1px; position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: calc(6 * var(--u));
   padding: calc(14 * var(--u)) 0 calc(var(--safe-bottom) * .5); background: var(--glass-strong); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)); box-shadow: inset 0 1px 0 var(--edge), var(--glass-highlight), var(--glass-shadow); color: var(--text); }
-[data-form="tv"] .sstrip { --u: 1.25px; }
+[data-form="tv"] .sstrip { --u: 1.15px; }
 [data-form="desktop"] .sstrip { --u: calc(1px / var(--k, 1)); }
 /* A fade only: the lines over it are placed from where it stands, so it never slides in under them. */
 @media (prefers-reduced-motion: no-preference) { .sstrip { animation: sstrip-in var(--motion-panel) var(--ease); } }
@@ -185,13 +185,18 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 .sschips, .sscards { display: flex; align-items: center; min-width: 0; padding: calc(8 * var(--u)) calc(10 * var(--u)) calc(8 * var(--u)) var(--safe-side); scroll-padding: 0 var(--safe-side); }
 /* Chips too many for the row wrap onto another line, none hidden (QA r5 R5-3); a remote visits them in order
  * (sub-strip.tsx). A phone sideways has no height for that: its chips scroll under a fade instead. */
-.sschips { flex: 1; flex-wrap: wrap; gap: calc(10 * var(--u)); }
+.sschips { flex: 1; flex-wrap: wrap; gap: calc(8 * var(--u)); }
 .sstail { display: flex; flex: none; align-items: center; gap: calc(10 * var(--u)); }
+/* The timing stepper and Style before Off, set off by a hairline: on a remote they are one or two Lefts from the
+ * chosen language's chip, never past every language. */
+.sstools { display: flex; flex: none; align-items: center; gap: calc(10 * var(--u)); padding: 0 calc(10 * var(--u)) 0 var(--safe-side); box-shadow: inset -1px 0 0 rgba(255, 255, 255, .16); }
+.sstools + .sschips { padding-left: calc(10 * var(--u)); }
 .sschips .chip3 .ct { font-weight: 400; color: var(--dim); }
 /* The language whose files row 2 shows while the focus is elsewhere: a lighter fill than the checked one's, its name
  * read with the cards' row. */
 .sschips .chip3.shown:not([aria-checked="true"]) { background: rgba(255, 255, 255, .26); }
-.sscards { align-items: stretch; gap: calc(16 * var(--u)); padding-bottom: calc(10 * var(--u)); }
+/* The focused card is always whole, the next one peeking (data-hscroll="96"); the last stops at the safe side. */
+.sscards { align-items: stretch; gap: calc(16 * var(--u)); padding-right: var(--safe-side); padding-bottom: calc(10 * var(--u)); }
 .sscard { position: relative; flex: none; display: flex; flex-direction: column; gap: calc(4 * var(--u)); width: calc(314 * var(--u)); min-height: calc(120 * var(--u));
   padding: calc(14 * var(--u)) calc(18 * var(--u)); border-radius: calc(16 * var(--u)); background: rgba(255, 255, 255, .08); color: var(--text); text-align: left; }
 .sscard.on { background: var(--raised); }
@@ -199,7 +204,7 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 .sscard .ck { position: absolute; right: calc(14 * var(--u)); top: calc(14 * var(--u)); width: calc(24 * var(--u)); height: calc(24 * var(--u)); visibility: hidden; stroke-width: 2.5; }
 .sscard.on .ck { visibility: visible; }
 /* A card's line, as the picker's: the fit in full white and semibold, the rest quiet; three lines at most. */
-.sstrip .dt, .qswap .dt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font: 400 calc(18.4 * var(--u)) / 1.3 var(--font-text); color: var(--dim); }
+.sstrip .dt, .qswap .dt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font: 400 calc(20 * var(--u)) / 1.3 var(--font-text); color: var(--dim); }
 .dt .part { white-space: nowrap; }
 /* The release, already cut in the middle, ends in an ellipsis where a card is narrower still. */
 .dt .part.rel { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
@@ -207,7 +212,7 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 .dt .sep { padding-right: .3em; }
 .dt .fit, .dt .warn { color: var(--text); }
 .dt .fit { font-weight: 600; }
-.ssempty { display: grid; align-content: center; gap: calc(6 * var(--u)); min-height: calc(120 * var(--u)); font: 400 calc(18.4 * var(--u)) / 1.3 var(--font-text); color: var(--muted); }
+.ssempty { display: grid; align-content: center; gap: calc(6 * var(--u)); min-height: calc(120 * var(--u)); font: 400 calc(20 * var(--u)) / 1.3 var(--font-text); color: var(--muted); }
 .ssempty p { display: flex; align-items: center; gap: calc(10 * var(--u)); padding: 0 var(--safe-side); }
 .ssempty svg { width: 1.2em; height: 1.2em; }
 .ssempty .ssnote { color: var(--dim); }
@@ -219,8 +224,9 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="tv"] .sstrip .sub-delay > span:first-child, [data-form="desktop"] .sstrip .sub-delay > span:first-child { display: none; }
 .sstrip .sub-step { width: calc(48 * var(--u)); height: calc(48 * var(--u)); background: var(--fill); }
 .sstrip .sub-step svg { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
-.sstrip .sub-val { min-width: 3.8em; height: calc(48 * var(--u)); }
-.sstrip .sub-reset { padding: calc(8 * var(--u)) calc(12 * var(--u)); }
+.sstrip .sub-val { min-width: 3.4em; height: calc(48 * var(--u)); }
+/* No Reset beside it here (it would move the stops a remote counts): OK on the value resets, as its name says. */
+.sstrip .sub-reset { display: none; }
 /* Style's row (size, position, background) floats over row 1's end while it is open. */
 .ssstyle { position: absolute; right: var(--safe-side); bottom: calc(100% + 12 * var(--u)); max-width: calc(100% - 2 * var(--safe-side)); font: 600 calc(21 * var(--u)) / 1 var(--font-text); }
 .ssstyle .bsrow { justify-content: flex-end; }
@@ -239,6 +245,8 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="phone"] .sstrip { gap: 4px; padding: 8px 0 calc(6px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; }
 [data-form="phone"] .ss1 { padding-right: calc(12px + env(safe-area-inset-right)); }
 [data-form="phone"] .sschips, [data-form="phone"] .sscards { padding: 0 8px 0 calc(12px + env(safe-area-inset-left)); scroll-padding: 0 12px; }
+[data-form="phone"] .sstools { gap: 6px; padding: 0 8px 0 calc(12px + env(safe-area-inset-left)); }
+[data-form="phone"] .sstools + .sschips { padding-left: 8px; }
 [data-form="phone"] .sschips { flex-wrap: nowrap; padding-right: 32px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
   mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent); }
 [data-form="phone"] .sscards { gap: 8px; padding-top: 4px; }
@@ -257,11 +265,11 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="phone"] .sstrip .sty { width: 48px; padding: 0; justify-content: center; }
 @media (orientation: portrait) {
   [data-form="phone"] .ss1 { flex-wrap: wrap; row-gap: 4px; }
-  [data-form="phone"] .sschips { flex: 1 0 100%; flex-wrap: wrap; padding-right: 8px; -webkit-mask-image: none; mask-image: none; }
+  [data-form="phone"] .sschips { order: -1; flex: 1 0 100%; flex-wrap: wrap; padding-right: 8px; -webkit-mask-image: none; mask-image: none; }
+  [data-form="phone"] .sstools + .sschips { padding-left: calc(12px + env(safe-area-inset-left)); }
+  [data-form="phone"] .sstools { box-shadow: none; }
   [data-form="phone"] .sstail { flex: 1; flex-wrap: wrap; row-gap: 4px; padding-left: 12px; }
   [data-form="phone"] .sstail .sx { margin-left: auto; }
-  /* The timing stepper on a line of its own under All languages, Style and Close, with its label. */
-  [data-form="phone"] .sstail .sub-delay { order: 1; flex-basis: 100%; }
   [data-form="phone"] .sstrip .sub-delay > span:first-child { display: inline; }
 }
 [data-form="phone"] .ssstyle { left: 12px; right: 12px; max-width: none; font-size: 14px; }
@@ -275,7 +283,7 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)); box-shadow: inset 0 0 0 1px var(--edge), var(--glass-highlight), var(--glass-shadow); pointer-events: none; }
 .qswap .qsp { font: 400 var(--type-caption) / 1.3 var(--font-text); color: var(--dim); }
 .qswap b { overflow: hidden; font: 600 var(--type-headline) / 1.2 var(--font-text); text-overflow: ellipsis; white-space: nowrap; }
-.qswap .dt { --u: 1.25px; }
+.qswap .dt { --u: 1.15px; }
 .qswap .qsk { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--edge); font: 400 var(--type-caption) / 1.3 var(--font-text); color: var(--dim); }
 [data-form="phone"] .qswap { right: calc(12px + env(safe-area-inset-right)); top: calc(var(--safe-top) + env(safe-area-inset-top) + 60px); width: min(320px, calc(100% - 24px));
   gap: 2px; padding: 10px 14px; border-radius: 16px; }
