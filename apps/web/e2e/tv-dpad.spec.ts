@@ -250,3 +250,16 @@ test("TV W9: Versions from the player's bar opens over the paused play, and Back
   await expect.poll(playing, { timeout: 10_000 }).toBe(true);
   await context.close();
 });
+
+test("TV W10: OK on the Search tab while Search is the place shown goes into it", async ({ browser }) => {
+  const { context, page } = await tv(browser, "/search");
+  const tab = page.locator('[data-f="nav:/search"]');
+  await expect(tab).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-f="search:input"]')).toBeVisible();
+  await tab.focus();
+  // OK did nothing here: the link to the page already shown.
+  await page.keyboard.press("Enter");
+  await expect.poll(() => focused(page)).toBe("search:input");
+  await expect(page.locator(".palette-layer")).toHaveCount(0);
+  await context.close();
+});
