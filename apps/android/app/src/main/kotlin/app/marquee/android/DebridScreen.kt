@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -241,6 +242,7 @@ private fun Service(
             )
     val draft = holder.drafts[service.id].orEmpty()
     val keyFocus = remember { FocusRequester() }
+    var showKey by remember { mutableStateOf(false) }
     val save = {
         keyboard?.hide()
         holder.saveKey(service.id)
@@ -342,7 +344,13 @@ private fun Service(
                             imeAction = ImeAction.Done,
                         ),
                     keyboardActions = KeyboardActions(onDone = { save() }),
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                )
+                // A key typed letter by letter on a remote cannot be checked blind: the user may look first.
+                SecondaryButton(
+                    if (showKey) DebridCopy.HIDE_KEY else DebridCopy.SHOW_KEY,
+                    { showKey = !showKey },
+                    icon = if (showKey) Icons.EyeOff else Icons.Eye,
                 )
                 PrimaryButton(
                     "Save",

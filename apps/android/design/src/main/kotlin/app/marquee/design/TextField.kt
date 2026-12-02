@@ -35,6 +35,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -143,6 +144,7 @@ fun FieldInput(
     var backed by remember { mutableStateOf(false) }
     val input = focusRequester ?: remember { FocusRequester() }
     val button = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     // Back from the editor on a TV where it comes as a back event, not a key (Android 16 and later, predictive
     // back; the player pairs the two the same way): the key handler below covers the older ones.
     BackHandler(enabled = tv && editing) {
@@ -214,15 +216,31 @@ fun FieldInput(
                             error?.let { this.error(it) }
                         }.focusRequester(input)
                         .onPreviewKeyEvent {
-                            // On a TV, Back in the editor (a Fire TV keyboard closes on it and lets it through) makes
-                            // the field a button again with the focus kept on it; unhandled, Compose would move the
-                            // focus out of the page's section (FocusDirection.Exit), to the nav pill or a result.
-                            if (!tv || it.key != Key.Back) return@onPreviewKeyEvent false
-                            if (it.type == KeyEventType.KeyUp) {
-                                backed = true
-                                editing = false
+                            if (!tv) return@onPreviewKeyEvent false
+                            when (it.key) {
+                                // On a TV, Back in the editor (a Fire TV keyboard closes on it and lets it through)
+                                // makes the field a button again with the focus kept on it; unhandled, Compose would
+                                // move the focus out of the page's section (FocusDirection.Exit), to the nav pill or a
+                                // result.
+                                Key.Back -> {
+                                    if (it.type == KeyEventType.KeyUp) {
+                                        backed = true
+                                        editing = false
+                                    }
+                                    true
+                                }
+
+                                // OK in the editor brings the keyboard back after Done or Search put it away, with
+                                // the focus still here (plans/tv-dpad.md A5).
+                                Key.DirectionCenter -> {
+                                    if (it.type == KeyEventType.KeyDown) keyboard?.show()
+                                    true
+                                }
+
+                                else -> {
+                                    false
+                                }
                             }
-                            true
                         }.dpadExits()
                         .onFocusChanged {
                             onFocus(it.isFocused)

@@ -17,6 +17,10 @@ object SearchCopy {
     /** The clear control of the recent searches. */
     const val CLEAR_RECENT = "Clear recent searches"
 
+    /** Empties the field: the cross in it on a phone, Clear beside it on a TV, both spoken as [CLEAR_SEARCH]. */
+    const val CLEAR = "Clear"
+    const val CLEAR_SEARCH = "Clear search"
+
     /**
      * The one line before a query, and only where nothing else shows: no recent searches and no shelf of titles
      * to start from (owner, 2026-11-02).

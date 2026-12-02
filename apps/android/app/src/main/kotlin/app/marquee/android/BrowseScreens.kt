@@ -429,67 +429,81 @@ internal fun SearchField(
     val input = remember { FocusRequester() }
     // On TV the focused field turns white with dark words (focusPalette).
     val colors = focusPalette(focused)
-    // A touch screen clears with a button; a remote deletes with its keys.
+    // A touch screen clears with the cross in the field; a remote with Clear beside it (plans/tv-dpad.md A5).
     val clearable = text.isNotEmpty() && !tv
+    val pill = remember { FocusRequester() }
     Row(
-        Modifier
-            .padding(horizontal = Marquee.safe.side)
-            .fillMaxWidth()
-            .height(if (tv) 80.dp else 52.dp)
-            // The shared focus look, driven by the text input's own focus: never color alone.
-            .marqueeFocus(Marquee.radius.pill, Tokens.FOCUS_SCALE_TILE, forced = focused && tv)
-            .clip(shape)
-            .background(colors.raised)
-            // A phone field shows a 2 dp key edge on any focus (a tap included), as the web; no ring.
-            .then(if (focused && !tv) Modifier.border(2.dp, colors.key, shape) else Modifier)
-            .padding(
-                start = if (tv) 28.dp else 18.dp,
-                end =
-                    if (tv) {
-                        28.dp
-                    } else if (clearable) {
-                        2.dp
-                    } else {
-                        18.dp
-                    },
-            ),
-        horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 10.dp),
+        Modifier.padding(horizontal = Marquee.safe.side).fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Marquee.space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MqIcon(Icons.Search, tint = colors.muted)
-        // On a TV a button until it is selected, as every field: Fire TV's keyboard would take the D-pad.
-        FocusInk(colors) {
-            FieldInput(
-                text,
-                onText,
-                label = label,
-                placeholder = label,
-                textStyle =
-                    TextStyle(
-                        color = colors.text,
-                        fontSize = Marquee.type.body,
-                        fontFamily = MarqueeFonts.text,
-                    ),
-                onFocus = { focused = it },
-                modifier = Modifier.weight(1f),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                focusRequester = input,
-            )
+        Row(
+            Modifier
+                .weight(1f)
+                .focusRequester(pill)
+                .height(if (tv) 80.dp else 52.dp)
+                // The shared focus look, driven by the text input's own focus: never color alone.
+                .marqueeFocus(Marquee.radius.pill, Tokens.FOCUS_SCALE_TILE, forced = focused && tv)
+                .clip(shape)
+                .background(colors.raised)
+                // A phone field shows a 2 dp key edge on any focus (a tap included), as the web; no ring.
+                .then(if (focused && !tv) Modifier.border(2.dp, colors.key, shape) else Modifier)
+                .padding(
+                    start = if (tv) 28.dp else 18.dp,
+                    end =
+                        if (tv) {
+                            28.dp
+                        } else if (clearable) {
+                            2.dp
+                        } else {
+                            18.dp
+                        },
+                ),
+            horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MqIcon(Icons.Search, tint = colors.muted)
+            // On a TV a button until it is selected, as every field: Fire TV's keyboard would take the D-pad.
+            FocusInk(colors) {
+                FieldInput(
+                    text,
+                    onText,
+                    label = label,
+                    placeholder = label,
+                    textStyle =
+                        TextStyle(
+                            color = colors.text,
+                            fontSize = Marquee.type.body,
+                            fontFamily = MarqueeFonts.text,
+                        ),
+                    onFocus = { focused = it },
+                    modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                    focusRequester = input,
+                )
+            }
+            if (clearable) {
+                // Emptying the field lands on the empty state, the cursor still in the field.
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .semantics { contentDescription = SearchCopy.CLEAR_SEARCH }
+                        .clickable(onClickLabel = SearchCopy.CLEAR_SEARCH, role = Role.Button) {
+                            onText("")
+                            runCatching { input.requestFocus() }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { MqIcon(Icons.CircleX, tint = colors.muted) }
+            }
         }
-        if (clearable) {
-            // Emptying the field lands on the empty state, the cursor still in the field.
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .semantics { contentDescription = "Clear search" }
-                    .clickable(onClickLabel = "Clear search", role = Role.Button) {
-                        onText("")
-                        runCatching { input.requestFocus() }
-                    },
-                contentAlignment = Alignment.Center,
-            ) { MqIcon(Icons.CircleX, tint = colors.muted) }
+        if (tv && text.isNotEmpty()) {
+            // The focus goes back to the field first, so it is never left on nothing as Clear leaves.
+            SecondaryButton(SearchCopy.CLEAR, {
+                runCatching { pill.requestFocus() }
+                onText("")
+            }, icon = Icons.X, spoken = SearchCopy.CLEAR_SEARCH)
         }
     }
 }
