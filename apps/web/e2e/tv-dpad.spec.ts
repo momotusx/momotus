@@ -39,3 +39,25 @@ test("TV W1: a held OK on an addon's Remove only arms it and every addon stays",
   await expect(rows).toHaveCount(count);
   await context.close();
 });
+
+test("TV W2: Right from a lone element never leaves the page for the bar (Pair's Advanced, a one-card Calendar day)", async ({ browser }) => {
+  const { context, page } = await tv(browser, "/pair");
+  const advanced = page.locator('[data-f="pair:advanced"]');
+  await expect(advanced).toBeVisible({ timeout: 30_000 });
+  await advanced.focus();
+  await page.keyboard.press("ArrowRight");
+  // It took the Home tab, 98 px away, over the field beside it below.
+  expect(await focused(page)).toBe("pair:name");
+  await page.waitForTimeout(400);
+  expect(new URL(page.url()).pathname).toBe("/pair");
+
+  await page.goto("/calendar?form=tv");
+  await expect.poll(() => focused(page), { timeout: 30_000 }).toMatch(/^cal:/);
+  for (const key of ["ArrowRight", "ArrowRight", "ArrowLeft"]) {
+    await page.keyboard.press(key);
+    expect(await focused(page)).toMatch(/^cal:/);
+  }
+  await page.waitForTimeout(400);
+  expect(new URL(page.url()).pathname).toBe("/calendar");
+  await context.close();
+});

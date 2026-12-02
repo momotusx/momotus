@@ -422,11 +422,16 @@ function step(dir: Direction): boolean {
   }
   // Up from the content stays in the content while there is some above (Home's first row back to
   // the hero's Play, scrolled away under the floating navigation); the navigation is the top.
-  if (dir === "up" && here.group !== "rail") target = pick(here, list.filter((c) => c === here || c.group !== "rail"), dir, memory);
-  target ??= pick(here, list, dir, memory);
+  // TV: Left and Right from the content never reach the bar (plans/tv-dpad.md W2): a lone element's sideways reach (a
+  // Calendar day of one card, Pair's Advanced) found the tab above nearer than anything on the page and left it.
+  const tv = document.documentElement.dataset.form === "tv";
+  const sidewaysInContent = tv && (dir === "left" || dir === "right") && here.group !== "rail";
+  if (target === null && here.group !== "rail" && (dir === "up" || sidewaysInContent))
+    target = pick(here, list.filter((c) => c === here || c.group !== "rail"), dir, memory);
+  if (!sidewaysInContent) target ??= pick(here, list, dir, memory);
   // TV: Up out of the content enters the bar on the lit tab, as Android and tvOS do; the nearest tab would show its
   // own place once the focus rested there.
-  if (target !== null && dir === "up" && here.group !== "rail" && document.documentElement.dataset.form === "tv") {
+  if (target !== null && dir === "up" && here.group !== "rail" && tv) {
     const lit = els.find((el) => groupOf(el) === "rail" && el.classList.contains("on"));
     if (lit && list.find((c) => c.key === target)?.group === "rail") target = lit.dataset.f as string;
   }
