@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -43,8 +44,12 @@ class HeldSelectTest {
             configurable = false,
         )
 
-    /** OK held for a second on the focused control: a keydown, the remote's repeats every 50 ms, the release. */
+    /**
+     * OK held for a second on the focused control: a keydown, the remote's repeats every 50 ms, the release. The clock
+     * moves by hand, so the armed Remove's own 4 s does not run out while the test looks.
+     */
     private fun holdOk() {
+        compose.mainClock.autoAdvance = false
         val down = SystemClock.uptimeMillis()
 
         fun send(
@@ -57,11 +62,11 @@ class HeldSelectTest {
         send(NativeKeyEvent.ACTION_DOWN, 0, 0)
         for (repeat in 1..20) send(NativeKeyEvent.ACTION_DOWN, repeat * 50L, repeat)
         send(NativeKeyEvent.ACTION_UP, 1_050, 0)
-        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(200)
     }
 
     @Test
-    fun `a held OK on an addon's Remove never confirms it or touches the next row`() {
+    fun `a held OK arms an addon's Remove once, confirms nothing and leaves the next row alone`() {
         val removed = mutableListOf<String>()
         compose.setContent {
             MarqueeTheme(Form.Tv) {
@@ -75,8 +80,9 @@ class HeldSelectTest {
         }
         compose.onNodeWithContentDescription("Remove Alpha").requestFocus()
         holdOk()
-        // Held for a second: the repeats arm nothing more and confirm nothing; the next row is untouched.
-        assertEquals(emptyList(), removed, "one held OK removed")
+        // Held for a second: its release arms Remove once, the repeats confirm nothing; the next row is untouched.
+        compose.onNodeWithContentDescription("Press again to remove Alpha").assertIsFocused()
         compose.onNodeWithContentDescription("Remove Beta").assertExists()
+        assertEquals(emptyList(), removed, "one held OK removed")
     }
 }
