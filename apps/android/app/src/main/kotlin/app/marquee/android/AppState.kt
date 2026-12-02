@@ -131,6 +131,11 @@ class AppState(
     /** Where focus was on Discover (TV), so the tab bar's Down and Back to Discover land on it (plans/discover-v2.md 6.5). */
     val discoverFocus = FocusMemory()
 
+    /** Where focus was on Search, Library and Calendar (TV), as [discoverFocus] (plans/tv-dpad.md A1). */
+    val searchFocus = FocusMemory()
+    val libraryFocus = FocusMemory()
+    val calendarFocus = FocusMemory()
+
     /** "Remove from Continue Watching" on a held tile, with five seconds for Undo before it goes to the core. */
     val removal = PendingRemoval(viewModelScope) { session.ops.removeFromContinue(it.id) }
 

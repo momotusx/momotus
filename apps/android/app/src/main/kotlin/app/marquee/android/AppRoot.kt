@@ -560,6 +560,9 @@ private fun AppNav(
     SideEffect { app.tvHome.focus.paused = top != Route.Home }
     // Discover too: a title page's own first focus must not overwrite the tile Back returns to.
     SideEffect { app.discoverFocus.paused = top != Route.Discover }
+    SideEffect { app.searchFocus.paused = top != Route.Search }
+    SideEffect { app.libraryFocus.paused = top != Route.Library }
+    SideEffect { app.calendarFocus.paused = top != Route.Calendar }
 
     val content: @Composable () -> Unit = {
         val fade = screenFade(Marquee.panelMs)
@@ -883,6 +886,7 @@ private fun AppNav(
                                 onRequestSent = { app.searchRequest = null },
                                 onAddons = { backStack.add(Route.Defaults(DefaultsMode.Settings)) },
                                 kids = kids,
+                                focus = app.searchFocus,
                             )
                         }
                         entry<Route.Discover> {
@@ -909,6 +913,7 @@ private fun AppNav(
                                 onCalendar = if (tv || kids) null else ({ backStack.add(Route.Calendar) }),
                                 onDiscover = if (kids) null else ({ choose(Route.Discover) }),
                                 onDownloads = if (tv) null else ({ backStack.add(Route.Downloads) }),
+                                focus = app.libraryFocus,
                             )
                         }
                         entry<Route.Downloads> {
@@ -929,6 +934,7 @@ private fun AppNav(
                                 session,
                                 onOpen = { backStack.add(Route.Title("series", it.itemId, it.season)) },
                                 onDiscover = { choose(Route.Discover) },
+                                focus = app.calendarFocus,
                             )
                         }
                         entry<Route.Profiles> {

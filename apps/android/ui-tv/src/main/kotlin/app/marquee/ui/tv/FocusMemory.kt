@@ -15,6 +15,9 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
+import app.marquee.design.Form
+import app.marquee.design.KeyPresses
+import app.marquee.design.Marquee
 
 /**
  * Where focus was on one screen, by stable string keys (`tile:<rowId>:<tileId>`), never by list
@@ -234,3 +237,28 @@ suspend fun FocusMemory.focusWhenReady(
         if (focusedKey == key && hasFocus) return
     }
 }
+
+/**
+ * TV, Back from a page this screen opened: focus returns to the key it last had focused (the tile that opened the
+ * page), as on Home. The screen's scroll is saved with the page, so that key is composed again. Not when the page was
+ * shown from the bar, and never after a D-pad press since the screen came back: the viewer's move stands.
+ */
+@Composable
+fun FocusMemory.RestoreOnReturn() {
+    val tv = Marquee.form == Form.Tv
+    val nav = LocalTvNav.current
+    LaunchedEffect(this) {
+        if (!tv || nav?.heldByKey == true) return@LaunchedEffect
+        val key = focusedKey ?: return@LaunchedEffect
+        val asked = KeyPresses.count
+        repeat(RESTORE_FRAMES) {
+            withFrameNanos { }
+            if (KeyPresses.count != asked) return@LaunchedEffect
+            val requester = requester(key) ?: return@repeat
+            if (runCatching { requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        }
+    }
+}
+
+/** Frames a return tries to put focus back, while the screen composes its tiles. */
+private const val RESTORE_FRAMES = 60
