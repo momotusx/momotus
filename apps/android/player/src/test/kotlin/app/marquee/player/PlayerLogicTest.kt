@@ -123,6 +123,10 @@ class PlayerLogicTest {
         // From about the 15th repeat a held key crosses two minutes a step (plans/tv-dpad.md A8).
         assertEquals(120_000, seekStepMs(15))
         assertEquals(120_000, seekStepMs(400))
+        // A tenth of the video at most, 10 s at least: a 22 minute episode steps 2 min 12 s, a 5 minute clip 30 s.
+        assertEquals(120_000, seekStepMs(400, durationMs = 22 * 60_000L))
+        assertEquals(30_000, seekStepMs(400, durationMs = 5 * 60_000L))
+        assertEquals(10_000, seekStepMs(400, durationMs = 40_000L))
     }
 
     @Test
