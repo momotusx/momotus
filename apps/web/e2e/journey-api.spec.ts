@@ -1731,19 +1731,23 @@ test("one title entry in history after autoplay too: Episodes and Versions from 
     return atTitle;
   };
   // Episodes: back to the title's own entry.
-  let atTitle = await toNextEpisode();
+  const atTitle = await toNextEpisode();
   await p.keyboard.press("ArrowUp");
   await p.locator('[data-f="player:episodes"]').focus();
   await p.keyboard.press("Enter");
   await expect(p).toHaveURL(/\/title\/series\/mqj2(\?|$)/);
   await expect.poll(depth).toBe(atTitle);
-  // Versions: this episode's, in place of the first one's.
-  atTitle = await toNextEpisode();
+  // Versions: this episode's, over its play on TV (plans/tv-dpad.md W9); Back closes it on that same play.
+  await toNextEpisode();
   await p.keyboard.press("ArrowUp");
+  const atPlay = await depth();
   await p.locator('[data-f="player:versionsact"]').focus();
   await p.keyboard.press("Enter");
-  await expect(p).toHaveURL(/\/versions\/mqj2:1:2/);
-  await expect.poll(depth).toBe(atTitle + 1);
+  await expect(p).toHaveURL(/\/play\/series\/mqj2\/mqj2:1:2\?versions/);
+  await p.keyboard.press("Escape");
+  await expect(p).not.toHaveURL(/versions/);
+  await expect(p).toHaveURL(/\/play\/series\/mqj2\/mqj2:1:2/);
+  await expect.poll(depth).toBe(atPlay);
   await context.close();
 });
 

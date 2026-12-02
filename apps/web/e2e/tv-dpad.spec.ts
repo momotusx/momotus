@@ -1,6 +1,8 @@
 /** TV, the remote's six keys (plans/tv-dpad.md 1): each rule a walk pins with the keys alone, at 1920 by 1080. */
 
 import { type Browser, expect, type Page, test } from "./fixture";
+import { startIfPaused } from "./core";
+import { BBB_ID } from "./source";
 
 const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.f ?? null);
 
@@ -227,5 +229,24 @@ test("TV W8: Down at a column's end stays there (a title's Add to Library, a Set
   // It went on to the sections menu on the left.
   await page.keyboard.press("ArrowDown");
   expect(await focused(page)).not.toMatch(/^settings-nav:/);
+  await context.close();
+});
+
+test("TV W9: Versions from the player's bar opens over the paused play, and Back resumes it", async ({ browser }) => {
+  const { context, page } = await tv(browser, `/play/movie/${BBB_ID}/${BBB_ID}`);
+  await expect(page.locator('[data-f="player:toggle"]')).toBeVisible({ timeout: 30_000 });
+  await startIfPaused(page);
+  const playing = () => page.evaluate(() => { const v = document.querySelector("video"); return !!v && !v.paused; });
+  await expect.poll(playing, { timeout: 30_000 }).toBe(true);
+  await page.locator('[data-f="player:versionsact"]').focus();
+  await page.keyboard.press("Enter");
+  // It left the player for the Versions page, and Back started the play again from its loading card.
+  await expect(page).toHaveURL(/\/play\/.*[?&]versions/);
+  await expect(page.locator(".vlayer")).toBeVisible();
+  expect(await playing()).toBe(false);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".vlayer")).toHaveCount(0);
+  await expect(page).not.toHaveURL(/versions/);
+  await expect.poll(playing, { timeout: 10_000 }).toBe(true);
   await context.close();
 });
