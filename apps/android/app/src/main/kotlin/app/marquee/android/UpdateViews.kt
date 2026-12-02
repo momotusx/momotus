@@ -28,15 +28,15 @@ internal fun UpdateRow() {
     val updater = (LocalContext.current.applicationContext as MarqueeApp).updater ?: return
     when (val state = updater.state) {
         Updater.State.Idle -> {
-            SettingsRow(Icons.RefreshCw, Tone.Grey, UpdateCopy.CHECK, "", updater::check)
+            SettingsRow(Icons.RefreshCw, Tone.Grey, UpdateCopy.CHECK, "", updater::check, opens = false)
         }
 
         Updater.State.Current -> {
-            SettingsRow(Icons.RefreshCw, Tone.Grey, UpdateCopy.CHECK, UpdateCopy.CURRENT, updater::check)
+            SettingsRow(Icons.RefreshCw, Tone.Grey, UpdateCopy.CHECK, UpdateCopy.CURRENT, updater::check, opens = false)
         }
 
         Updater.State.Failed -> {
-            SettingsRow(Icons.RefreshCw, Tone.Grey, UpdateCopy.CHECK, UpdateCopy.FAILED, updater::check)
+            SettingsRow(Icons.RefreshCw, Tone.Grey, UpdateCopy.CHECK, UpdateCopy.FAILED, updater::check, opens = false)
         }
 
         Updater.State.Checking -> {
@@ -55,6 +55,7 @@ internal fun UpdateRow() {
                     UpdateCopy.INSTALL_NOW,
                     UpdateCopy.leaving(state.version),
                     updater::install,
+                    opens = false,
                 )
             } else {
                 SettingsRow(
@@ -63,6 +64,7 @@ internal fun UpdateRow() {
                     UpdateCopy.INSTALL,
                     UpdateCopy.ready(state.version),
                     updater::install,
+                    opens = false,
                 )
             }
         }

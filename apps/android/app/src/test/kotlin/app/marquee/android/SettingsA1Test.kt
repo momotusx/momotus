@@ -6,8 +6,12 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -16,9 +20,12 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
@@ -26,6 +33,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -34,11 +42,13 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.dp
 import app.marquee.core.model.Hero
 import app.marquee.core.model.HomeRow
 import app.marquee.core.model.ProfileInfo
 import app.marquee.core.model.RowState
 import app.marquee.core.model.Tile
+import app.marquee.core.route.Route
 import app.marquee.design.Form
 import app.marquee.design.Icons
 import app.marquee.design.MarqueeTheme
@@ -48,6 +58,8 @@ import app.marquee.design.Scrims
 import app.marquee.design.Tokens
 import app.marquee.design.formPalette
 import app.marquee.ui.tv.FocusMemory
+import app.marquee.ui.tv.TvNavFocus
+import app.marquee.ui.tv.TvShell
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.Uri
@@ -153,7 +165,7 @@ class SettingsA1Test {
                         SettingsRow(
                             Icons.KeyRound,
                             Tone.Sky,
-                            "Debrid services",
+                            debridTitle,
                             "Play torrents as fast direct links.",
                             {},
                         )
@@ -218,15 +230,30 @@ class SettingsA1Test {
     /** False takes the page away, as a row's page on top does; true brings it back, as Back does. */
     private var visible by mutableStateOf(true)
 
+    /** The Debrid row's title: a new app version may rename a row while its page is on top. */
+    private var debridTitle by mutableStateOf("Debrid services")
+
+    /** Settings kept by the page's saveable state, as the app's back stack keeps it: its section comes back. */
     private fun tv(
         art: () -> Tile?,
         canEdit: Boolean = true,
     ) = compose.setContent {
+        val pages = rememberSaveableStateHolder()
         MarqueeTheme(Form.Tv) {
             if (visible) {
-                TvSettings(me, profileLine(false), art(), canEdit, canEdit, {}, {}, {}, parts(), focus = memory)
+                pages.SaveableStateProvider("settings") {
+                    TvSettings(me, profileLine(false), art(), canEdit, canEdit, {}, {}, {}, parts(), focus = memory)
+                }
             }
         }
+    }
+
+    /** OK on the focused row opens its page (Settings leaves the screen), then Back brings Settings again. */
+    private fun openAndBack() {
+        press(Key.DirectionCenter)
+        visible = false
+        compose.waitForIdle()
+        visible = true
     }
 
     private fun bounds(tag: String): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
@@ -375,14 +402,77 @@ class SettingsA1Test {
         tv({ null })
         compose.waitUntil(5_000) { runCatching { focused().assert(hasTestTag(SETTINGS_PROFILE)) }.isSuccess }
         compose.onNode(hasText("Debrid services") and inList).requestFocus()
-        // OK on the row opens its page (Settings leaves the screen), then Back brings Settings again.
-        press(Key.DirectionCenter)
-        visible = false
-        compose.waitForIdle()
-        visible = true
+        openAndBack()
         compose.waitUntil(5_000) {
             runCatching { focused().assert(hasText("Debrid services") and inList) }.isSuccess
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    fun `TV, Back from a Playback row's page lands on it, in Playback`() {
+        serve()
+        tv({ null })
+        compose.waitUntil(5_000) { runCatching { focused().assert(hasTestTag(SETTINGS_PROFILE)) }.isSuccess }
+        compose.onNode(hasText("Playback") and inMenu).performClick()
+        compose.waitForIdle()
+        focused().assert(inList and hasText("Stream choice"))
+        openAndBack()
+        compose.waitUntil(5_000) { runCatching { focused().assert(hasText("Stream choice") and inList) }.isSuccess }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    fun `TV, a row renamed while its page was on top gives Back to its section's menu entry`() {
+        serve()
+        tv({ null })
+        compose.waitUntil(5_000) { runCatching { focused().assert(hasTestTag(SETTINGS_PROFILE)) }.isSuccess }
+        compose.onNode(hasText("Debrid services") and inList).requestFocus()
+        press(Key.DirectionCenter)
+        visible = false
+        compose.waitForIdle()
+        debridTitle = "Debrid"
+        visible = true
+        compose.waitUntil(5_000) { runCatching { focused().assert(hasText("Sources") and inMenu) }.isSuccess }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    fun `TV, a visit from the bar's profile button starts on the profile, a row pressed before or not`() {
+        serve()
+        val nav = TvNavFocus()
+        compose.setContent {
+            MarqueeTheme(Form.Tv) {
+                TvShell(
+                    selected = Route.Settings,
+                    showNav = true,
+                    onSelect = {},
+                    contentEntry = { null },
+                    onNavFocus = {},
+                    onKey = {},
+                    nav = nav,
+                    profileButton = { _, modifier ->
+                        Box(modifier.size(40.dp).semantics { contentDescription = "Profile button" }.focusable())
+                    },
+                ) {
+                    if (visible) {
+                        TvSettings(me, profileLine(false), null, true, true, {}, {}, {}, parts(), focus = memory)
+                    }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { runCatching { focused().assert(hasTestTag(SETTINGS_PROFILE)) }.isSuccess }
+        // A first visit: a row's page opened and closed.
+        compose.onNode(hasText("Debrid services") and inList).requestFocus()
+        openAndBack()
+        compose.waitUntil(5_000) { runCatching { focused().assert(hasText("Debrid services") and inList) }.isSuccess }
+        // Away to another place, then Settings again from the bar's profile button: the remote is on the bar.
+        visible = false
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Profile button").requestFocus()
+        compose.onNodeWithContentDescription("Profile button").assertIsFocused()
+        visible = true
+        compose.waitUntil(5_000) { runCatching { focused().assert(hasTestTag(SETTINGS_PROFILE)) }.isSuccess }
     }
 
     @Test
