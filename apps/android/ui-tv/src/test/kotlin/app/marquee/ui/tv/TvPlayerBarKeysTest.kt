@@ -13,6 +13,7 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
@@ -47,6 +48,9 @@ class TvPlayerBarKeysTest {
     val compose = createComposeRule()
 
     private var play = BarPlay()
+
+    /** How often the player was left. */
+    private var backs = 0
     private val controller get() = play.controller
 
     @After
@@ -57,7 +61,7 @@ class TvPlayerBarKeysTest {
         /** Set after the core's snapshot, which would replace it. */
         setup: () -> Unit = {},
     ) {
-        compose.setContent { MarqueeTheme(Form.Tv) { TvPlayer(controller, false, {}, {}, { _, _ -> }, {}) } }
+        compose.setContent { MarqueeTheme(Form.Tv) { TvPlayer(controller, false, {}, {}, { _, _ -> }, { backs++ }) } }
         play.attach { _, check -> compose.waitUntil(10_000) { check() } }
         compose.runOnIdle { play.player.open() }
         compose.waitUntil(10_000) { controller.stage == PlaybackController.Stage.Playing }
@@ -206,6 +210,17 @@ class TvPlayerBarKeysTest {
     }
 
     @Test
+    fun `a held Back hides the controls and stops there, a press of its own leaves`() {
+        playing()
+        // Held for 1.5 s: before, the repeats went on past the hidden controls and left the player (A8).
+        hold(1_500, NativeKeyEvent.KEYCODE_BACK)
+        compose.runOnIdle { assertEquals(0, backs, "a held Back left the player") }
+        compose.onRoot().performKeyInput { pressKey(Key.Back) }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(1, backs) }
+    }
+
+    @Test
     fun `Back closes the Style row first, the focus back on Style`() {
         playing()
         openStrip()
@@ -253,9 +268,12 @@ class TvPlayerBarKeysTest {
 
     /**
      * Right held in adjust mode: a keydown at 0 ms, the remote's repeats every 50 ms, the keyup at [upAt]. The repeats
-     * are ignored and the hold keeps its own pace (section 6).
+     * are ignored and the hold keeps its own pace (section 6). [code] holds another key, sent to the window.
      */
-    private fun hold(upAt: Long) {
+    private fun hold(
+        upAt: Long,
+        code: Int = NativeKeyEvent.KEYCODE_DPAD_RIGHT,
+    ) {
         compose.waitForIdle()
         val down = SystemClock.uptimeMillis()
 
@@ -263,8 +281,8 @@ class TvPlayerBarKeysTest {
             action: Int,
             at: Long,
             repeat: Int,
-        ) = focused().performKeyPress(
-            KeyEvent(NativeKeyEvent(down, down + at, action, NativeKeyEvent.KEYCODE_DPAD_RIGHT, repeat)),
+        ) = (if (code == NativeKeyEvent.KEYCODE_DPAD_RIGHT) focused() else compose.onRoot()).performKeyPress(
+            KeyEvent(NativeKeyEvent(down, down + at, action, code, repeat)),
         )
         compose.mainClock.autoAdvance = false
         send(NativeKeyEvent.ACTION_DOWN, 0, 0)
