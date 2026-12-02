@@ -86,4 +86,20 @@ describe("pick", () => {
     // Without a view (off TV) memory stands as before.
     expect(pick(at(scrolled, "a0"), scrolled, "down", new Map([["b", "b2"]]))).toBe("b2");
   });
+
+  test("W8: Up and Down never cross into a list whose box lies outside the column", () => {
+    // Settings: a section's last row on the right, the sections menu on the left, lower down.
+    const menu = { left: 160, top: 100, width: 420, height: 800 };
+    const all: Candidate<string>[] = [
+      { key: "edit", group: "content", area: { left: 640, top: 100, width: 1100, height: 300 }, rect: { left: 640, top: 300, width: 300, height: 60 } },
+      { key: "about", group: "menu", area: menu, rect: { left: 160, top: 840, width: 420, height: 60 } },
+      { key: "device", group: "menu", area: menu, rect: { left: 160, top: 760, width: 420, height: 60 } },
+    ];
+    const none = new Map<string, string>();
+    expect(pick(at(all, "edit"), all, "down", none)).toBeNull();
+    // Inside the menu Down still steps on, and a target with no area (off TV) is reached as before.
+    expect(pick(at(all, "device"), all, "down", none)).toBe("about");
+    const plain = all.map(({ area: _, ...c }) => c);
+    expect(pick(at(plain, "edit"), plain, "down", none)).toBe("device");
+  });
 });

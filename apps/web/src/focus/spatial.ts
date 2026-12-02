@@ -24,6 +24,9 @@ export interface Candidate<K> {
   /** First member of the stack this candidate is in (`data-fentry`): moving
    * into the stack from outside lands there, not on the nearest member. */
   entry?: K;
+  /** The box of the row or list the candidate is in (TV): Up and Down cross into it only within the column of the focus
+   * (plans/tv-dpad.md W8). */
+  area?: Rect;
 }
 
 const right = (r: Rect) => r.left + r.width;
@@ -79,11 +82,16 @@ export function pick<K>(
   memory: ReadonlyMap<string, K>,
   view?: Rect,
 ): K | null {
+  // Up and Down never cross into another row or list that lies beside the focus's column: a section's last row on
+  // Settings went on to the sections menu, a title's Add to Library to an episode at the far right.
+  const vertical = dir === "up" || dir === "down";
+  const elsewhere = (c: Candidate<K>) =>
+    vertical && c.area !== undefined && c.group !== current.group && overlap(current.rect.left, right(current.rect), c.area.left, right(c.area)) === 0;
   const nearest = (diagonal: boolean) => {
     let best: Candidate<K> | null = null;
     let bestScore = Infinity;
     for (const c of candidates) {
-      if (c.key === current.key) continue;
+      if (c.key === current.key || elsewhere(c)) continue;
       const s = score(current.rect, c.rect, dir, diagonal);
       if (s !== null && s < bestScore) {
         best = c;
