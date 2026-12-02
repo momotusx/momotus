@@ -268,7 +268,7 @@ function DiscoverPage(props: { retry: () => void }) {
                   </div>
                 </div>
               </Show>
-              <div class="dv-filters" ref={filters}>
+              <div class="dv-filters" ref={filters} data-fentry>
                 <Show when={s().genreChoices.length > 0}>
                   <PullDown
                     label={s().genreLabel}

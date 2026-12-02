@@ -161,3 +161,31 @@ test("TV W5: with no system keyboard Search draws its keys; they type, and Back 
   await expect(server).toHaveValue(".");
   await context.close();
 });
+
+test("TV W6: moving into a row lands on its first or checked member (title actions, Discover filters, a Settings choice)", async ({ browser }) => {
+  const { context, page } = await tv(browser, "/title/series/tt0944947");
+  const play = page.locator('[data-f="title:play"]');
+  await expect(play).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-f="title:versions"]')).toBeVisible({ timeout: 30_000 });
+  await play.focus();
+  // Down from Play took Trailer, the action nearest its centre, one Left away from Versions.
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("title:versions");
+
+  await page.goto("/discover?form=tv");
+  const kinds = page.locator('[data-f="kinds:movie"]');
+  await expect(page.locator('[data-f="genres:menu"]')).toBeVisible({ timeout: 30_000 });
+  await kinds.focus();
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("genres:menu");
+
+  await page.goto("/settings/subtitles?form=tv");
+  const large = page.locator('[data-f="pref-subsize:extraLarge"]');
+  await expect(large).toBeVisible({ timeout: 30_000 });
+  const checked = await page.locator('[data-fgroup="pref-subpos"] [aria-checked="true"]').getAttribute("data-f");
+  await large.focus();
+  // It took the chip under Extra large, three Lefts from the position that is set.
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe(checked);
+  await context.close();
+});

@@ -521,7 +521,7 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
                     </Show>
                   </div>
                 </div>
-                <div class="acts">
+                <div class="acts" data-fentry>
                   <Show when={!offline() && target()}>
                     {(t) => (
                       <RouteA class="btn" href={versionsPath(props.kind, props.id, t().videoId)} data-f="title:versions" data-autofocus={first() === "title:versions" ? "" : undefined}>
