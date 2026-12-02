@@ -66,12 +66,18 @@ export function score(from: Rect, to: Rect, dir: Direction, diagonal = false): n
   return aligned * 1e6 + Math.max(0, main) * 4 + crossDistance;
 }
 
-/** Picks the next focus target. `memory` maps a group to its last key. */
+/** Some of `r` lies inside `view`. */
+const shows = (view: Rect, r: Rect) =>
+  overlap(view.left, right(view), r.left, right(r)) > 0 && overlap(view.top, bottom(view), r.top, bottom(r)) > 0;
+
+/** Picks the next focus target. `memory` maps a group to its last key. `view` (TV): the screen; a remembered member
+ * outside it is passed over for the one beside the focus, so Up and Down keep their column (plans/tv-dpad.md W7). */
 export function pick<K>(
   current: Candidate<K>,
   candidates: readonly Candidate<K>[],
   dir: Direction,
   memory: ReadonlyMap<string, K>,
+  view?: Rect,
 ): K | null {
   const nearest = (diagonal: boolean) => {
     let best: Candidate<K> | null = null;
@@ -102,7 +108,8 @@ export function pick<K>(
   const leavingGroup = best.group !== undefined && best.group !== current.group;
   if (leavingGroup) {
     const remembered = memory.get(best.group as string);
-    if (remembered !== undefined && candidates.some((c) => c.key === remembered)) return remembered;
+    const kept = remembered === undefined ? undefined : candidates.find((c) => c.key === remembered);
+    if (kept && (!view || shows(view, kept.rect))) return kept.key;
   }
   return best.key;
 }
