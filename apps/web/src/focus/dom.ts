@@ -384,6 +384,12 @@ export function move(dir: Direction): boolean {
   }
 }
 
+/** Where moving into `el`'s stack (`data-fentry`) lands: its checked member (a radio row's choice), else its first. */
+function entryOf(el: HTMLElement): string | undefined {
+  const stack = el.closest<HTMLElement>("[data-fentry]");
+  return (stack?.querySelector<HTMLElement>('[data-f][aria-checked="true"]') ?? stack?.querySelector<HTMLElement>("[data-f]"))?.dataset.f;
+}
+
 // The move under way: its focusin reads these candidates and rects, taken before the focus moved, instead of laying the
 // page out again for them (plans/webos-smooth.md 4).
 let stepping: { els: HTMLElement[]; list: Candidate<string>[] } | null = null;
@@ -410,7 +416,7 @@ function step(dir: Direction): boolean {
     key: el.dataset.f as string,
     rect: el.getBoundingClientRect(),
     group: groupOf(el),
-    entry: el.closest<HTMLElement>("[data-fentry]")?.querySelector<HTMLElement>("[data-f]")?.dataset.f,
+    entry: entryOf(el),
   }));
   const here = list[els.indexOf(current)] as Candidate<string>;
   let target: string | null = null;
