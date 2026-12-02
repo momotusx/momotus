@@ -774,7 +774,7 @@ test.describe("TV", () => {
       expect(other).toMatch(/^card:/);
       expect(other).not.toBe(playing);
       await page.keyboard.press("Enter");
-      await expect(page.locator(`[data-f="${other}"]`)).toHaveAttribute("aria-checked", "true");
+      await expect(page.locator(`[data-f="${other}"]`)).toHaveAttribute("aria-pressed", "true");
       await expect(strip).toBeVisible();
       expect(await focused(page)).toBe(other);
       await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");

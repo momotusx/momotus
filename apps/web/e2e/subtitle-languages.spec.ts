@@ -386,12 +386,14 @@ test("TV: two columns, the right one follows the focused language, Right moves i
   await expect.poll(() => focusedKey(page)).toMatch(/^sub:http/);
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${SHOTS}/subtitle-options-tv.png` });
-  // Enter on an option turns it on; the remote goes back to the strip, on the playing file's card.
+  // Enter on an option turns it on and closes the picker; the remote goes back to the subtitle strip it opened from
+  // (on the playing file's card after a change, on All languages when the pick was the file already on).
   await page.keyboard.press("ArrowUp");
   await expect.poll(() => focusedKey(page)).toMatch(/^sub:http/);
   await page.keyboard.press("Enter");
-  await expect.poll(() => focusedKey(page)).toMatch(/^card:http/);
-  await expect(page.locator('.sstrip .sscard[aria-pressed="true"]')).toBeFocused();
+  await expect(page.locator(".subp")).toHaveCount(0);
+  await expect(page.locator(".sstrip")).toBeVisible();
+  await expect.poll(() => focusedKey(page)).toMatch(/^(card:http|strip:)/);
   await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");
   // Timing on the remote: the value holds the focus, Left and Right step it (held, they repeat), Enter resets.
   await openSubtitlePicker(page, true);
