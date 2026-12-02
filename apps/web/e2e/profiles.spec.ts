@@ -313,9 +313,9 @@ test("profiles on TV: the rail's focus alone asks nothing, Select on a tab asks,
     await expect(dialog(page)).toBeVisible();
     await page.locator('[data-f="pedit:leave:keep"]').press("Enter");
     await expect(dialog(page)).toHaveCount(0);
-    // Back from the form asks too (from a field with text the first Back clears it, plans/tv-dpad.md W4); Keep
-    // editing then Save: Manage shows its first focus, not a place restored, and not Home.
-    await page.locator('[data-f="pedit:save"]').focus();
+    // Back from the form asks too; Keep editing then Save: Manage shows its first focus, not a place restored, and
+    // not Home.
+    await page.locator('[data-f="pedit:name"]').focus();
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toBeVisible();
     await page.locator('[data-f="pedit:leave:keep"]').press("Enter");

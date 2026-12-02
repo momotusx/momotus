@@ -259,7 +259,7 @@ export function Choice<T>(props: {
   multi?: boolean;
 }) {
   return (
-    <div class="chips-row wrap-row" role={props.multi ? "group" : "radiogroup"} aria-label={props.label} data-fgroup={props.group} data-fentry={props.multi ? undefined : ""}>
+    <div class="chips-row wrap-row" role={props.multi ? "group" : "radiogroup"} aria-label={props.label} data-fgroup={props.group} data-fentry={props.multi || form() !== "tv" ? undefined : ""}>
       <span class="kicker">
         {props.label}
         <Show when={props.help}>

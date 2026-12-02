@@ -49,7 +49,7 @@ test("TV W2: Right from a lone element never leaves the page for the bar (Pair's
   await advanced.focus();
   await page.keyboard.press("ArrowRight");
   // It took the Home tab, 98 px away, over anything on the page.
-  expect(await focused(page)).not.toMatch(/^nav:/);
+  expect(await focused(page)).toMatch(/^pair:/);
   await page.waitForTimeout(400);
   expect(new URL(page.url()).pathname).toBe("/pair");
 
@@ -95,7 +95,7 @@ test("TV W3: Back on a page scrolled down goes to its top and first focus, then 
   await context.close();
 });
 
-test("TV W4: Left and Right leave a field at the caret's end; Back clears its text, then leaves", async ({ browser }) => {
+test("TV W4: Left and Right leave a field at the caret's end; Back clears a link field's text, then leaves", async ({ browser }) => {
   const { context, page } = await tv(browser, "/pair");
   const name = page.locator('[data-f="pair:name"]');
   const start = page.locator('[data-f="pair:start"]');
@@ -114,17 +114,32 @@ test("TV W4: Left and Right leave a field at the caret's end; Back clears its te
     await page.keyboard.press("ArrowLeft");
     expect(await focused(page)).toBe("pair:name");
   }
-  // Back clears the text and stays; empty, Right leaves at once; Back in the empty field leaves the page.
-  await name.focus();
-  await page.keyboard.press("Escape");
+  // A held Right only walks the caret back to the end; a fresh press there leaves.
+  await page.keyboard.press("Home");
+  await hold(page, "ArrowRight", text.length + 4);
   expect(await focused(page)).toBe("pair:name");
-  await expect(name).toHaveValue("");
-  expect(new URL(page.url()).pathname).toBe("/pair");
   await page.keyboard.press("ArrowRight");
   expect(await focused(page)).toBe("pair:start");
+  // Back in a field with a draft of its own (the device's name) keeps the draft and leaves.
   await name.focus();
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/\/pair/);
+
+  // A link field (data-fclear): the first Back clears what was typed and stays, the next leaves.
+  await page.goto("/addons?form=tv");
+  const paste = page.locator('[data-f="addons:paste"]');
+  await expect(paste).toBeVisible({ timeout: 30_000 });
+  await paste.focus();
+  await page.keyboard.press("Enter");
+  const link = page.locator('[data-f="install:url"]');
+  await expect.poll(() => focused(page)).toBe("install:url");
+  await page.keyboard.type("abc");
+  await page.keyboard.press("Escape");
+  await expect(link).toHaveValue("");
+  expect(await focused(page)).toBe("install:url");
+  expect(new URL(page.url()).pathname).toBe("/addons");
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/\/addons/);
   await context.close();
 });
 
@@ -145,6 +160,13 @@ test("TV W5: with no system keyboard Search draws its keys; they type, and Back 
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
   await expect(input).toHaveValue("ab");
+  // A held OK on Delete deletes on: its repeats are the keyboard's own (the held-OK guard passes them).
+  await page.locator('[data-f="search:kb:delete"]').focus();
+  await hold(page, "Enter", 1);
+  await expect(input).toHaveValue("");
+  await page.locator('[data-f="search:kb:b"]').focus();
+  await page.keyboard.press("Enter");
+  await expect(input).toHaveValue("b");
   await page.keyboard.press("Escape");
   await expect(input).toHaveValue("");
   expect(await focused(page)).toBe("search:kb:b");
@@ -228,7 +250,7 @@ test("TV W8: Down at a column's end stays there (a title's Add to Library, a Set
   await manage.focus();
   // It went on to the sections menu on the left.
   await page.keyboard.press("ArrowDown");
-  expect(await focused(page)).not.toMatch(/^settings-nav:/);
+  expect(await focused(page)).toBe("settings:profiles-manage");
   await context.close();
 });
 
@@ -248,6 +270,8 @@ test("TV W9: Versions from the player's bar opens over the paused play, and Back
   await expect(page.locator(".vlayer")).toHaveCount(0);
   await expect(page).not.toHaveURL(/versions/);
   await expect.poll(playing, { timeout: 10_000 }).toBe(true);
+  // The focus is back on the bar's Versions, which opened it.
+  await expect.poll(() => focused(page)).toBe("player:versionsact");
   await context.close();
 });
 
