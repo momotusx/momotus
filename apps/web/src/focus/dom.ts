@@ -474,8 +474,6 @@ export function remember(group: string, key: string) {
 }
 
 let stopRestore: (() => void) | null = null;
-// An OK with nothing focused landed the first focus and is still held down.
-let okLanded = false;
 // How long Back waits for the remembered element before taking its place's.
 const NEAR_AFTER_MS = 800;
 
@@ -699,9 +697,19 @@ export function installFocus(onBack: () => void) {
     { capture: true },
   );
   document.addEventListener("pointerdown", cancelRestore, { capture: true });
-  window.addEventListener("keyup", (e) => {
-    if (e.key === "Enter") okLanded = false;
-  });
+  // A held OK acts once. Its repeats would press whatever has the focus next: a Remove's "Press again" confirmed, the
+  // row below took the focus, and the repeats went on down the list removing every addon (plans/tv-dpad.md W1). Every
+  // confirm, Remove and Disconnect is covered here, before any screen's own handler; a hold that means something (a
+  // tile's menu, a stepper) times its first press and its keyup, never the repeats.
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Enter" || !e.repeat) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
   // Up and Down leave a text field from the capture phase: webOS hands a focused field's arrows to the field alone,
   // and they never bubble up to the window (LG Simulators 6.0 and 26), where Back still arrives. Left and Right stay
   // the caret's.
@@ -740,17 +748,12 @@ export function installFocus(onBack: () => void) {
       return;
     }
     // TV: OK with nothing focused (a first focus still waiting for its target) lands the first focus, as an arrow
-    // does, and opens nothing: neither does the same OK held down, whose repeats reach the focus it landed.
-    if (e.key === "Enter" && e.repeat && okLanded) {
-      e.preventDefault();
-      return;
-    }
+    // does, and opens nothing (its repeats never get here, see `installFocus`).
     if (e.key === "Enter" && (document.activeElement ?? document.body) === document.body && document.documentElement.dataset.form === "tv") {
       e.preventDefault();
       cancelRestore();
       const first = initial();
       if (first) focusEl(first);
-      okLanded = true;
       return;
     }
     // Buttons and links activate on Enter natively; other focusables click.
