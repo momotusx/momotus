@@ -300,8 +300,12 @@ private fun Service(
                                 icon = Icons.KeyRound,
                             )
                         }
-                        SecondaryButton(
-                            "Disconnect",
+                        // Asks first, Cancel focused on a TV: the sign-in or key is never shown again (A3).
+                        AskFirstButton(
+                            DebridCopy.DISCONNECT,
+                            DebridCopy.disconnectAsk(service),
+                            listOf(DebridCopy.disconnectText(service)),
+                            DebridCopy.CANCEL,
                             { holder.disconnect(account) },
                             Modifier.semantics { contentDescription = "Disconnect ${service.name}" },
                             icon = Icons.Trash,

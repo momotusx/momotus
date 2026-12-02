@@ -938,6 +938,10 @@ private fun Leave(
         if (removing) SwitchRow(debrid, { debrid = !debrid }) { MqText(AccountCopy.REMOVE_LIBRARY_DEBRID) }
     }
     error?.let { Said(it, Status.Bad) }
+    // A TV stops only after its own step, Cancel focused, so one press of OK never stops syncing there, as on Apple
+    // TV (plans/tv-dpad.md A3); with no screen lock it says nobody can confirm who is there.
+    val stopTitle = "${SyncCopy.LEAVE_TITLE}?"
+    val stopLines = if (owner.secure) emptyList() else listOf(SyncCopy.TV_SURE)
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(Marquee.space.xs),
         verticalArrangement = Arrangement.spacedBy(Marquee.space.xs),
@@ -949,11 +953,24 @@ private fun Leave(
                 sync.request()
                 scope.refocus(leaveFocus)
             }, icon = Icons.RefreshCw, focusRequester = stepFocus())
-            SecondaryButton(SyncCopy.LEAVE_ANYWAY, { leave(true) }, icon = Icons.LogOut, busy = busy)
+            AskFirstButton(
+                SyncCopy.LEAVE_ANYWAY,
+                stopTitle,
+                stopLines,
+                SyncCopy.CANCEL,
+                { leave(true) },
+                ask = tv,
+                icon = Icons.LogOut,
+                busy = busy,
+            )
         } else {
-            SecondaryButton(
+            AskFirstButton(
                 SyncCopy.LEAVE_BUTTON,
+                stopTitle,
+                stopLines,
+                SyncCopy.CANCEL,
                 { leave(false) },
+                ask = tv,
                 icon = Icons.LogOut,
                 busy = busy,
                 focusRequester = leaveFocus,
@@ -1269,11 +1286,12 @@ fun SyncJoinScreen(
                     SecondaryButton(SyncCopy.REPLACE_BUTTON, {
                         submit(true)
                         scope.refocus(submitFocus)
-                    }, icon = Icons.Check, focusRequester = stepFocus())
+                    }, icon = Icons.Check)
+                    // A remote lands on Cancel: two presses never leave the account this device syncs with.
                     SecondaryButton(SyncCopy.CANCEL, {
                         replacing = false
                         scope.refocus(submitFocus)
-                    })
+                    }, focusRequester = stepFocus())
                 }
             } else {
                 PrimaryButton(

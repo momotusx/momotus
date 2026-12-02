@@ -81,4 +81,13 @@ object DebridCopy {
 
     /** "real-debrid.com/apitoken": where to get a key, to type on another device. */
     fun page(service: Service) = service.keyPage.removePrefix("https://").removePrefix("www.")
+
+    /** Disconnect asks first, Cancel focused on a TV: the sign-in or key is never shown again (plans/tv-dpad.md A3). */
+    const val DISCONNECT = "Disconnect"
+    const val CANCEL = "Cancel"
+
+    fun disconnectAsk(service: Service) = "Disconnect ${service.name}?"
+
+    fun disconnectText(service: Service) =
+        "Its sign-in or key leaves this device. To play through ${service.name} again, connect it again."
 }
