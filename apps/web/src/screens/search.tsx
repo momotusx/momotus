@@ -37,6 +37,7 @@ import { kidsKeys } from "../core/kids";
 import { kidsLine } from "../lib/words";
 import { RouteA } from "../components/route-link";
 import { glyph } from "../components/glyph";
+import { drawsKeys, press, TITLE_KEYS, TvKeys } from "../components/tv-keys";
 
 // The last query survives closing the palette, so reopening lands on the results.
 let lastQuery = "";
@@ -295,9 +296,12 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
   onMount(() => {
     if (props.dialog) {
       // Escape or Back with text in the focused field clears it; the remote's Back past the keyboard's field closes.
+      // TV with the drawn keys (off webOS): Back on them with text clears it too, as the language picker's query does.
       clearTyped = () => {
-        if (form() === "tv" || document.activeElement !== input || !text()) return false;
-        clear();
+        const onKeys = drawsKeys() && !!document.activeElement?.closest('[data-fgroup="search-kb"]');
+        if (!text() || !(onKeys || (form() !== "tv" && document.activeElement === input))) return false;
+        if (onKeys) send("");
+        else clear();
         return true;
       };
       onCleanup(() => (clearTyped = null));
@@ -345,6 +349,10 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
           </button>
         </Show>
       </label>
+      {/* A TV browser with no keyboard of its own (off webOS): the drawn one types into the field. */}
+      <Show when={drawsKeys()}>
+        <TvKeys fkey="search" keys={TITLE_KEYS} wrap onKey={(k) => send(press(text(), k))} />
+      </Show>
       {/* One way in from the field: the scope pill first, then the results. */}
       <div class="palette-main" data-fentry>
       <div class="palette-tools">

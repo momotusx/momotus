@@ -1,0 +1,11 @@
+.lp-kb { display: flex; justify-content: center; gap: 4px; }
+/* Search and a link field: the keys wrap into lines the panel's width holds. */
+.lp-kb.wrap { flex-wrap: wrap; gap: 8px 4px; margin: 16px 0 8px; }
+.lp-key { display: grid; place-items: center; width: 52px; height: 64px; flex: none; border-radius: var(--radius-m); font: 500 var(--type-body) / 1 var(--font-text);
+  color: var(--muted); background: var(--raised); }
+.lp-key.wide { width: 110px; font-size: var(--type-caption); }
+.lp-key svg { width: 30px; height: 30px; }
+/* TV focus: the app's white lift (theme/app.css), scaled as its cards and tiles. */
+[data-form="tv"] .lp-key:focus { transform: scale(var(--focus-scale-art)); }
+/* A link field's form lays its items in a row: the keys take a line of their own under the field. */
+.install > .lp-kb { flex-basis: 100%; justify-content: flex-start; margin: 0; }

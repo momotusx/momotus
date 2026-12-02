@@ -33,13 +33,7 @@
 .lp-field.tv { height: 84px; padding: 0; background: none; border-radius: 0; border-bottom: 2px solid var(--line-strong); }
 .lp-field.tv input { font: 700 var(--type-title2) / 1 var(--font-display); }
 
-.lp-kb { display: flex; justify-content: center; gap: 4px; }
-.lp-key { display: grid; place-items: center; width: 52px; height: 64px; flex: none; border-radius: var(--radius-m); font: 500 var(--type-body) / 1 var(--font-text);
-  color: var(--muted); background: var(--raised); }
-.lp-key.wide { width: 110px; font-size: var(--type-caption); }
-.lp-key svg { width: 30px; height: 30px; }
-/* TV focus: the app's white lift (theme/app.css), scaled as its cards and tiles. */
-[data-form="tv"] .lp-key:focus { transform: scale(var(--focus-scale-art)); }
+/* The keyboard: components/tv-keys.css. */
 
 .lp-hint, .lp-note, .lp-count, .lp-empty { margin: 0; font: 500 var(--type-caption) / 1.35 var(--font-text); color: var(--dim); }
 .lp-count { font-weight: 600; }

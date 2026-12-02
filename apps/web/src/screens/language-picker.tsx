@@ -10,7 +10,6 @@
 import AudioLines from "lucide-solid/icons/audio-lines";
 import CaptionsOff from "lucide-solid/icons/captions-off";
 import Check from "lucide-solid/icons/check";
-import Delete from "lucide-solid/icons/delete";
 import SearchIcon from "lucide-solid/icons/search";
 import X from "lucide-solid/icons/x";
 import { batch, createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
@@ -19,7 +18,8 @@ import { deviceLanguage, op, reasonOf } from "../core/client";
 import type { LanguageChoice } from "../core/generated/LanguageChoice";
 import type { LanguageList } from "../core/generated/LanguageList";
 import { pushBack } from "../focus/back";
-import { autoFocus, focusEl, inputCount, remember } from "../focus/dom";
+import { autoFocus, focusEl, inputCount } from "../focus/dom";
+import { TvKeys } from "../components/tv-keys";
 import { form } from "../form";
 import { found, KEYS, type Key, press } from "../lib/language-picker";
 import { languageName } from "../lib/words";
@@ -338,8 +338,6 @@ export function LanguageSearch(props: {
       if (foot) sizes.observe(foot);
       onCleanup(() => sizes.disconnect());
     }
-    // The keyboard's first remembered key is "a", not the one nearest to where the focus comes from.
-    remember(kbGroup(), `${props.group}:kb:a`);
     if (props.focusField && !tv()) queueMicrotask(() => field?.focus());
   });
 
@@ -413,33 +411,7 @@ export function LanguageSearch(props: {
           <span class="sr" aria-live="polite">
             {query()}
           </span>
-          <div
-            class="lp-kb"
-            data-fgroup={kbGroup()}
-            role="group"
-            aria-label="Keyboard"
-            onFocusIn={(e) => {
-              const k = (e.target as HTMLElement).dataset.key as Key | undefined;
-              if (k) setLastKey(k);
-            }}
-          >
-            <For each={KEYS}>
-              {(k) => (
-                <button
-                  class="lp-key"
-                  classList={{ wide: k === "space" || k === "delete" }}
-                  data-f={`${props.group}:kb:${k}`}
-                  data-key={k}
-                  aria-label={k === "space" ? "Space" : k === "delete" ? "Delete" : k}
-                  onClick={() => key(k)}
-                >
-                  <Show when={k === "delete"} fallback={k === "space" ? "space" : k}>
-                    <Delete aria-hidden />
-                  </Show>
-                </button>
-              )}
-            </For>
-          </div>
+          <TvKeys fkey={props.group} keys={KEYS} onKey={(k) => key(k as Key)} onFocusKey={(k) => setLastKey(k as Key)} />
         </Show>
       </div>
       <Show when={props.hint}>

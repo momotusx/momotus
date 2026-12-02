@@ -19,6 +19,7 @@ import "./browse.css";
 import "./settings.css";
 import { incognito } from "../core/profiles";
 import { incognitoWords } from "../components/incognito";
+import { drawsKeys, LINK_KEYS, press, TvKeys } from "../components/tv-keys";
 
 /** Installs an addon by URL with a status line under the field: the link is read first and the
  * install sheet shows what it is (plans/addon-install-sheet.md); only its Install installs. */
@@ -74,6 +75,14 @@ export function InstallField(props: { autofocus?: boolean; fkey?: string; onDraf
     }
   };
   const key = props.fkey ?? "install";
+  // A new link drops the warning about the one before.
+  const typed = (v: string) => {
+    setUrl(v);
+    if (risky()) {
+      setRisky(null);
+      setState(null);
+    }
+  };
   return (
     <form class="install" onSubmit={check}>
       <label class="field-line">
@@ -83,19 +92,16 @@ export function InstallField(props: { autofocus?: boolean; fkey?: string; onDraf
           inputmode="url"
           placeholder="https://example.org/manifest.json or stremio://"
           value={url()}
-          onInput={(e) => {
-            setUrl(e.currentTarget.value);
-            if (risky()) {
-              setRisky(null);
-              setState(null);
-            }
-          }}
+          onInput={(e) => typed(e.currentTarget.value)}
           data-f={`${key}:url`}
           data-autofocus={props.autofocus ? "" : undefined}
           autocomplete="off"
           spellcheck={false}
         />
       </label>
+      <Show when={drawsKeys()}>
+        <TvKeys fkey={key} keys={LINK_KEYS} wrap onKey={(k) => typed(press(url(), k))} />
+      </Show>
       {/* White only with a link to install: an empty field has no primary action. */}
       <button class="btn" classList={{ primary: !!url().trim() && !risky() }} type="submit" data-f={`${key}:go`}>
         <Plus aria-hidden />

@@ -18,6 +18,7 @@ import { pairingProblem, plainAddress, syncWords } from "../lib/words";
 import "./browse.css";
 import "./settings.css";
 import { isWebOS } from "../lib/webos";
+import { drawsKeys, LINK_KEYS, press, TvKeys } from "../components/tv-keys";
 
 /** A pairing code and its steps (plans/tv-qr-login.md 5.5): the QR and `how`, the next code in its
  * place as each ends, then the join, with nothing asked here (the phone checked this screen). The
@@ -202,6 +203,9 @@ function PairForm() {
             <span class="kicker">Sync server</span>
             <input type="url" placeholder="https://sync.example.org" value={server()} onInput={(e) => setServer(e.currentTarget.value)} data-f="pair:server" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck={false} />
           </label>
+          <Show when={drawsKeys()}>
+            <TvKeys fkey="pair:server" keys={LINK_KEYS} wrap onKey={(k) => setServer(press(server(), k))} />
+          </Show>
           <label class="field-line">
             <span class="kicker">This device</span>
             <input type="text" value={name()} onInput={(e) => setName(e.currentTarget.value)} data-f="pair:name" autocomplete="off" autocorrect="off" />
