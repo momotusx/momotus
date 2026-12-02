@@ -25,7 +25,7 @@ import "./core/wipe";
 import { gateOpen, incognito, intro, profiles, profilesFailed, resetProfileState } from "./core/profiles";
 import { EndedNotice, IncognitoIntro, IncognitoWarning } from "./components/incognito";
 import { setTitle } from "./incognito";
-import { autoFocusSoon, focusRail, installFocus, readPathFrom, move, railHasFocus, restoreSoon, sliding, viewerMoving } from "./focus/dom";
+import { autoFocusSoon, focusRail, focusTop, installFocus, readPathFrom, move, railHasFocus, restoreSoon, sliding, viewerMoving } from "./focus/dom";
 import { screenChanged } from "./focus/ghost-tap";
 import { type Form, form } from "./form";
 import { parentOf } from "./lib/parent";
@@ -248,10 +248,10 @@ function Shell(props: RouteSectionProps) {
   createEffect(on(() => location.pathname, () => screenChanged(), { defer: true }));
   const navigate = useNavigate();
   const back = () => {
-    // TV: Back in a place's content puts the focus on its tab first, as Menu does on Apple TV; Back on the bar goes on.
-    // Home keeps its own (the platform's exit).
-    const place = location.pathname !== "/" && destinations.some((d) => d.path === location.pathname);
-    if (form() === "tv" && place && focusRail()) return;
+    // TV, on Home and a place (plans/tv-dpad.md W3): Back on a page scrolled down goes to its top and first focus
+    // (Home's Play), then to its tab, as Menu does on Apple TV; Back on the bar goes on (Home: the platform's exit).
+    const place = destinations.some((d) => d.path === location.pathname);
+    if (form() === "tv" && place && (focusTop() || focusRail())) return;
     // TV: Back on the bar of a place other than Home goes Home, past whatever was pushed under it (a Settings page),
     // as the Android stack does: back to the app's first entry, which becomes Home.
     if (form() === "tv" && location.pathname !== "/" && railHasFocus()) {

@@ -61,3 +61,32 @@ test("TV W2: Right from a lone element never leaves the page for the bar (Pair's
   expect(new URL(page.url()).pathname).toBe("/calendar");
   await context.close();
 });
+
+const scrolled = (page: Page) => page.evaluate(() => document.activeElement?.closest("[data-vscroll]")?.scrollTop ?? -1);
+
+test("TV W3: Back on a page scrolled down goes to its top and first focus, then to the tab (Home, Discover)", async ({ browser }) => {
+  const { context, page } = await tv(browser, "/");
+  await expect.poll(() => focused(page), { timeout: 30_000 }).toBe("hero:play");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toMatch(/^tile:/);
+  expect(await scrolled(page)).toBeGreaterThan(0);
+  // It took six Ups to the hero and seven to the bar; on webOS this Back left the app.
+  await page.keyboard.press("Escape");
+  expect(await focused(page)).toBe("hero:play");
+  await expect.poll(() => scrolled(page)).toBe(0);
+  await page.keyboard.press("Escape");
+  expect(await focused(page)).toBe("nav:/");
+
+  await page.goto("/discover?form=tv");
+  await expect.poll(() => focused(page), { timeout: 30_000 }).not.toBeNull();
+  const first = await focused(page);
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowDown");
+  expect(await scrolled(page)).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  expect(await focused(page)).toBe(first);
+  await page.keyboard.press("Escape");
+  expect(await focused(page)).toBe("nav:/discover");
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/(\?.*)?$/);
+  await context.close();
+});

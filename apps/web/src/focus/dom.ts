@@ -463,6 +463,21 @@ export function focusRail(): boolean {
   return true;
 }
 
+/** TV Back's first step on a long page (plans/tv-dpad.md W3): the page glides back to its top and the screen's first
+ * focus (Home's Play) takes the focus. False when the page is at its top already or the bar has the focus. */
+export function focusTop(): boolean {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || railOf(active)) return false;
+  const page = active.closest<HTMLElement>("[data-vscroll]");
+  if (!page || aim(page).top <= 0) return false;
+  const first = initial();
+  if (!first || first === active) return false;
+  cancelRestore();
+  focusEl(first);
+  glide(page, { top: 0 });
+  return true;
+}
+
 /** A profile switch: where focus was belongs to the old profile's screens. */
 export function forgetFocus() {
   cancelRestore();
