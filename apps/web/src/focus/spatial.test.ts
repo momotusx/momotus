@@ -74,4 +74,16 @@ describe("pick", () => {
     // Memory for a tile that is no longer rendered is ignored.
     expect(pick(at(all, "a0"), all, "down", new Map([["b", "gone"]]))).toBe("b0");
   });
+
+  test("W7: entering a row keeps the column when its remembered tile is off screen", () => {
+    const all = grid();
+    const view = { left: 0, top: 0, width: 400, height: 400 };
+    // b2 sits on screen: remembered, it wins.
+    expect(pick(at(all, "a0"), all, "down", new Map([["b", "b2"]]), view)).toBe("b2");
+    // Scrolled out of the view (its row moved on), the tile below in the same column takes it.
+    const scrolled = all.map((c) => (c.key === "b2" ? { ...c, rect: { ...c.rect, left: 900 } } : c));
+    expect(pick(at(scrolled, "a0"), scrolled, "down", new Map([["b", "b2"]]), view)).toBe("b0");
+    // Without a view (off TV) memory stands as before.
+    expect(pick(at(scrolled, "a0"), scrolled, "down", new Map([["b", "b2"]]))).toBe("b2");
+  });
 });

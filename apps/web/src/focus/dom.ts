@@ -432,9 +432,11 @@ function step(dir: Direction): boolean {
   // Calendar day of one card, Pair's Advanced) found the tab above nearer than anything on the page and left it.
   const tv = document.documentElement.dataset.form === "tv";
   const sidewaysInContent = tv && (dir === "left" || dir === "right") && here.group !== "rail";
+  // TV: a row's remembered tile scrolled off the screen is passed over (W7).
+  const view = tv ? { left: 0, top: 0, width: innerWidth, height: innerHeight } : undefined;
   if (target === null && here.group !== "rail" && (dir === "up" || sidewaysInContent))
-    target = pick(here, list.filter((c) => c === here || c.group !== "rail"), dir, memory);
-  if (!sidewaysInContent) target ??= pick(here, list, dir, memory);
+    target = pick(here, list.filter((c) => c === here || c.group !== "rail"), dir, memory, view);
+  if (!sidewaysInContent) target ??= pick(here, list, dir, memory, view);
   // TV: Up out of the content enters the bar on the lit tab, as Android and tvOS do; the nearest tab would show its
   // own place once the focus rested there.
   if (target !== null && dir === "up" && here.group !== "rail" && tv) {

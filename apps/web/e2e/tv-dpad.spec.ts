@@ -189,3 +189,23 @@ test("TV W6: moving into a row lands on its first or checked member (title actio
   expect(await focused(page)).toBe(checked);
   await context.close();
 });
+
+test("TV W7: Down into Discover's grid keeps the column when the remembered tile is scrolled off screen", async ({ browser }) => {
+  const { context, page } = await tv(browser, "/discover");
+  await expect(page.locator('[data-f^="g:discover:"]').nth(30)).toBeAttached({ timeout: 30_000 });
+  const genre = page.locator('[data-f="genres:menu"]');
+  await genre.focus();
+  await page.keyboard.press("ArrowDown");
+  const under = await focused(page);
+  expect(under).toMatch(/^g:discover:/);
+  await page.keyboard.press("ArrowRight");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowDown");
+  // Back to the top: the tile the grid remembers is four rows down, off the screen.
+  await page.keyboard.press("Escape");
+  await expect.poll(() => scrolled(page)).toBe(0);
+  await genre.focus();
+  await page.keyboard.press("ArrowDown");
+  // It took that tile, four Ups and a Left from the one under Genre.
+  expect(await focused(page)).toBe(under);
+  await context.close();
+});
