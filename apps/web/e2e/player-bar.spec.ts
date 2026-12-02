@@ -102,6 +102,8 @@ async function open(browser: Browser, path: string, form: "desktop" | "phone" | 
     await expect(value).toHaveText("English", { timeout: 15_000 });
   } catch {
     await page.locator('[data-f="player:subs"]').dispatchEvent("click");
+    // A pointer's first press on a chip shows its files, the next turns on its best (the chosen one only shows).
+    await page.locator('[data-f="strip:sub:en"]').dispatchEvent("click");
     await page.locator('[data-f="strip:sub:en"]').dispatchEvent("click");
     await toBar(page);
     await expect(value).toHaveText("English", { timeout: 15_000 });
@@ -339,12 +341,12 @@ test.describe("desktop", () => {
       await expect(page.locator(".ptitle")).toBeHidden();
       await expect(page.locator(".osd-bot")).toBeHidden();
       // Off and the five languages, English checked with its count; All languages after them.
-      await expect(strip.locator(".sschips").getByRole("radio")).toHaveCount(6);
-      await expect(strip.locator('.sschips [aria-checked="true"]')).toHaveAttribute("data-f", "strip:sub:en");
+      await expect(strip.locator('.sschips [data-f^="strip:sub:"]')).toHaveCount(6);
+      await expect(strip.locator('.sschips [aria-pressed="true"]')).toHaveAttribute("data-f", "strip:sub:en");
       await expect(strip.locator('[data-f="strip:sub:en"]')).toHaveAccessibleName("English, 1 file");
       await expect(page.locator('[data-f="strip:all"]')).toHaveText("All languages");
       // Row 2: English's file as a card, the playing one checked.
-      await expect(strip.locator('.sscard[aria-checked="true"]')).toHaveCount(1);
+      await expect(strip.locator('.sscard[aria-pressed="true"]')).toHaveCount(1);
       // A strip row is about a quarter of the screen: never more than 40 percent of it.
       const box = (await boxes(page, ".sstrip"))[0]!;
       expect(box.h / 900).toBeLessThanOrEqual(0.4);
@@ -356,7 +358,7 @@ test.describe("desktop", () => {
       await subs.focus();
       await page.keyboard.press("Enter");
       await expect.poll(focused).toMatch(/^card:/);
-      await expect(page.locator('.sstrip .sscard[aria-checked="true"]')).toBeFocused();
+      await expect(page.locator('.sstrip .sscard[aria-pressed="true"]')).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(strip).toHaveCount(0);
       await expect.poll(focused).toBe("player:subs");
@@ -598,7 +600,7 @@ test.describe("phone", () => {
         // sideways); an outside tap only closes it.
         await page.locator('[data-f="player:subs"]').tap();
         await expect(page.locator(".sstrip")).toBeVisible();
-        await expect(page.locator(".sstrip .sschips").getByRole("radio")).toHaveCount(4);
+        await expect(page.locator('.sstrip .sschips [data-f^="strip:sub:"]')).toHaveCount(4);
         for (const t of await boxes(page, ".sstrip :is(.chip3, .sub-step, .sub-val, .qb, .sscard)")) expect(t.h, `${t.key} height`).toBeGreaterThanOrEqual(48);
         const sheet = (await boxes(page, ".sstrip"))[0]!;
         if (rows !== "upright") expect(sheet.h / height).toBeLessThanOrEqual(0.4);
@@ -756,7 +758,7 @@ test.describe("TV", () => {
       await expect(page.locator(".osd")).toBeHidden();
       // First focus: the playing file's card, one of English's three.
       await expect(strip.locator(".sscard")).toHaveCount(3);
-      await expect(strip.locator('.sscard[aria-checked="true"]')).toBeFocused();
+      await expect(strip.locator('.sscard[aria-pressed="true"]')).toBeFocused();
       // The subtitle line stands over the strip, 8 px clear.
       const [lines, box] = [(await boxes(page, ".cues"))[0]!, (await boxes(page, ".sstrip"))[0]!];
       expect(lines.bottom).toBeLessThanOrEqual(box.y - 8 + 0.5);
@@ -765,7 +767,7 @@ test.describe("TV", () => {
       await shot(page, "tv-subtitle-strip");
       // Another English file in two presses: Right (Left from the last), then OK. It plays at once and the strip stays.
       const before = (await cue()) ?? "";
-      const playing = await strip.locator('.sscard[aria-checked="true"]').getAttribute("data-f");
+      const playing = await strip.locator('.sscard[aria-pressed="true"]').getAttribute("data-f");
       await page.keyboard.press("ArrowRight");
       if ((await focused(page)) === playing) await page.keyboard.press("ArrowLeft");
       const other = await focused(page);
@@ -787,8 +789,8 @@ test.describe("TV", () => {
       expect(next).not.toBe("strip:sub:en");
       await expect(page.locator(`[data-f="${next}"]`)).toHaveClass(/\bshown\b/);
       await expect(strip.locator(".sscard")).toHaveCount(1);
-      await expect(strip.locator('.sscard[aria-checked="true"]')).toHaveCount(0);
-      await expect(page.locator('[data-f="strip:sub:en"]')).toHaveAttribute("aria-checked", "true");
+      await expect(strip.locator('.sscard[aria-pressed="true"]')).toHaveCount(0);
+      await expect(page.locator('[data-f="strip:sub:en"]')).toHaveAttribute("aria-pressed", "true");
       await page.waitForTimeout(300);
       expect(chosen()).toBe(sent);
       // Down to its card and Up back to its chip.
@@ -802,7 +804,7 @@ test.describe("TV", () => {
       expect(await focused(page)).toBe("strip:sub:off");
       await page.keyboard.press("Enter");
       await expect(page.locator('[data-f="player:subs"] small')).toHaveText(/^Off/);
-      await expect(page.locator('[data-f="strip:sub:off"]')).toHaveAttribute("aria-checked", "true");
+      await expect(page.locator('[data-f="strip:sub:off"]')).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator(".cues .cue")).toHaveCount(0);
       await expect(strip).toBeVisible();
       // English again (its best file), then Back closes the strip and gives the focus to Subtitles.
@@ -836,9 +838,9 @@ test.describe("TV", () => {
       expect(await focused(page)).toBe("sub:earlier");
       await press("ArrowDown");
       await expect.poll(() => focused(page)).toMatch(/^card:/);
-      await expect(strip.locator('.sscard[aria-checked="true"]')).toBeFocused();
+      await expect(strip.locator('.sscard[aria-pressed="true"]')).toBeFocused();
       await press("ArrowDown");
-      await expect(strip.locator('.sscard[aria-checked="true"]')).toBeFocused();
+      await expect(strip.locator('.sscard[aria-pressed="true"]')).toBeFocused();
       await press("Backspace");
       await expect(strip).toHaveCount(0);
       // Style in 5 presses from Subtitles: OK, Up, Left (Off), Left (Style), OK; its row takes the focus.
@@ -866,7 +868,7 @@ test.describe("TV", () => {
       await page.locator('[data-f="player:subs"]').focus();
       await page.keyboard.press("Enter");
       const strip = page.locator(".sstrip");
-      await expect(strip.locator('.sscard[aria-checked="true"]')).toBeFocused();
+      await expect(strip.locator('.sscard[aria-pressed="true"]')).toBeFocused();
       await page.keyboard.press("ArrowLeft");
       await page.keyboard.press("ArrowLeft");
       // The remote's repeats: one key down and its repeats, then let go.
@@ -877,50 +879,68 @@ test.describe("TV", () => {
       const [card] = await boxes(page, ".sscard:focus");
       expect(card!.x).toBeGreaterThanOrEqual(0);
       expect(card!.right).toBeLessThanOrEqual(1920);
-      await expect(strip.locator('.sscard[aria-checked="true"]:not(:focus) .ck')).toBeVisible();
+      await expect(strip.locator('.sscard[aria-pressed="true"]:not(:focus) .ck')).toBeVisible();
     } finally {
       await close();
     }
   });
 
-  test("the quick swap: Up and Down on Subtitles turn on the next and previous file with a toast for 3 s; Up elsewhere unchanged", async ({ browser }) => {
+  test("the quick swap: Up and Down turn on the next and previous file with a toast for 3 s; a held key swaps once; the ends change nothing; Up elsewhere unchanged", async ({ browser }) => {
     const { page, commands, close } = await open(browser, S1E3, "tv", tv);
-    const url = () => commands.filter((c) => c.command?.type === "subtitleChosen").at(-1)?.command.url as string | undefined;
+    const sent = () => commands.filter((c) => c.command?.type === "subtitleChosen");
+    const url = () => sent().at(-1)?.command.url as string | undefined;
     try {
       const toast = page.locator(".qswap");
       const place = toast.locator(".qsp");
       const cue = () => page.locator(".cues").textContent();
       await page.locator('[data-f="player:subs"]').focus();
-      // Down to English's first file: the swap stops there (a held key never comes round unseen).
-      for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
-      await expect(place).toHaveText("English, 1 of 3");
-      const start = await cue();
-      const sent = url();
+      // Two Downs reach English's first file from wherever the start put it (one of three).
       await page.keyboard.press("ArrowDown");
-      await expect(place).toHaveText("English, 1 of 3");
-      expect(url()).toBe(sent);
+      await page.keyboard.press("ArrowDown");
+      expect(await focused(page)).toBe("player:subs");
+      await page.waitForTimeout(300);
+      const start = await cue();
+      const before = sent().length;
       // Up: the next file plays at once; the focus stays on Subtitles, the bar stays, no strip opens.
       await page.keyboard.press("ArrowUp");
       await expect(toast).toBeVisible();
       await expect(place).toHaveText("English, 2 of 3");
       await expect(toast.locator("b")).not.toBeEmpty();
       await expect(toast.locator(".qsk")).toHaveText("Up and Down change the file");
-      await expect(page.locator(".player-scr > .sr.said").filter({ hasText: /^English, 2 of 3, / })).toHaveCount(1);
+      await expect(page.locator(".player-scr > .sr.said")).toHaveText(/^English, 2 of 3, /);
       expect(await focused(page)).toBe("player:subs");
       await expect(page.locator(".sstrip")).toHaveCount(0);
       await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");
+      await expect.poll(() => sent().length).toBe(before + 1);
       const second = url();
-      expect(second).not.toBe(sent);
       await expect.poll(cue).not.toBe(start);
       await shot(page, "tv-quick-swap");
-      // Down: back to the file before.
+      // Down: back to the first file.
       await page.keyboard.press("ArrowDown");
       await expect(place).toHaveText("English, 1 of 3");
       await expect.poll(url).not.toBe(second);
       await expect.poll(cue).toBe(start);
-      // Up past the last file stops on it.
-      for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowUp");
+      // Down at the first file: the key stays the swap's (the focus does not move), nothing is turned on or said again.
+      const atFirst = sent().length;
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(300);
+      expect(sent().length).toBe(atFirst);
+      expect(await focused(page)).toBe("player:subs");
+      await expect(place).toHaveText("English, 1 of 3");
+      // A held Up (the remote's repeats): one swap.
+      for (let i = 0; i < 5; i++) await page.keyboard.down("ArrowUp");
+      await page.keyboard.up("ArrowUp");
+      await expect(place).toHaveText("English, 2 of 3");
+      await page.waitForTimeout(300);
+      expect(sent().length).toBe(atFirst + 1);
+      // Up to the last file, then once more: it stays.
+      await page.keyboard.press("ArrowUp");
       await expect(place).toHaveText("English, 3 of 3");
+      const atLast = sent().length;
+      await page.keyboard.press("ArrowUp");
+      await page.waitForTimeout(300);
+      expect(sent().length).toBe(atLast);
+      expect(await focused(page)).toBe("player:subs");
       // It goes by itself after 3 s: it only names the change.
       await expect(toast).toHaveCount(0, { timeout: 5000 });
       // Up from another bar button still goes up to the scrubber.
@@ -938,6 +958,93 @@ test.describe("TV", () => {
       await page.keyboard.press("ArrowUp");
       expect(await focused(page)).toBe("player:scrub");
       await expect(toast).toHaveCount(0);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the quick swap with one file: Up on Subtitles goes up to the scrubber, no toast", async ({ browser }) => {
+    const { page, close } = await open(browser, S1E1, "tv", tv);
+    try {
+      await page.locator('[data-f="player:subs"]').focus();
+      await page.keyboard.press("ArrowUp");
+      expect(await focused(page)).toBe("player:scrub");
+      await expect(page.locator(".qswap")).toHaveCount(0);
+    } finally {
+      await close();
+    }
+  });
+
+  test("OK on the chosen language's chip keeps the file picked in it; a pointer's first press on another chip only shows its files", async ({ browser }) => {
+    const { page, commands, close } = await open(browser, S1E3, "tv", tv);
+    const sent = () => commands.filter((c) => c.command?.type === "subtitleChosen").length;
+    try {
+      await page.locator('[data-f="player:subs"]').focus();
+      await page.keyboard.press("Enter");
+      const strip = page.locator(".sstrip");
+      // Another English file than the start's, then back up to English's chip and OK there.
+      const playing = await strip.locator('.sscard[aria-pressed="true"]').getAttribute("data-f");
+      await page.keyboard.press("ArrowRight");
+      if ((await focused(page)) === playing) await page.keyboard.press("ArrowLeft");
+      const other = await focused(page);
+      await page.keyboard.press("Enter");
+      await expect(page.locator(`[data-f="${other}"]`)).toHaveAttribute("aria-pressed", "true");
+      const picks = sent();
+      await page.keyboard.press("ArrowUp");
+      expect(await focused(page)).toBe("strip:sub:en");
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(400);
+      expect(sent()).toBe(picks);
+      await expect(page.locator(`[data-f="${other}"]`)).toHaveAttribute("aria-pressed", "true");
+      // A click (no focus first, as Safari): another chip shows its files; nothing turns on until a second press.
+      const next = (await strip.locator('.sschips [data-f^="strip:sub:"]:not([data-f="strip:sub:off"]):not([data-f="strip:sub:en"])').first().getAttribute("data-f"))!;
+      await page.locator(`[data-f="${next}"]`).dispatchEvent("click");
+      await expect(page.locator(`[data-f="${next}"]`)).toHaveClass(/\bshown\b/);
+      await expect(strip.locator(".sscard")).toHaveCount(1);
+      await page.waitForTimeout(400);
+      expect(sent()).toBe(picks);
+      // The chip names the cards it shows.
+      await expect(page.locator(`[data-f="${next}"]`)).toHaveAttribute("aria-controls", "subtitle-files");
+      await page.locator(`[data-f="${next}"]`).dispatchEvent("click");
+      await expect(page.locator(`[data-f="${next}"]`)).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(sent).toBe(picks + 1);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a start under the open strip closes it and gives the bar back; a track arriving while it is open adds a card under the focus", async ({ browser }) => {
+    let restart = false;
+    let late = false;
+    const { page, repush, close } = await open(browser, S1E3, "tv", tv, (s) => {
+      if (!s) return s;
+      if (late) {
+        const english = s.subtitles.filter((t: Json) => t.language === "en");
+        const last = english.at(-1);
+        const at = s.subtitles.indexOf(last);
+        s = { ...s, subtitles: [...s.subtitles.slice(0, at + 1), { ...last, url: `${last.url}#late`, name: "LATE, WEB 720p" }, ...s.subtitles.slice(at + 1)] };
+      }
+      return restart ? { ...s, phase: "resolving", url: null } : s;
+    });
+    try {
+      await page.locator('[data-f="player:subs"]').focus();
+      await page.keyboard.press("Enter");
+      const strip = page.locator(".sstrip");
+      await expect(strip.locator(".sscard")).toHaveCount(3);
+      const at = await focused(page);
+      late = true;
+      repush("playback");
+      await expect(strip.locator(".sscard")).toHaveCount(4);
+      expect(await focused(page)).toBe(at);
+      // The core starts again (a new source): the strip goes, nothing stays inert under it.
+      restart = true;
+      repush("playback");
+      await expect(strip).toHaveCount(0);
+      await expect(page.locator(".ptitle")).not.toHaveAttribute("inert", /.*/);
+      restart = false;
+      repush("playback");
+      await expect(page.locator(".osd")).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator(".osd")).not.toHaveAttribute("inert", /.*/);
     } finally {
       await close();
     }

@@ -192,6 +192,16 @@ export function stepFile(count: number, at: number, by: 1 | -1): number {
   return Math.min(count - 1, Math.max(0, at + by));
 }
 
+/** What Up or Down on the bar's Subtitles does (plans/subtitle-strip.md 2): with one file or none it is no swap and the
+ * key moves the focus as before (`take` false); otherwise the key is the swap's, and `to` is the file to turn on, or
+ * null for a remote's repeat (one swap a press) and at either end (nothing changes, nothing is said again). */
+export function swapKey(count: number, at: number, by: 1 | -1, repeat: boolean): { take: boolean; to: number | null } {
+  if (count <= 1) return { take: false, to: null };
+  if (repeat) return { take: true, to: null };
+  const to = stepFile(count, at, by);
+  return { take: true, to: to === at ? null : to };
+}
+
 /** A part of a file card's line: `fit` says it fits the file, `warn` a frame rate it was not made for, `time` the timing
  * set for it last time, `rel` the release when nothing else tells it apart. */
 export type CardPart = { text: string; kind: "fit" | "warn" | "tag" | "time" | "rel" };
@@ -213,3 +223,14 @@ export function cardParts(t: SubtitleTrack, max = 34): CardPart[] {
 
 /** A track of the file's card line: In the file (it always fits), and Forced. */
 export const fileParts = (f: FileTrack): CardPart[] => [{ text: choiceWords.player.bar.inTheFile, kind: "fit" }, ...(f.forced ? [{ text: "Forced", kind: "tag" as const }] : [])];
+
+/** How many files, in words: "6 files", "1 file". */
+export const fileCount = (n: number) => (n === 1 ? choiceWords.player.bar.fileOne : choiceWords.player.bar.fileCount.replace("{n}", String(n)));
+
+/** One file as a card and the quick swap's toast show it: its name and its line. A track of the file goes by its own
+ * label when that says more than its code, else by its language. */
+export function fileView(f: { file: FileTrack & { label: string } } | { track: SubtitleTrack }, language: string, max = 28): { name: string; parts: CardPart[] } {
+  if ("track" in f) return { name: f.track.name, parts: cardParts(f.track, max) };
+  const { label, lang } = f.file;
+  return { name: label && label !== lang ? label : language, parts: fileParts(f.file) };
+}

@@ -391,7 +391,7 @@ test("TV: two columns, the right one follows the focused language, Right moves i
   await expect.poll(() => focusedKey(page)).toMatch(/^sub:http/);
   await page.keyboard.press("Enter");
   await expect.poll(() => focusedKey(page)).toMatch(/^card:http/);
-  await expect(page.locator('.sstrip .sscard[aria-checked="true"]')).toBeFocused();
+  await expect(page.locator('.sstrip .sscard[aria-pressed="true"]')).toBeFocused();
   await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");
   // Timing on the remote: the value holds the focus, Left and Right step it (held, they repeat), Enter resets.
   await openSubtitlePicker(page, true);

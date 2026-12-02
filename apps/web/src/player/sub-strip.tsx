@@ -17,27 +17,16 @@ import TriangleAlert from "lucide-solid/icons/triangle-alert";
 import Type from "lucide-solid/icons/type";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { SubtitleTrack } from "../core/generated/SubtitleTrack";
-import { focusEl } from "../focus/dom";
+import { focusEl, pointerInUse } from "../focus/dom";
 import { form } from "../form";
 import { barWords } from "../lib/bar";
-import { type CardPart, cardParts, fileParts, languageFiles, MATCHES, optionCount, type PickerLanguage } from "../lib/subtitles";
+import { type CardPart, fileCount, fileView, languageFiles, MATCHES, optionCount, type PickerLanguage } from "../lib/subtitles";
 import { closeButton, StyleRow } from "./bar-strip";
 import { DelayStepper } from "./delay-stepper";
 import type { Track } from "./engine";
 import { Flag } from "./flags";
 
 const names = barWords.names;
-
-/** How many files, in words: "6 files", "1 file". */
-export const fileCount = (n: number) => (n === 1 ? barWords.fileOne : barWords.fileCount.replace("{n}", String(n)));
-
-/** A card's name: a track of the file by its own label when it says more than its code, else its language. */
-const fileName = (f: Track, language: string) => (f.label && f.label !== f.lang ? f.label : language);
-
-/** One file as a card and the quick swap's toast show it: its name and its line. */
-export function fileView(f: { file: Track } | { track: SubtitleTrack }, language: string, max?: number): { name: string; parts: CardPart[] } {
-  return "file" in f ? { name: fileName(f.file, language), parts: fileParts(f.file) } : { name: f.track.name, parts: cardParts(f.track, max ?? 28) };
-}
 
 /** The line under a name: the fit first, each part after a separator that starts a wrapped line, never ends one. */
 export function PartsLine(props: { parts: CardPart[] }) {
@@ -99,8 +88,18 @@ export function SubtitleStrip(props: {
   const byTag = createMemo(() => new Map(props.languages.map((l) => [l.language, l])));
   // The language whose files row 2 shows: the one on, then the one a chip's focus shows.
   const [shown, setShown] = createSignal(untrack(() => props.chosen));
-  createEffect(on(() => props.chosen, (c) => c && setShown(c), { defer: true }));
+  // A pick shows its language; a late one (the core's start pick, the quick swap) never takes the row from a language
+  // the viewer is looking at.
+  createEffect(on(() => props.chosen, (c, was) => c && (!shown() || shown() === was) && setShown(c), { defer: true }));
   const lang = () => byTag().get(shown() ?? "") ?? byTag().get(props.chosen ?? "") ?? byTag().get(props.chips[0] ?? "") ?? null;
+  // Another language's files start at their first card.
+  createEffect(on(() => lang()?.language, () => cards && (cards.scrollLeft = 0), { defer: true }));
+  /** A language chip's press: the one on, or one whose files are not shown yet, shows its files (a pointer gives no
+   * focus first on every browser); one already shown turns on its best file, as OK after its focus does on a remote. */
+  const pressChip = (tag: string) => {
+    if (props.chosen === tag || lang()?.language !== tag) return setShown(tag);
+    props.pickLanguage(tag);
+  };
   // Cards go by key (a file's id, a track's URL), so a late addon adds cards without rebuilding the one in focus.
   const files = createMemo(() => {
     const l = lang();
@@ -133,9 +132,9 @@ export function SubtitleStrip(props: {
       const i = list.indexOf(at);
       if (i >= 0) go(list[i + (e.key === "ArrowLeft" ? -1 : 1)]);
     } else if (row.matches(".sscards")) {
-      if (e.key === "ArrowUp") go(chipRow?.querySelector<HTMLElement>(".chip3.shown") ?? chipRow?.querySelector<HTMLElement>('.chip3[aria-checked="true"]'));
+      if (e.key === "ArrowUp") go(chipRow?.querySelector<HTMLElement>(".chip3.shown") ?? chipRow?.querySelector<HTMLElement>('.chip3[aria-pressed="true"]'));
     } else if (row.matches(".ss1")) {
-      if (e.key === "ArrowDown") go(cards?.querySelector<HTMLElement>('.sscard[aria-checked="true"]') ?? cards?.querySelector<HTMLElement>(".sscard"));
+      if (e.key === "ArrowDown") go(cards?.querySelector<HTMLElement>('.sscard[aria-pressed="true"]') ?? cards?.querySelector<HTMLElement>(".sscard"));
       else if (styleRow) go(stops(styleRow)[0]);
     } else if (e.key === "ArrowDown") go(chipRow?.parentElement?.querySelector<HTMLElement>('[data-f="strip:style"]'));
   };
@@ -147,6 +146,7 @@ export function SubtitleStrip(props: {
     </button>
   );
 
+  const cardsId = "subtitle-files";
   return (
     <section ref={box} class="sstrip" aria-label={names.subtitles} data-fgroup="sstrip" onKeyDown={keys}>
       <Show when={props.style}>
@@ -163,8 +163,8 @@ export function SubtitleStrip(props: {
             <span class="cl">{barWords.style}</span>
           </button>
         </div>
-        <div class="sschips" ref={chipRow} role="radiogroup" aria-label={names.subtitleLanguage} data-fgroup="sschips" data-hscroll="48" onWheel={wheel}>
-          <button class="chip3" role="radio" aria-checked={props.chosen === null} data-f="strip:sub:off" onClick={() => props.pickOff()}>
+        <div class="sschips" ref={chipRow} role="group" aria-label={names.subtitleLanguage} data-fgroup="sschips" data-hscroll="48" onWheel={wheel}>
+          <button class="chip3" aria-pressed={props.chosen === null} data-f="strip:sub:off" onClick={() => props.pickOff()}>
             <svg class="fs" viewBox="0 0 26 26" aria-hidden="true">
               <circle cx="13" cy="13" r="12" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2" />
             </svg>
@@ -179,12 +179,13 @@ export function SubtitleStrip(props: {
                     <button
                       class="chip3"
                       classList={{ shown: lang()?.language === tag }}
-                      role="radio"
-                      aria-checked={props.chosen === tag}
+                      aria-pressed={props.chosen === tag}
+                      aria-controls={cardsId}
                       aria-label={`${x().name}, ${fileCount(optionCount(x()))}`}
                       data-f={`strip:sub:${tag}`}
-                      onClick={() => props.pickLanguage(tag)}
-                      onFocus={() => setShown(tag)}
+                      onClick={() => pressChip(tag)}
+                      // The keys' focus shows its files; a pointer's press does that itself (pressChip), so a tap never applies.
+                      onFocus={() => !pointerInUse() && setShown(tag)}
                     >
                       <Flag language={tag} />
                       <span class="cl">{x().name}</span>
@@ -203,10 +204,14 @@ export function SubtitleStrip(props: {
           <Show when={form() !== "tv"}>{closeButton(props.close)}</Show>
         </div>
       </div>
+      {/* One status line, mounted from the start: only its words change (still searching, none found). */}
+      <p class="sr" role="status">
+        {files().size ? "" : props.pending ? barWords.stillSearching : barWords.noneFound}
+      </p>
       <Show
         when={files().size}
         fallback={
-          <div class="ss2 ssempty" role="status">
+          <div class="ss2 ssempty">
             <Show when={props.pending} fallback={<p>{barWords.noneFound}</p>}>
               <p>
                 <LoaderCircle class="spin" aria-hidden />
@@ -220,7 +225,8 @@ export function SubtitleStrip(props: {
         <div
           class="ss2 sscards"
           ref={cards}
-          role="radiogroup"
+          id={cardsId}
+          role="group"
           aria-label={names.files.replace("{language}", lang()?.name ?? "")}
           data-fgroup="sscards"
           data-hscroll="96"
@@ -241,8 +247,7 @@ export function SubtitleStrip(props: {
                 <button
                   class="sscard"
                   classList={{ on: on() }}
-                  role="radio"
-                  aria-checked={on()}
+                  aria-pressed={on()}
                   aria-label={[view().name, ...view().parts.map((p) => p.text)].join(", ")}
                   data-f={`card:${key}`}
                   onClick={() => {
@@ -265,6 +270,6 @@ export function SubtitleStrip(props: {
 
 /** Where the focus lands as the strip opens: the playing file's card, else the checked chip, else Off. */
 export const subsEntry = () =>
-  document.querySelector<HTMLElement>('.sstrip .sscard[aria-checked="true"]') ??
-  document.querySelector<HTMLElement>('.sstrip .chip3[aria-checked="true"]') ??
+  document.querySelector<HTMLElement>('.sstrip .sscard[aria-pressed="true"]') ??
+  document.querySelector<HTMLElement>('.sstrip .chip3[aria-pressed="true"]') ??
   document.querySelector<HTMLElement>(".sstrip [data-f]");

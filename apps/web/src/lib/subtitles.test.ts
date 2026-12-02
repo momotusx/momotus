@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { SubtitleTrack } from "../core/generated/SubtitleTrack";
-import { bestOption, byLanguage, cardParts, FITS, fileChoice, fileParts, flagFile, flagGlyph, languageFiles, MATCHES, matchesLanguage, middle, offSummary, optionCount, pickerLanguages, sameLanguage, secondLanguages, startOption, stepFile, trackDetail } from "./subtitles";
+import { bestOption, byLanguage, cardParts, FITS, fileChoice, fileParts, flagFile, flagGlyph, languageFiles, MATCHES, matchesLanguage, middle, offSummary, optionCount, pickerLanguages, sameLanguage, secondLanguages, startOption, stepFile, swapKey, trackDetail } from "./subtitles";
 
 const track = (language: string, languageName: string, name: string, more: Partial<SubtitleTrack> = {}): SubtitleTrack => ({
   url: `http://127.0.0.1/sub/${language}/${name}`,
@@ -277,4 +277,17 @@ test("a card's line puts the fit first, then the tags and last time's timing; th
   // Never the addon's name.
   expect(words(track("tr", "Turkish", "OpenSubtitles v3")).join()).not.toContain("OpenSubtitles");
   expect(fileParts({ id: "1", lang: "tur", forced: true }).map((p) => p.text)).toEqual(["In the file", "Forced"]);
+});
+
+test("Up and Down on Subtitles: one file or none moves the focus as before; a repeat and either end take the key and change nothing", () => {
+  expect(swapKey(0, -1, 1, false)).toEqual({ take: false, to: null });
+  expect(swapKey(1, 0, 1, false)).toEqual({ take: false, to: null });
+  expect(swapKey(1, 0, 1, true)).toEqual({ take: false, to: null });
+  expect(swapKey(3, 0, 1, false)).toEqual({ take: true, to: 1 });
+  expect(swapKey(3, 1, -1, false)).toEqual({ take: true, to: 0 });
+  expect(swapKey(3, 0, 1, true)).toEqual({ take: true, to: null });
+  expect(swapKey(3, 2, 1, false)).toEqual({ take: true, to: null });
+  expect(swapKey(3, 0, -1, false)).toEqual({ take: true, to: null });
+  // From no place (a track the list no longer names), Up turns on the first.
+  expect(swapKey(3, -1, 1, false)).toEqual({ take: true, to: 0 });
 });
