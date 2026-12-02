@@ -1381,11 +1381,13 @@ internal fun Languages(
     // press of select never lands on the language that took its slot.
     val tv = Marquee.form == Form.Tv
     val focusers = remember { HashMap<String, FocusRequester>() }
+    val field = remember { FocusRequester() }
+    // A language's code, or FIELD for the find field.
     var follow by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(follow, chosen) {
-        val code = follow?.takeIf { it in chosen } ?: return@LaunchedEffect
+        val code = follow?.takeIf { it == FIELD || it in chosen } ?: return@LaunchedEffect
         withFrameNanos { }
-        runCatching { focusers[code]?.requestFocus() }
+        runCatching { (if (code == FIELD) field else focusers[code])?.requestFocus() }
         follow = null
     }
     Column(verticalArrangement = Arrangement.spacedBy(Marquee.space.xs)) {
@@ -1414,7 +1416,13 @@ internal fun Languages(
                         Chip(
                             LanguagePicks.name(code, all),
                             selected = true,
-                            onClick = { onChange(chosen - code) },
+                            onClick = {
+                                // A removed language hands the remote to the one that takes its place, else the one
+                                // before, else the find field: never to nothing (plans/tv-dpad.md A7).
+                                val at = chosen.indexOf(code)
+                                if (tv) follow = chosen.getOrNull(at + 1) ?: chosen.getOrNull(at - 1) ?: FIELD
+                                onChange(chosen - code)
+                            },
                             focusRequester = requester,
                             switch = true,
                         )
@@ -1427,6 +1435,7 @@ internal fun Languages(
             onValueChange = { query = it },
             label = "Find a language",
             placeholder = "Polish, Korean, Arabic",
+            modifier = Modifier.focusRequester(field),
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Marquee.space.xs),
@@ -1449,6 +1458,9 @@ internal fun Languages(
         }
     }
 }
+
+/** [Languages]' focus target for the find field, beside the codes of the chosen languages. */
+private const val FIELD = ""
 
 @Composable
 private fun About() {
