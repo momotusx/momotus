@@ -25,7 +25,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,7 +89,10 @@ import app.marquee.design.focusPalette
 import app.marquee.design.marqueeFocus
 import app.marquee.ui.phone.LocalBarSpace
 import app.marquee.ui.phone.pageTop
+import app.marquee.ui.tv.FocusMemory
+import app.marquee.ui.tv.RestoreOnReturn
 import app.marquee.ui.tv.TvNavRoom
+import app.marquee.ui.tv.requesterFor
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
@@ -224,17 +230,22 @@ internal fun SettingsRow(
     val tv = Marquee.form == Form.Tv
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(groupRadius())
+    // TV Settings remembers the row by its title as it opens a page: Back from that page lands on it again.
+    val memory = LocalSettingsFocus.current
+    val key = "row:$title"
+    val requester = memory?.requesterFor(key)
     FocusInk(focusPalette(focused)) {
         val colors = Marquee.colors
         Row(
             Modifier
                 .fillMaxWidth()
+                .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
                 .marqueeFocus(groupRadius(), Tokens.FOCUS_SCALE_TILE)
                 .onFocusChanged { focused = it.isFocused }
                 .clip(shape)
                 .background(if (focused && tv) colors.surface else Color.Transparent)
                 .semantics(mergeDescendants = true) {}
-                .focusClickable(onClick, Role.Button)
+                .focusClickable(memory.opening(key, onClick), Role.Button)
                 .heightIn(min = if (tv) 104.dp else 51.dp)
                 .padding(horizontal = if (tv) 30.dp else 16.dp, vertical = if (tv) 18.dp else 10.dp),
             horizontalArrangement = Arrangement.spacedBy(if (tv) 28.dp else 14.dp),
@@ -519,8 +530,9 @@ private fun ProfileCard(
 /**
  * TV: the header on the film, then the section menu at the left of one centered column and the chosen section's
  * groups at its right (Sources first). The profile takes the first focus; the header scrolls away once focus goes
- * down into the menu (past its Profiles entry) or the section, and the menu stays in place while the section scrolls.
- * Select on an entry shows its section and takes the remote into it; the shown section fills its entry.
+ * down into the menu or the section, and the menu stays in place while the section scrolls. Select on an entry shows
+ * its section and takes the remote into it; the shown section fills its entry. Back from a page a row or a header
+ * button opened lands on that control again ([focus], held by the page's view model; plans/tv-dpad.md A2).
  */
 @Composable
 internal fun TvSettings(
@@ -537,6 +549,8 @@ internal fun TvSettings(
     onLeave: (() -> Unit)? = null,
     /** The section shown first (Home's update line opens About); null: Sources. */
     start: SettingsSection? = null,
+    /** The control that last opened a page, by key: rows by their title, the profile, Edit and Manage. */
+    focus: FocusMemory = remember { FocusMemory() },
 ) {
     val profile = remember { FocusRequester() }
     val entries = remember { SettingsSection.entries.associateWith { FocusRequester() } }
@@ -547,75 +561,84 @@ internal fun TvSettings(
     val scope = rememberCoroutineScope()
     var menuFocus by remember { mutableStateOf<SettingsSection?>(null) }
     var listFocus by remember { mutableStateOf(false) }
-    val away = listFocus || (menuFocus != null && menuFocus != SettingsSection.Profiles)
+    val away = listFocus || menuFocus != null
     val shown by animateFloatAsState(
         if (away) 0f else 1f,
         tween(Marquee.panelMs, easing = Tokens.ease),
         label = "header",
     )
-    val active = if (away) shownPart?.section ?: SettingsSection.Sources else SettingsSection.Profiles
-    AutoFocus(profile)
-    BoxWithConstraints(Modifier.fillMaxSize().focusRestorer(profile)) {
-        val pad = maxOf(Marquee.safe.side, (maxWidth - TV_COLUMN) / 2)
-        Column(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.fillMaxWidth().layout { measurable, constraints ->
-                    val full = TV_HEADER.roundToPx()
-                    val h = (full * shown).toInt()
-                    val header = measurable.measure(Constraints.fixed(constraints.maxWidth, full))
-                    layout(constraints.maxWidth, h) { header.place(0, h - full) }
-                },
-            ) {
-                TvHeader(
-                    me,
-                    line,
-                    art,
-                    canEdit,
-                    canManage,
-                    onProfiles,
-                    onEdit,
-                    onManage,
-                    profile,
-                    entries.getValue(SettingsSection.Profiles),
-                    pad,
-                    onLeave,
-                )
-            }
-            Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = pad)) {
-                Column(
-                    Modifier
-                        .width(TV_MENU)
-                        .padding(top = 32.dp)
-                        .focusProperties { enter = { entries.getValue(active) } }
-                        .focusGroup()
-                        .testTag(SETTINGS_MENU),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+    val active = shownPart?.section ?: SettingsSection.Sources
+    // A first open lands on the profile; Back from a page lands on the control that opened it.
+    val back = remember(focus) { focus.focusedKey }
+    DisposableEffect(focus, profile) {
+        focus.attach(SETTINGS_PROFILE, profile)
+        onDispose { focus.detach(SETTINGS_PROFILE, profile) }
+    }
+    if (back == null) AutoFocus(profile) else focus.RestoreOnReturn(fallback = profile)
+    CompositionLocalProvider(LocalSettingsFocus provides focus) {
+        // Its fallback is the profile on a first open only: focus asked for by a row on the way back enters this group,
+        // and a profile fallback would take it there instead.
+        val restoreTo = if (back == null) profile else FocusRequester.Default
+        BoxWithConstraints(Modifier.fillMaxSize().focusRestorer(restoreTo)) {
+            val pad = maxOf(Marquee.safe.side, (maxWidth - TV_COLUMN) / 2)
+            Column(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxWidth().layout { measurable, constraints ->
+                        val full = TV_HEADER.roundToPx()
+                        val h = (full * shown).toInt()
+                        val header = measurable.measure(Constraints.fixed(constraints.maxWidth, full))
+                        layout(constraints.maxWidth, h) { header.place(0, h - full) }
+                    },
                 ) {
-                    MqText(
-                        "Settings",
-                        Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).semantics { heading() },
-                        role = TextRole.Callout,
-                        weight = FontWeight.Bold,
-                        color = Marquee.colors.dim,
+                    TvHeader(
+                        me,
+                        line,
+                        art,
+                        canEdit,
+                        canManage,
+                        onProfiles,
+                        onEdit,
+                        onManage,
+                        profile,
+                        entries.getValue(active),
+                        pad,
+                        onLeave,
                     )
-                    val menu = listOf(SettingsSection.Profiles) + parts.map { it.section }
-                    for (s in menu) {
-                        MenuEntry(
-                            s,
-                            active = s == active,
-                            requester = entries.getValue(s),
-                            up = profile.takeIf { s == SettingsSection.Profiles },
-                            onFocus = { on ->
-                                if (on) {
-                                    menuFocus = s
-                                } else if (menuFocus == s) {
-                                    menuFocus = null
-                                }
-                            },
-                            onPick = {
-                                if (s == SettingsSection.Profiles) {
-                                    runCatching { profile.requestFocus() }
-                                } else {
+                }
+                Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = pad)) {
+                    Column(
+                        Modifier
+                            .width(TV_MENU)
+                            .padding(top = 32.dp)
+                            .focusProperties { enter = { entries.getValue(active) } }
+                            .focusGroup()
+                            .testTag(SETTINGS_MENU),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        MqText(
+                            "Settings",
+                            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).semantics { heading() },
+                            role = TextRole.Callout,
+                            weight = FontWeight.Bold,
+                            color = Marquee.colors.dim,
+                        )
+                        // No Profiles entry: the profile is right above the menu, and an entry that only went
+                        // there was a stop on the way down that did nothing.
+                        val menu = parts.map { it.section }
+                        for (s in menu) {
+                            MenuEntry(
+                                s,
+                                active = s == active,
+                                requester = entries.getValue(s),
+                                up = profile.takeIf { s == menu.first() },
+                                onFocus = { on ->
+                                    if (on) {
+                                        menuFocus = s
+                                    } else if (menuFocus == s) {
+                                        menuFocus = null
+                                    }
+                                },
+                                onPick = {
                                     chosen = s.name
                                     scope.launch {
                                         list.scrollToItem(0)
@@ -623,27 +646,27 @@ internal fun TvSettings(
                                         withFrameNanos {}
                                         runCatching { pane.requestFocus(FocusDirection.Enter) }
                                     }
-                                }
-                            },
-                        )
+                                },
+                            )
+                        }
                     }
-                }
-                Spacer(Modifier.width(64.dp))
-                LazyColumn(
-                    Modifier
-                        .weight(
-                            1f,
-                        ).fillMaxHeight()
-                        .onFocusChanged { listFocus = it.hasFocus }
-                        .testTag(SETTINGS_LIST),
-                    state = list,
-                    contentPadding = PaddingValues(top = 32.dp, bottom = 64.dp),
-                ) {
-                    shownPart?.let { part ->
-                        item(key = part.section.name) {
-                            Column(Modifier.focusRequester(pane).focusGroup()) {
-                                SettingsTitle(part.section.label)
-                                part.content()
+                    Spacer(Modifier.width(64.dp))
+                    LazyColumn(
+                        Modifier
+                            .weight(
+                                1f,
+                            ).fillMaxHeight()
+                            .onFocusChanged { listFocus = it.hasFocus }
+                            .testTag(SETTINGS_LIST),
+                        state = list,
+                        contentPadding = PaddingValues(top = 32.dp, bottom = 64.dp),
+                    ) {
+                        shownPart?.let { part ->
+                            item(key = part.section.name) {
+                                Column(Modifier.focusRequester(pane).focusGroup()) {
+                                    SettingsTitle(part.section.label)
+                                    part.content()
+                                }
                             }
                         }
                     }
@@ -710,8 +733,23 @@ private fun TvHeader(
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                             val toMenu = Modifier.focusProperties { this.down = down }
-                            SecondaryButton("Edit profile", onEdit, toMenu, icon = Icons.UserPen)
-                            if (canManage) SecondaryButton("Manage profiles", onManage, toMenu, icon = Icons.Users)
+                            val memory = LocalSettingsFocus.current
+                            SecondaryButton(
+                                "Edit profile",
+                                memory.opening(EDIT_KEY, onEdit),
+                                toMenu,
+                                icon = Icons.UserPen,
+                                focusRequester = memory?.requesterFor(EDIT_KEY),
+                            )
+                            if (canManage) {
+                                SecondaryButton(
+                                    "Manage profiles",
+                                    memory.opening(MANAGE_KEY, onManage),
+                                    toMenu,
+                                    icon = Icons.Users,
+                                    focusRequester = memory?.requesterFor(MANAGE_KEY),
+                                )
+                            }
                         }
                     }
                 }
@@ -731,6 +769,7 @@ private fun ProfileBlock(
     down: FocusRequester,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val memory = LocalSettingsFocus.current
     val lift by animateFloatAsState(
         if (focused) 1f else 0f,
         tween(Marquee.focusMs, easing = Tokens.ease),
@@ -742,7 +781,7 @@ private fun ProfileBlock(
             .focusProperties { this.down = down }
             .onFocusChanged { focused = it.isFocused }
             .semantics(mergeDescendants = true) {}
-            .focusClickable(onClick, Role.Button)
+            .focusClickable(memory.opening(SETTINGS_PROFILE, onClick), Role.Button)
             .testTag(SETTINGS_PROFILE),
         horizontalArrangement = Arrangement.spacedBy(40.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -847,3 +886,24 @@ internal fun kidsShows(
     kids: Boolean,
     section: SettingsSection,
 ): Boolean = !kids || section.name !in KIDS_HIDDEN_SECTIONS
+
+/** TV Settings' focus memory, for the rows and header buttons inside it; null elsewhere (the phone). */
+internal val LocalSettingsFocus = compositionLocalOf<FocusMemory?> { null }
+
+/**
+ * [open], recording [key] as the control that opened a page, so Back from it lands there again (plans/tv-dpad.md A2).
+ * The press is recorded, not the focus: a page leaving hands its focus to whatever is left, which is no opener.
+ */
+private fun FocusMemory?.opening(
+    key: String,
+    open: () -> Unit,
+): () -> Unit {
+    val memory = this
+    return {
+        memory?.arrived(null, key)
+        open()
+    }
+}
+
+private const val EDIT_KEY = "edit"
+private const val MANAGE_KEY = "manage"
