@@ -700,7 +700,8 @@ function PlayerPage(props: {
         // The subtitle strip takes the focus by any input: the Subtitles button under it goes inert.
         if (s === "subs")
           return requestAnimationFrame(() => {
-            const el = subsEntry();
+            // Not over a move made meanwhile inside the strip (a key pressed in the same frame).
+            const el = document.activeElement?.closest(".sstrip") ? null : subsEntry();
             if (el) focusEl(el);
           });
         if (s) return autoFocusSoon(stripEntry);
