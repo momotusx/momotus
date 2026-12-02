@@ -111,6 +111,7 @@ import app.marquee.design.focusSoon
 import app.marquee.design.marqueeFocus
 import app.marquee.player.POSITIONS
 import app.marquee.player.positionWords
+import app.marquee.ui.tv.FocusMemory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -133,6 +134,9 @@ class SettingsHolder(
 ) : ViewModel() {
     val prefs: SettingsView = session.settings()
     val addons: AddonsView = session.addons()
+
+    /** Where focus was on TV Settings: Back from a page lands on the row that opened it (plans/tv-dpad.md A2). */
+    val tvFocus = FocusMemory()
 
     override fun onCleared() {
         prefs.close()
@@ -432,6 +436,7 @@ fun SettingsScreen(
             parts,
             onLeave,
             settingsSection(section),
+            holder.tvFocus,
         )
     } else {
         PhoneSettings(

@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import app.marquee.core.model.Hero
 import app.marquee.core.model.HomeRow
 import app.marquee.core.model.ProfileInfo
@@ -46,6 +47,7 @@ import app.marquee.design.ScrimStop
 import app.marquee.design.Scrims
 import app.marquee.design.Tokens
 import app.marquee.design.formPalette
+import app.marquee.ui.tv.FocusMemory
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.Uri
@@ -210,11 +212,21 @@ class SettingsA1Test {
         MarqueeTheme(Form.Phone) { PhoneSettings(who, profileLine(false), art(), {}, parts()) }
     }
 
+    /** Where TV Settings remembers its focus; the page's view model holds it in the app. */
+    private val memory = FocusMemory()
+
+    /** False takes the page away, as a row's page on top does; true brings it back, as Back does. */
+    private var visible by mutableStateOf(true)
+
     private fun tv(
         art: () -> Tile?,
         canEdit: Boolean = true,
     ) = compose.setContent {
-        MarqueeTheme(Form.Tv) { TvSettings(me, profileLine(false), art(), canEdit, canEdit, {}, {}, {}, parts()) }
+        MarqueeTheme(Form.Tv) {
+            if (visible) {
+                TvSettings(me, profileLine(false), art(), canEdit, canEdit, {}, {}, {}, parts(), focus = memory)
+            }
+        }
     }
 
     private fun bounds(tag: String): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
@@ -329,18 +341,15 @@ class SettingsA1Test {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-xhdpi")
-    fun `TV, the profile has the first focus, the header leaves past Profiles, the remote crosses`() {
+    fun `TV, the profile has the first focus, the header leaves on the menu, the remote crosses`() {
         serve()
         tv({ null })
         compose.waitUntil(5_000) { runCatching { focused().assert(hasTestTag(SETTINGS_PROFILE)) }.isSuccess }
         assertEquals(0f, bounds(SETTINGS_HEADER).top, 1f)
+        // No Profiles entry: it only led back up to the profile (plans/tv-dpad.md A2).
+        compose.onNode(hasText("Profiles") and inMenu).assertDoesNotExist()
 
-        // Down from the profile: the menu's Profiles entry, the header still in place.
-        press(Key.DirectionDown)
-        focused().assert(hasText("Profiles") and inMenu)
-        assertEquals(0f, bounds(SETTINGS_HEADER).top, 1f)
-
-        // Down again: Sources, the header gone above and the menu at the top.
+        // Down from the profile: Sources, the header gone above and the menu at the top.
         press(Key.DirectionDown)
         focused().assert(hasText("Sources") and inMenu)
         assertTrue(bounds(SETTINGS_HEADER).bottom <= 1f, "the header stayed: ${bounds(SETTINGS_HEADER)}")
@@ -353,11 +362,27 @@ class SettingsA1Test {
         focused().assert(hasText("Sources") and inMenu)
         compose.onNode(hasText("Sources") and inMenu).assertIsSelected()
 
-        // Up past Profiles: the profile again, the header back.
-        press(Key.DirectionUp)
+        // Up from the first entry: the profile again, the header back.
         press(Key.DirectionUp)
         focused().assert(hasTestTag(SETTINGS_PROFILE))
         assertEquals(0f, bounds(SETTINGS_HEADER).top, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    fun `TV, Back from a row's page lands on that row, not on the profile`() {
+        serve()
+        tv({ null })
+        compose.waitUntil(5_000) { runCatching { focused().assert(hasTestTag(SETTINGS_PROFILE)) }.isSuccess }
+        compose.onNode(hasText("Debrid services") and inList).requestFocus()
+        // OK on the row opens its page (Settings leaves the screen), then Back brings Settings again.
+        press(Key.DirectionCenter)
+        visible = false
+        compose.waitForIdle()
+        visible = true
+        compose.waitUntil(5_000) {
+            runCatching { focused().assert(hasText("Debrid services") and inList) }.isSuccess
+        }
     }
 
     @Test

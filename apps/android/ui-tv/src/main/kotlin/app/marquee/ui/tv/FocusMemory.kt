@@ -241,15 +241,17 @@ suspend fun FocusMemory.focusWhenReady(
 /**
  * TV, Back from a page this screen opened: focus returns to the key it last had focused (the tile that opened the
  * page), as on Home. The screen's scroll is saved with the page, so that key is composed again. Not when the page was
- * shown from the bar, and never after a D-pad press since the screen came back: the viewer's move stands.
+ * shown from the bar, and never after a D-pad press since the screen came back: the viewer's move stands. The key is
+ * the one held when the screen came back, before the system's own focus on the way in could move it. When that key is
+ * gone (a row that left), focus goes to [fallback].
  */
 @Composable
-fun FocusMemory.RestoreOnReturn() {
+fun FocusMemory.RestoreOnReturn(fallback: FocusRequester? = null) {
     val tv = Marquee.form == Form.Tv
     val nav = LocalTvNav.current
+    val key = remember(this) { focusedKey }
     LaunchedEffect(this) {
-        if (!tv || nav?.heldByKey == true) return@LaunchedEffect
-        val key = focusedKey ?: return@LaunchedEffect
+        if (!tv || nav?.heldByKey == true || key == null) return@LaunchedEffect
         val asked = KeyPresses.count
         repeat(RESTORE_FRAMES) {
             withFrameNanos { }
@@ -257,6 +259,7 @@ fun FocusMemory.RestoreOnReturn() {
             val requester = requester(key) ?: return@repeat
             if (runCatching { requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
+        if (KeyPresses.count == asked) runCatching { fallback?.requestFocus() }
     }
 }
 
