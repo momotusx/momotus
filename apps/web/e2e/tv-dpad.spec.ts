@@ -209,3 +209,23 @@ test("TV W7: Down into Discover's grid keeps the column when the remembered tile
   expect(await focused(page)).toBe(under);
   await context.close();
 });
+
+test("TV W8: Down at a column's end stays there (a title's Add to Library, a Settings section's last row)", async ({ browser }) => {
+  const { context, page } = await tv(browser, "/title/series/tt0944947");
+  const library = page.locator('[data-f="title:library"]');
+  await expect(library).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-f^="ep:"]').first()).toBeVisible({ timeout: 30_000 });
+  await library.focus();
+  // It took an episode at the far right of the screen.
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("title:library");
+
+  await page.goto("/settings/profiles?form=tv");
+  const manage = page.locator('[data-f="settings:profiles-manage"]');
+  await expect(manage).toBeVisible({ timeout: 30_000 });
+  await manage.focus();
+  // It went on to the sections menu on the left.
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).not.toMatch(/^settings-nav:/);
+  await context.close();
+});

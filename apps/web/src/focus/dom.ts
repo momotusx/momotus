@@ -412,11 +412,22 @@ function step(dir: Direction): boolean {
     focusEl(over);
     return true;
   }
+  // TV: the box of each candidate's row or list (W8); the bar has none, being the top of every column.
+  const tv = document.documentElement.dataset.form === "tv";
+  const boxes = new Map<HTMLElement, DOMRect>();
+  const areaOf = (el: HTMLElement) => {
+    const g = el.closest<HTMLElement>("[data-fgroup]");
+    if (!tv || !g || g.dataset.fgroup === "rail") return undefined;
+    const r = boxes.get(g) ?? g.getBoundingClientRect();
+    boxes.set(g, r);
+    return r;
+  };
   const list: Candidate<string>[] = els.map((el) => ({
     key: el.dataset.f as string,
     rect: el.getBoundingClientRect(),
     group: groupOf(el),
     entry: entryOf(el),
+    area: areaOf(el),
   }));
   const here = list[els.indexOf(current)] as Candidate<string>;
   let target: string | null = null;
@@ -430,7 +441,6 @@ function step(dir: Direction): boolean {
   // the hero's Play, scrolled away under the floating navigation); the navigation is the top.
   // TV: Left and Right from the content never reach the bar (plans/tv-dpad.md W2): a lone element's sideways reach (a
   // Calendar day of one card, Pair's Advanced) found the tab above nearer than anything on the page and left it.
-  const tv = document.documentElement.dataset.form === "tv";
   const sidewaysInContent = tv && (dir === "left" || dir === "right") && here.group !== "rail";
   // TV: a row's remembered tile scrolled off the screen is passed over (W7).
   const view = tv ? { left: 0, top: 0, width: innerWidth, height: innerHeight } : undefined;
