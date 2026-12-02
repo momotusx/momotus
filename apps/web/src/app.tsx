@@ -127,9 +127,11 @@ function TopNav() {
   // stays the link it was.
   const select = (path: string) => (e: MouseEvent) => {
     clearTimeout(settle);
-    if (!tv() || e.detail !== 0 || path === "/search") return paletteClick(path)(e);
+    // Search opens its palette, unless its page is the place shown: then OK goes into it as on any tab (W10).
+    const shown = section(location.pathname) === path;
+    if (!tv() || e.detail !== 0 || (path === "/search" && !shown)) return paletteClick(path)(e);
     e.preventDefault();
-    if (section(location.pathname) === path) move("down");
+    if (shown) move("down");
     else navigate(path, { replace: true });
   };
   const link = (d: Destination) => (
