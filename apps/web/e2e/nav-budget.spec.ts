@@ -20,9 +20,9 @@ const WALK: Step[] = [
   ["home down", "ArrowDown"], ["home down", "ArrowDown"], ["home down", "ArrowDown"],
   ["home right", "ArrowRight"], ["home right", "ArrowRight"], ["home right", "ArrowRight"], ["home right", "ArrowRight"], ["home right", "ArrowRight"],
   // Up to Continue Watching: its title (the suite's sample film) opens with its versions, offline too. Versions, not Play:
-  // a play moves the film's resume point, which later specs on the shared core read.
+  // a play moves the film's resume point, which later specs on the shared core read. Down from Play lands on Versions.
   ["home up", "ArrowUp"], ["home up", "ArrowUp"],
-  ["open title", "Enter", SLOW, "route"], ["title down", "ArrowDown"], ["title left", "ArrowLeft"], ["open versions", "Enter", SLOW, "route"],
+  ["open title", "Enter", SLOW, "route"], ["title down", "ArrowDown"], ["open versions", "Enter", SLOW, "route"],
   ["back to title", "Escape", SLOW, "route"], ["back to home", "Escape", SLOW, "route"],
   ["home up", "ArrowUp"], ["home up", "ArrowUp"],
   ["bar to discover", "ArrowRight", SLOW], ["discover down", "ArrowDown"], ["discover down", "ArrowDown"],
