@@ -90,4 +90,8 @@ object DebridCopy {
 
     fun disconnectText(service: Service) =
         "Its sign-in or key leaves this device. To play through ${service.name} again, connect it again."
+
+    /** The key field's toggle: a key typed on a remote can be checked before it is saved (plans/tv-dpad.md A5). */
+    const val SHOW_KEY = "Show the key"
+    const val HIDE_KEY = "Hide the key"
 }

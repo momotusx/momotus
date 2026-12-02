@@ -2,6 +2,7 @@ package app.marquee.android
 
 import android.app.Application
 import android.content.Context
+import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -14,10 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -93,8 +96,40 @@ class SearchFieldTest {
     }
 
     @Test
-    fun `on a TV there is no clear button, the remote deletes with its keys`() {
-        compose.setContent { MarqueeTheme(Form.Tv) { SearchField("sintel") {} } }
+    fun `on a TV Clear beside the field empties it and leaves the focus on the field`() {
+        var text by mutableStateOf("sintel")
+        compose.setContent { MarqueeTheme(Form.Tv) { SearchField(text) { text = it } } }
+        val clear = compose.onNodeWithContentDescription("Clear search")
+        clear.requestFocus()
+        clear.performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertEquals("", text)
         compose.onNodeWithContentDescription("Clear search").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Search titles").assertIsFocused()
+    }
+
+    @Test
+    fun `on a TV OK in the field brings back the keyboard that Search put away`() {
+        var view: View? = null
+        compose.setContent {
+            view = LocalView.current
+            MarqueeTheme(Form.Tv) {
+                var text by remember { mutableStateOf("") }
+                SearchField(text) { text = it }
+            }
+        }
+        val field = compose.onNodeWithContentDescription("Search titles")
+        field.requestFocus()
+        field.performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertTrue(keyboardShown(), "select did not open the keyboard")
+        // The keyboard's Search key, or the remote's Done, puts it away; the field keeps the focus.
+        val imm =
+            RuntimeEnvironment.getApplication().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        compose.runOnIdle { imm.hideSoftInputFromWindow(view!!.windowToken, 0) }
+        assertFalse(keyboardShown(), "the keyboard did not go")
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertTrue(keyboardShown(), "OK in the field did not bring the keyboard back")
     }
 }
