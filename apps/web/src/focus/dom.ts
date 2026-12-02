@@ -412,14 +412,16 @@ function step(dir: Direction): boolean {
     focusEl(over);
     return true;
   }
-  // TV: the box of each candidate's row or list (W8); the bar has none, being the top of every column.
+  // TV: the box of each candidate's row or list (W8), as much of it as shows: a lane or the hero's track (`data-hscroll`)
+  // stands for its tiles or pages, which slide through it. The bar has none, being the top of every column.
   const tv = document.documentElement.dataset.form === "tv";
   const boxes = new Map<HTMLElement, DOMRect>();
   const areaOf = (el: HTMLElement) => {
     const g = el.closest<HTMLElement>("[data-fgroup]");
     if (!tv || !g || g.dataset.fgroup === "rail") return undefined;
-    const r = boxes.get(g) ?? g.getBoundingClientRect();
-    boxes.set(g, r);
+    const box = g.closest<HTMLElement>("[data-hscroll]") ?? g;
+    const r = boxes.get(box) ?? box.getBoundingClientRect();
+    boxes.set(box, r);
     return r;
   };
   const list: Candidate<string>[] = els.map((el) => ({
