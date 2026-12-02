@@ -78,15 +78,49 @@ test("TV W3: Back on a page scrolled down goes to its top and first focus, then 
   expect(await focused(page)).toBe("nav:/");
 
   await page.goto("/discover?form=tv");
-  await expect.poll(() => focused(page), { timeout: 30_000 }).not.toBeNull();
+  // The grid in, and the screen's first focus landed on it or above it.
+  await expect(page.locator('[data-f^="g:discover:"]').nth(20)).toBeAttached({ timeout: 30_000 });
+  await expect.poll(async () => (await focused(page)) ?? "nav:none", { timeout: 30_000 }).not.toMatch(/^nav:/);
   const first = await focused(page);
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowDown");
-  expect(await scrolled(page)).toBeGreaterThan(0);
+  await expect.poll(() => scrolled(page)).toBeGreaterThan(0);
   await page.keyboard.press("Escape");
   expect(await focused(page)).toBe(first);
   await page.keyboard.press("Escape");
   expect(await focused(page)).toBe("nav:/discover");
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/(\?.*)?$/);
+  await context.close();
+});
+
+test("TV W4: Left and Right leave a field at the caret's end; Back clears its text, then leaves", async ({ browser }) => {
+  const { context, page } = await tv(browser, "/pair");
+  const server = page.locator('[data-f="pair:server"]');
+  const name = page.locator('[data-f="pair:name"]');
+  await expect(server).toBeVisible({ timeout: 30_000 });
+  await server.focus();
+  // Empty: the caret is at both ends. It used to keep every Left and Right.
+  await page.keyboard.press("ArrowRight");
+  expect(await focused(page)).toBe("pair:name");
+  const text = await name.inputValue();
+  expect(text.length).toBeGreaterThan(1);
+  await page.keyboard.press("ArrowRight");
+  expect(await focused(page)).toBe("pair:start");
+  await page.keyboard.press("ArrowLeft");
+  expect(await focused(page)).toBe("pair:name");
+  // Inside the text Left moves the caret, and at its start it leaves.
+  for (let i = 0; i < text.length; i++) {
+    await page.keyboard.press("ArrowLeft");
+    expect(await focused(page)).toBe("pair:name");
+  }
+  await page.keyboard.press("ArrowLeft");
+  expect(await focused(page)).toBe("pair:server");
+  await name.focus();
+  await page.keyboard.press("Escape");
+  expect(await focused(page)).toBe("pair:name");
+  await expect(name).toHaveValue("");
+  expect(new URL(page.url()).pathname).toBe("/pair");
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/\/pair/);
   await context.close();
 });
