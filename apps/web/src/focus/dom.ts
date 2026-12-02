@@ -384,10 +384,11 @@ export function move(dir: Direction): boolean {
   }
 }
 
-/** Where moving into `el`'s stack (`data-fentry`) lands: its checked member (a radio row's choice), else its first. */
-function entryOf(el: HTMLElement): string | undefined {
-  const stack = el.closest<HTMLElement>("[data-fentry]");
-  return (stack?.querySelector<HTMLElement>('[data-f][aria-checked="true"]') ?? stack?.querySelector<HTMLElement>("[data-f]"))?.dataset.f;
+/** Where moving into a stack (`data-fentry`) lands: its first member; on TV its checked one first (a radio row's
+ * choice, plans/tv-dpad.md W6). */
+function entryKey(stack: HTMLElement, tv: boolean): string | undefined {
+  const checked = tv ? stack.querySelector<HTMLElement>('[data-f][aria-checked="true"]') : null;
+  return (checked ?? stack.querySelector<HTMLElement>("[data-f]"))?.dataset.f;
 }
 
 // The move under way: its focusin reads these candidates and rects, taken before the focus moved, instead of laying the
@@ -414,15 +415,25 @@ function step(dir: Direction): boolean {
   }
   // TV: the box of each candidate's row or list (W8), as much of it as shows: a lane or the hero's track (`data-hscroll`)
   // stands for its tiles or pages, which slide through it. The bar has none, being the top of every column.
+  // Only Up and Down read them.
   const tv = document.documentElement.dataset.form === "tv";
+  const vertical = dir === "up" || dir === "down";
   const boxes = new Map<HTMLElement, DOMRect>();
   const areaOf = (el: HTMLElement) => {
     const g = el.closest<HTMLElement>("[data-fgroup]");
-    if (!tv || !g || g.dataset.fgroup === "rail") return undefined;
+    if (!tv || !vertical || !g || g.dataset.fgroup === "rail") return undefined;
     const box = g.closest<HTMLElement>("[data-hscroll]") ?? g;
     const r = boxes.get(box) ?? box.getBoundingClientRect();
     boxes.set(box, r);
     return r;
+  };
+  // Each stack's entry, read once per move.
+  const entries = new Map<HTMLElement, string | undefined>();
+  const entryOf = (el: HTMLElement) => {
+    const stack = el.closest<HTMLElement>("[data-fentry]");
+    if (!stack) return undefined;
+    if (!entries.has(stack)) entries.set(stack, entryKey(stack, tv));
+    return entries.get(stack);
   };
   const list: Candidate<string>[] = els.map((el) => ({
     key: el.dataset.f as string,
@@ -645,18 +656,20 @@ const typing = (t: EventTarget | null) =>
   t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable);
 
 /** The caret is at the end of the text that Left or Right points to (mirrored right to left), with nothing selected.
- * A field with no caret to move (an email or number input) is always at its end. */
+ * A field whose caret the page cannot read (an email or number input) is at its end only while it is empty: the
+ * arrows move a caret there too. */
 function atEnd(f: HTMLInputElement | HTMLTextAreaElement, dir: Direction): boolean {
   const [from, to] = [f.selectionStart, f.selectionEnd];
-  if (from == null || to == null) return true;
+  if (from == null || to == null) return !f.value;
   if (from !== to) return false;
   const start = getComputedStyle(f).direction === "rtl" ? "right" : "left";
   return dir === start ? from === 0 : to === f.value.length;
 }
 
-/** Empties a field that holds text, as typing would (its screen hears an input); false when there was none. */
+/** Empties a field marked `data-fclear` that holds text, as typing would (its screen hears an input); false when there
+ * was none or the field keeps its draft. */
 function clearField(f: HTMLInputElement | HTMLTextAreaElement): boolean {
-  if (!f.value || f.readOnly) return false;
+  if (!f.value || f.readOnly || !f.hasAttribute("data-fclear")) return false;
   f.value = "";
   f.dispatchEvent(new Event("input", { bubbles: true }));
   return true;
@@ -757,12 +770,14 @@ export function installFocus(onBack: () => void) {
   document.addEventListener("pointerdown", cancelRestore, { capture: true });
   // A held OK acts once. Its repeats would press whatever has the focus next: a Remove's "Press again" confirmed, the
   // row below took the focus, and the repeats went on down the list removing every addon (plans/tv-dpad.md W1). Every
-  // confirm, Remove and Disconnect is covered here, before any screen's own handler; a hold that means something (a
-  // tile's menu, a stepper) times its first press and its keyup, never the repeats.
+  // confirm, Remove and Disconnect is covered here on TV, before any screen's own handler; a hold that means something
+  // (a tile's menu, a stepper) times its first press and its keyup, never the repeats. A key marked `data-repeat`
+  // (the drawn keyboard: a held Delete deletes on) keeps them; off TV a keyboard's held Enter is the page's own.
   window.addEventListener(
     "keydown",
     (e) => {
-      if (e.key !== "Enter" || !e.repeat) return;
+      if (e.key !== "Enter" || !e.repeat || document.documentElement.dataset.form !== "tv") return;
+      if (e.target instanceof Element && e.target.closest("[data-repeat]")) return;
       e.preventDefault();
       e.stopImmediatePropagation();
     },
@@ -770,16 +785,18 @@ export function installFocus(onBack: () => void) {
   );
   // Up and Down leave a text field from the capture phase: webOS hands a focused field's arrows to the field alone,
   // and they never bubble up to the window (LG Simulators 6.0 and 26), where Back still arrives. Left and Right stay
-  // the caret's; on TV they leave too once the caret is at that end of the text (plans/tv-dpad.md W4), and Back in a
-  // field with text clears it before it goes anywhere (the next Back leaves).
+  // the caret's; on TV a fresh press (not a held one, which only walks the caret) leaves once the caret is at that end
+  // of the text (plans/tv-dpad.md W4), and Back in a field marked `data-fclear` (Search, a link) with text clears it
+  // before it goes anywhere (the next Back leaves). A field with a draft of its own (a name, a key) keeps it.
+  // Keys an input method is composing are its own.
   window.addEventListener(
     "keydown",
     (e) => {
       const t = e.target;
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !typing(t)) return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || e.keyCode === 229 || !typing(t)) return;
       const dir = DIRS[e.key];
       const tv = document.documentElement.dataset.form === "tv";
-      if (dir === "up" || dir === "down" || (tv && dir && atEnd(t as HTMLInputElement, dir))) {
+      if (dir === "up" || dir === "down" || (tv && dir && !e.repeat && atEnd(t as HTMLInputElement, dir))) {
         e.preventDefault();
         move(dir);
       } else if (tv && isBackKey(e) && clearField(t as HTMLInputElement)) {
