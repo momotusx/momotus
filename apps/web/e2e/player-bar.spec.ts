@@ -905,7 +905,7 @@ test.describe("TV", () => {
       await expect(place).toHaveText("English, 2 of 3");
       await expect(toast.locator("b")).not.toBeEmpty();
       await expect(toast.locator(".qsk")).toHaveText("Up and Down change the file");
-      await expect(page.locator(".player-scr > .sr[aria-live]").filter({ hasText: /^English, 2 of 3, / })).toHaveCount(1);
+      await expect(page.locator(".player-scr > .sr.said").filter({ hasText: /^English, 2 of 3, / })).toHaveCount(1);
       expect(await focused(page)).toBe("player:subs");
       await expect(page.locator(".sstrip")).toHaveCount(0);
       await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");

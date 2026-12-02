@@ -1406,7 +1406,12 @@ function PlayerPage(props: {
       else chooseSubtitle(next.track);
     }
     const place = barWords.swapPlace.replace("{language}", l.name).replace("{n}", String(i + 1)).replace("{total}", String(files.length));
-    setSwap({ place, ...fileView(next, l.name, 40) });
+    const view = fileView(next, l.name, 40);
+    setSwap({ place, ...view });
+    // The bar's one polite line, as the quick shift's (emptied first, so the same words twice are said again).
+    clearTimeout(sayTimer);
+    setSaid("");
+    queueMicrotask(() => setSaid([place, view.name, ...view.parts.map((p) => p.text)].join(", ")));
     clearTimeout(swapTimer);
     swapTimer = setTimeout(() => setSwap(null), SWAP_MS);
     wake();
@@ -2224,7 +2229,7 @@ function PlayerPage(props: {
           onSize={() => requestAnimationFrame(placeCues)}
         />
       </Show>
-      {/* The quick swap's toast: what it turned on and how it fits, for 3 s; the polite line says it once. */}
+      {/* The quick swap's toast: what it turned on and how it fits, for 3 s; the bar's polite line (p.sr.said) says it once. */}
       <Show when={swap()}>
         {(s) => (
           <div class="qswap" aria-hidden="true">
@@ -2239,9 +2244,6 @@ function PlayerPage(props: {
           </div>
         )}
       </Show>
-      <p class="sr" aria-live="polite">
-        {swap() ? [swap()?.place, swap()?.name, ...(swap()?.parts.map((p) => p.text) ?? [])].join(", ") : ""}
-      </p>
 
       <Show when={panel() === "subs"}>
         <SubtitlePicker

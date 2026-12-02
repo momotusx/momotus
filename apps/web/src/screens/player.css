@@ -191,7 +191,8 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
  * chosen language's chip, never past every language. */
 .sstools { display: flex; flex: none; align-items: center; gap: calc(10 * var(--u)); padding: 0 calc(10 * var(--u)) 0 var(--safe-side); box-shadow: inset -1px 0 0 rgba(255, 255, 255, .16); }
 .sstools + .sschips { padding-left: calc(10 * var(--u)); }
-.sschips .chip3 .ct { font-weight: 400; color: var(--dim); }
+/* The count in the label's own colour, set apart by its weight: the dim tone on the checked chip's grey fell to 3.5:1. */
+.sschips .chip3 .ct { font-weight: 400; color: var(--text); }
 /* The language whose files row 2 shows while the focus is elsewhere: a lighter fill than the checked one's, its name
  * read with the cards' row. */
 .sschips .chip3.shown:not([aria-checked="true"]) { background: rgba(255, 255, 255, .26); }
@@ -254,6 +255,12 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="phone"] .sscard .nm { padding-right: 22px; font-size: 15px; }
 [data-form="phone"] .sscard .ck { right: 10px; top: 10px; width: 16px; height: 16px; color: var(--key); }
 [data-form="phone"] .sstrip .dt, [data-form="phone"] .qswap .dt { -webkit-line-clamp: 2; font-size: 13px; }
+/* Sideways a card keeps one line for its name and one for its fit (the whole in its name), so the strip stays under
+ * 40 percent of a 360 px high screen. */
+@media (orientation: landscape) {
+  [data-form="phone"] .sscard { min-height: 56px; }
+  [data-form="phone"] .sscard .nm, [data-form="phone"] .sstrip .dt { -webkit-line-clamp: 1; }
+}
 [data-form="phone"] .ssempty { min-height: 68px; font-size: 13px; }
 [data-form="phone"] .ssempty p { padding: 0 12px; }
 [data-form="phone"] .sstrip .sub-delay { font-size: 13px; }
