@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use mq_engine::{Engine, EngineConfig, TorrentHandle};
 use mq_library::OWNER;
 use mq_runtime::downloads::Link;
-use mq_runtime::prepare::{playing_at, prepare, preparing, set_times_for_tests, starting};
+use mq_runtime::prepare::{
+    fetches_started, playing_at, prepare, preparing, set_times_for_tests, starting,
+};
 use mq_runtime::{Core, CoreConfig};
 
 fn open(dir: &Path) -> Core {
@@ -44,19 +46,44 @@ fn open(dir: &Path) -> Core {
 
 /// The device's engine over `<data_dir>/torrents`, on loopback.
 async fn engine(core: &Core) -> Engine {
+    let engine = start_on(core.torrent_dir()).await;
+    core.set_torrent_engine(engine.clone());
+    engine
+}
+
+/// An engine over `dir` on loopback, once the one before let go of it.
+async fn start_on(dir: &Path) -> Engine {
     let http = mq_http::HttpClient::new(mq_http::ClientConfig::default()).unwrap();
-    let config = EngineConfig {
+    let config = || EngineConfig {
         discovery: false,
         dwh: true,
         upload: false,
-        ..EngineConfig::new(
-            core.torrent_dir(),
-            http.torrent_scope(&[Ipv4Addr::LOCALHOST.into()]),
-        )
+        ..EngineConfig::new(dir, http.torrent_scope(&[Ipv4Addr::LOCALHOST.into()]))
     };
-    let engine = Engine::start(config).await.unwrap();
-    core.set_torrent_engine(engine.clone());
-    engine
+    for _ in 0..100 {
+        if let Ok(engine) = Engine::start(config()).await {
+            return engine;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Engine::start(config()).await.unwrap()
+}
+
+/// The stream memory of `item` naming `file` of `s`, as a play of it here
+/// left it.
+fn remember(core: &Core, s: &support::Swarm, item: &str, file: usize) {
+    let memory = serde_json::json!({
+        "key": format!("k-{item}"),
+        "torrent": {
+            "hash": s.info_hash.to_ascii_lowercase(),
+            "file": file,
+            "len": s.movie.len(),
+            "videoId": item,
+        },
+    });
+    core.library()
+        .set_stream_memory(OWNER, item, None, &memory.to_string(), core.clock())
+        .unwrap();
 }
 
 /// `s`'s torrent known to the engine, dialing `peers` (none: its fetch
@@ -78,18 +105,7 @@ async fn played(
         .iter()
         .position(|f| f.path.ends_with("movie.mkv"))
         .unwrap();
-    let memory = serde_json::json!({
-        "key": format!("k-{item}"),
-        "torrent": {
-            "hash": s.info_hash.to_ascii_lowercase(),
-            "file": file,
-            "len": s.movie.len(),
-            "videoId": item,
-        },
-    });
-    core.library()
-        .set_stream_memory(OWNER, item, None, &memory.to_string(), core.clock())
-        .unwrap();
+    remember(core, s, item, file);
     (t, file)
 }
 
@@ -245,7 +261,7 @@ async fn a_play_short_of_its_readahead_holds_the_fetch() {
         engine.stats(ta).await.unwrap().readahead_bytes.is_some()
     })
     .await;
-    let play = playing_at(&core, ta, fa, 0, a.movie.len() as u64);
+    let play = playing_at(&core, ta, (fa, 0, a.movie.len() as u64), Vec::new());
     let (tb, fb) = played(&core, &engine, &b, "tt2", &[b.seeder_addr]).await;
     let hash = b.info_hash.to_ascii_lowercase();
 
@@ -388,4 +404,100 @@ async fn incognito_and_kids_profiles_stop_it() {
     until("paused at the switch", || paused(&engine, t)).await;
     prepare(&kid, "movie", "tt1", "tt1").await;
     assert_eq!(preparing(&core), None, "none on a kids profile");
+}
+
+/// After a relaunch, with nothing loaded: the torrent comes from its kept
+/// details, no peer is asked, and what Play waits on at the resume and the
+/// head is held (verified here from what the folder already holds, its
+/// bitfield lost).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_relaunch_the_kept_details_are_enough() {
+    let s = support::swarm_big(24 << 20, 256 * 1024).await;
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let hash = s.info_hash.to_ascii_lowercase();
+    // The play before the relaunch: the whole file in the folder.
+    let file = {
+        let first = start_on(core.torrent_dir()).await;
+        let t = first
+            .add_magnet(&s.info_hash, &[], &[s.seeder_addr])
+            .await
+            .unwrap();
+        let file = first
+            .select_file(t, OWNER, &mq_engine::FileHint::Name("movie.mkv".into()))
+            .await
+            .unwrap();
+        let reader = first.open_reader(t, OWNER, file).await.unwrap();
+        let mut whole = reader.range(0, None).await.unwrap();
+        tokio::io::copy(&mut whole, &mut tokio::io::sink())
+            .await
+            .unwrap();
+        file
+    };
+    let engine = engine(&core).await;
+    let _ = std::fs::remove_file(core.torrent_dir().join(&hash).with_extension("have"));
+    remember(&core, &s, "tt1", file);
+    resume_at(&core, "tt1", 600);
+    let at = s.movie.len() as u64 * 6 / 10;
+    assert!(!engine.cached(&hash, file, at).await.unwrap().ready);
+
+    prepare(&core, "movie", "tt1", "tt1").await;
+    until("the fetch ended", || async { preparing(&core).is_none() }).await;
+    let t = engine.add_known(&hash).await.expect("loaded");
+    let blocking = engine.blocking_bytes();
+    assert!(
+        engine.cached(&hash, file, at).await.unwrap().ready,
+        "the resume"
+    );
+    assert!(
+        engine.held_ahead(t, file, at).await >= blocking,
+        "the point"
+    );
+    assert!(engine.held_ahead(t, file, 0).await >= blocking, "the head");
+    assert_eq!(engine.connections(), (0, 0), "no peer asked");
+    assert_eq!(engine.stats(t).await.unwrap().peers, 0);
+}
+
+/// A torrent a playback may move to is the playback's: the lane leaves it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_plays_own_torrent_is_left_to_it() {
+    let s = support::swarm(true).await;
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let engine = engine(&core).await;
+    let (t, file) = played(&core, &engine, &s, "tt1", &[s.seeder_addr]).await;
+    let hash = s.info_hash.to_ascii_lowercase();
+    let play = playing_at(
+        &core,
+        t,
+        (file, 0, s.movie.len() as u64),
+        vec![hash.clone()],
+    );
+
+    prepare(&core, "movie", "tt1", "tt1").await;
+    until("it left", || async { preparing(&core).is_none() }).await;
+    assert_eq!(
+        engine.stats(t).await.unwrap().pieces_total,
+        0,
+        "never chosen"
+    );
+    assert!(!engine.cached(&hash, file, 0).await.unwrap().ready);
+    drop(play);
+}
+
+/// Two asks at once for one torrent start one fetch.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_asks_at_once_start_one_fetch() {
+    let s = support::swarm(true).await;
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let engine = engine(&core).await;
+    played(&core, &engine, &s, "tt1", &[]).await;
+
+    tokio::join!(
+        prepare(&core, "movie", "tt1", "tt1"),
+        prepare(&core, "movie", "tt1", "tt1"),
+    );
+    assert_eq!(fetches_started(&core), 1);
+    assert!(preparing(&core).is_some());
 }

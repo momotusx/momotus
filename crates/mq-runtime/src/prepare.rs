@@ -57,6 +57,8 @@ pub(crate) struct Lane {
     /// `FETCH_FOR` and `BACKOFF` in milliseconds (tests shorten them).
     fetch_ms: AtomicU64,
     backoff_ms: AtomicU64,
+    /// Fetches started in this run (tests).
+    fetches: AtomicU64,
 }
 
 impl Default for Lane {
@@ -67,6 +69,7 @@ impl Default for Lane {
             backoff: Mutex::default(),
             fetch_ms: AtomicU64::new(FETCH_FOR.as_millis() as u64),
             backoff_ms: AtomicU64::new(BACKOFF.as_millis() as u64),
+            fetches: AtomicU64::new(0),
         }
     }
 }
@@ -203,6 +206,7 @@ pub async fn prepare(core: &Core, kind: &str, item_id: &str, video_id: &str) {
     {
         return;
     }
+    lane.fetches.fetch_add(1, Ordering::Relaxed);
     let started = Started::default();
     let task = rt.spawn(fetch(
         core.downgrade(),
@@ -237,6 +241,12 @@ pub fn preparing(core: &Core) -> Option<String> {
         .map(|p| p.hash.clone())
 }
 
+/// Tests: the fetches started in this run.
+#[doc(hidden)]
+pub fn fetches_started(core: &Core) -> u64 {
+    core.prepare_lane().fetches.load(Ordering::Relaxed)
+}
+
 /// Tests: a playback whose start runs until the guard drops.
 #[doc(hidden)]
 pub fn starting(core: &Core) -> Arc<()> {
@@ -245,10 +255,15 @@ pub fn starting(core: &Core) -> Arc<()> {
     guard
 }
 
-/// Tests: a playback playing `file` of `torrent` (`len` bytes) at `pos`
-/// until the guard drops.
+/// Tests: a playback playing `file` of `torrent` (`len` bytes) at `pos`,
+/// which may move to `hashes`, until the guard drops.
 #[doc(hidden)]
-pub fn playing_at(core: &Core, torrent: TorrentHandle, file: usize, pos: u64, len: u64) -> Arc<()> {
+pub fn playing_at(
+    core: &Core,
+    torrent: TorrentHandle,
+    (file, pos, len): (usize, u64, u64),
+    hashes: Vec<String>,
+) -> Arc<()> {
     let guard = Arc::new(());
     let weak = Arc::downgrade(&guard);
     lock(&core.prepare_lane().plays).push(Box::new(move |look| {
@@ -258,7 +273,7 @@ pub fn playing_at(core: &Core, torrent: TorrentHandle, file: usize, pos: u64, le
                 file,
                 pos,
                 len,
-                hashes: Vec::new(),
+                hashes: hashes.clone(),
             })
         })
     }));
