@@ -793,7 +793,7 @@ internal fun LinkRow(
 }
 
 @Composable
-private fun AddonRow(
+internal fun AddonRow(
     addon: AddonInfo,
     first: Boolean,
     last: Boolean,
