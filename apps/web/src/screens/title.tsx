@@ -338,6 +338,7 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
     firstFocus({
       ready: header()?.state.state === "ready",
       play: !!target() && !playInert(),
+      known: offline() || ((v) => !!v && (!!v.recommended || v.rows.length > 0 || v.done))(versions()?.state.data),
       versions: !!target() && !offline(),
       library: offersLibrary(header()),
       trailer: trailerButton(),
