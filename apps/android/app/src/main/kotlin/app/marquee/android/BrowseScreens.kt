@@ -115,6 +115,7 @@ import app.marquee.design.focusPalette
 import app.marquee.design.laneHeight
 import app.marquee.design.liftRoom
 import app.marquee.design.marqueeFocus
+import app.marquee.design.wholeInView
 import app.marquee.ui.phone.LocalBarSpace
 import app.marquee.ui.phone.pageTop
 import app.marquee.ui.tv.FocusMemory
@@ -673,11 +674,13 @@ internal fun DiscoverContent(
     val grid = rememberLazyGridState()
     // What the grid shows (6.1): the core's items, except that on TV a late list that reorders the grid waits while
     // focus is in it ("More titles arrived. Show"), and a list loading after a change keeps the one before, dimmed.
-    var shown by remember { mutableStateOf<List<Tile>>(emptyList()) }
-    var held by remember { mutableStateOf(false) }
-    var inGrid by remember { mutableStateOf(false) }
     // One tile per id: the grid is keyed by id, so a late list keeps the tiles under the thumb in place (6.1).
     val items = remember(snapshot?.items) { snapshot?.items.orEmpty().distinctBy { it.id } }
+    // From the first frame on Back: a grid that comes back empty for a frame loses its saved scroll to its few rows,
+    // and a tile far down is not composed for the focus to return to (plans/tv-dpad.md A6).
+    var shown by remember { mutableStateOf(items) }
+    var held by remember { mutableStateOf(false) }
+    var inGrid by remember { mutableStateOf(false) }
     LaunchedEffect(items, inGrid) {
         val grows = items.size >= shown.size && items.take(shown.size).map { it.id } == shown.map { it.id }
         if (!tv || !inGrid || grows || items.isEmpty()) {
@@ -809,6 +812,8 @@ internal fun DiscoverContent(
                             Poster(
                                 tile,
                                 onOpen,
+                                // The caption under the art comes into view with it (A6).
+                                modifier = Modifier.wholeInView(),
                                 corner = DiscoverCopy.corner(snapshot.sort, tile),
                                 caption = DiscoverCopy.caption(snapshot.sort, tile),
                                 focusRequester = focus.requesterFor(key),
