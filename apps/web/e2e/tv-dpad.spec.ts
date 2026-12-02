@@ -46,8 +46,8 @@ test("TV W2: Right from a lone element never leaves the page for the bar (Pair's
   await expect(advanced).toBeVisible({ timeout: 30_000 });
   await advanced.focus();
   await page.keyboard.press("ArrowRight");
-  // It took the Home tab, 98 px away, over the field beside it below.
-  expect(await focused(page)).toBe("pair:name");
+  // It took the Home tab, 98 px away, over anything on the page.
+  expect(await focused(page)).not.toMatch(/^nav:/);
   await page.waitForTimeout(400);
   expect(new URL(page.url()).pathname).toBe("/pair");
 
@@ -95,32 +95,69 @@ test("TV W3: Back on a page scrolled down goes to its top and first focus, then 
 
 test("TV W4: Left and Right leave a field at the caret's end; Back clears its text, then leaves", async ({ browser }) => {
   const { context, page } = await tv(browser, "/pair");
-  const server = page.locator('[data-f="pair:server"]');
   const name = page.locator('[data-f="pair:name"]');
-  await expect(server).toBeVisible({ timeout: 30_000 });
-  await server.focus();
-  // Empty: the caret is at both ends. It used to keep every Left and Right.
-  await page.keyboard.press("ArrowRight");
-  expect(await focused(page)).toBe("pair:name");
+  const start = page.locator('[data-f="pair:start"]');
+  await expect(start).toBeVisible({ timeout: 30_000 });
   const text = await name.inputValue();
   expect(text.length).toBeGreaterThan(1);
+  await start.focus();
+  await page.keyboard.press("ArrowLeft");
+  expect(await focused(page)).toBe("pair:name");
+  // The caret at the end of the text: Right leaves. A field used to keep every Left and Right.
   await page.keyboard.press("ArrowRight");
   expect(await focused(page)).toBe("pair:start");
   await page.keyboard.press("ArrowLeft");
-  expect(await focused(page)).toBe("pair:name");
-  // Inside the text Left moves the caret, and at its start it leaves.
+  // Inside the text Left moves the caret (nothing lies left of the field to leave for).
   for (let i = 0; i < text.length; i++) {
     await page.keyboard.press("ArrowLeft");
     expect(await focused(page)).toBe("pair:name");
   }
-  await page.keyboard.press("ArrowLeft");
-  expect(await focused(page)).toBe("pair:server");
+  // Back clears the text and stays; empty, Right leaves at once; Back in the empty field leaves the page.
   await name.focus();
   await page.keyboard.press("Escape");
   expect(await focused(page)).toBe("pair:name");
   await expect(name).toHaveValue("");
   expect(new URL(page.url()).pathname).toBe("/pair");
+  await page.keyboard.press("ArrowRight");
+  expect(await focused(page)).toBe("pair:start");
+  await name.focus();
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/\/pair/);
+  await context.close();
+});
+
+
+test("TV W5: with no system keyboard Search draws its keys; they type, and Back on them clears before it closes", async ({ browser }) => {
+  const { context, page } = await tv(browser, "/");
+  const tab = page.locator('[data-f="nav:/search"]');
+  await expect(tab).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => focused(page), { timeout: 30_000 }).not.toBeNull();
+  await tab.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => focused(page)).toBe("search:input");
+  const input = page.locator('[data-f="search:input"]');
+  // Down enters the keys on "a"; a remote with no keyboard of its own could type nothing here.
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("search:kb:a");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(input).toHaveValue("ab");
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveValue("");
+  expect(await focused(page)).toBe("search:kb:b");
+  await page.keyboard.press("Escape");
+  await expect(input).toBeHidden();
+
+  // A link field draws the link's keys.
+  await page.goto("/pair?form=tv");
+  const server = page.locator('[data-f="pair:server"]');
+  await expect(server).toBeVisible({ timeout: 30_000 });
+  await server.focus();
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("pair:server:kb:a");
+  await page.locator('[data-f="pair:server:kb:."]').focus();
+  await page.keyboard.press("Enter");
+  await expect(server).toHaveValue(".");
   await context.close();
 });

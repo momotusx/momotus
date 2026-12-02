@@ -53,8 +53,8 @@ export function summary(names: readonly string[], none: string): string {
 export const KEYS = ["space", ..."abcdefghijklmnopqrstuvwxyz", "delete"] as const;
 export type Key = (typeof KEYS)[number];
 
-/** The query after a key: a letter types itself, space a space, delete the last character. */
-export function press(query: string, key: Key): string {
+/** The query after a key: a letter or another character types itself, space a space, delete the last character. */
+export function press(query: string, key: string): string {
   if (key === "delete") return query.slice(0, -1);
   if (key === "space") return query.endsWith(" ") || !query ? query : `${query} `;
   return query + key;
