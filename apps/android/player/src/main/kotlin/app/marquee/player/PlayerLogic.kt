@@ -56,7 +56,8 @@ fun traktNoticeSince(
 
 /**
  * How far one D-pad seek press jumps. A held key grows the step as it repeats: 10 s for the first
- * presses, then 20, 30 and 60, so a two hour film can be crossed without hundreds of presses.
+ * presses, then 20, 30, 60 and, from the 15th repeat, 120 (plans/tv-dpad.md A8), so a two hour film
+ * can be crossed in a few seconds of holding.
  *
  * @param repeat how many repeats of the held key have come in (0 for the first press).
  */
@@ -65,7 +66,8 @@ fun seekStepMs(repeat: Int): Long =
         repeat < 3 -> 10_000L
         repeat < 6 -> 20_000L
         repeat < 10 -> 30_000L
-        else -> 60_000L
+        repeat < 15 -> 60_000L
+        else -> 120_000L
     }
 
 /**

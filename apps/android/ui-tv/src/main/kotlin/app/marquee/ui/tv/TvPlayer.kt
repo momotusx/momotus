@@ -353,8 +353,9 @@ fun TvPlayer(
     val lastBack = remember { longArrayOf(0L) }
 
     // Back, one step at a time (section 6, as Leanback does): the shift's adjust mode, the Style row, the strip,
-    // the picker, then the controls hide, then the player leaves.
-    fun back() {
+    // the picker, then the controls hide, then the player leaves. A held Back's repeats stop at the hidden controls:
+    // leaving takes a press of its own (plans/tv-dpad.md A8).
+    fun back(repeat: Boolean = false) {
         when {
             panel -> {
                 panel = false
@@ -384,7 +385,7 @@ fun TvPlayer(
             }
 
             else -> {
-                onBack()
+                if (!repeat) onBack()
             }
         }
     }
@@ -454,7 +455,7 @@ fun TvPlayer(
                         val native = event.nativeKeyEvent
                         if (native.repeatCount == 0 || native.eventTime - lastBack[0] >= BACK_REPEAT_MS) {
                             lastBack[0] = native.eventTime
-                            back()
+                            back(repeat = native.repeatCount > 0)
                         }
                         true
                     }

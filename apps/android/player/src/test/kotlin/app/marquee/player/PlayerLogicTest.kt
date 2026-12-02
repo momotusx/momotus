@@ -119,7 +119,10 @@ class PlayerLogicTest {
         assertEquals(20_000, seekStepMs(3))
         assertEquals(30_000, seekStepMs(6))
         assertEquals(60_000, seekStepMs(10))
-        assertEquals(60_000, seekStepMs(400))
+        assertEquals(60_000, seekStepMs(14))
+        // From about the 15th repeat a held key crosses two minutes a step (plans/tv-dpad.md A8).
+        assertEquals(120_000, seekStepMs(15))
+        assertEquals(120_000, seekStepMs(400))
     }
 
     @Test
