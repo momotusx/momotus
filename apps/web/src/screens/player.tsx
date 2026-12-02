@@ -1199,7 +1199,12 @@ function PlayerPage(props: {
         if (choice) return playKey(choice);
         if (resume) engine.play();
         resume = false;
-        autoFocusSoon(() => document.querySelector<HTMLElement>('[data-f="player:another"]:not([inert])') ?? document.querySelector<HTMLElement>('[data-f="player:toggle"]'));
+        autoFocusSoon(
+          () =>
+            document.querySelector<HTMLElement>('[data-f="player:another"]:not([inert])') ??
+            document.querySelector<HTMLElement>('[data-f="player:versionsact"]') ??
+            document.querySelector<HTMLElement>('[data-f="player:toggle"]'),
+        );
       },
       { defer: true },
     ),
@@ -1976,7 +1981,8 @@ function PlayerPage(props: {
                 class="pill"
                 href={versionsPath(props.kind, props.id, props.videoId)}
                 replace
-                on:click={toVersions}
+                // TV: over the paused play, as "Choose another version" opens it; Back resumes (plans/tv-dpad.md W9).
+                on:click={(e: MouseEvent) => (form() === "tv" ? openLayer(e) : toVersions(e))}
                 data-f="player:versionsact"
                 aria-label={[barWords.names.versions, playing() ? qualityCell(playing()?.quality ?? "") : ""].filter(Boolean).join(", ")}
                 title={barWords.names.versions}
