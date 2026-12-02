@@ -27,9 +27,3 @@ private func row(_ id: String, _ tiles: Tile...) -> HomeRow {
     #expect(Prepare.resume(kind: "movie", itemId: "tt1", target: nil) == nil)
 }
 
-@MainActor @Test func eachTargetIsAskedOnce() {
-    let target = Prepare(kind: "movie", itemId: "tt-once", videoId: "tt-once")
-    #expect(target.firstAsk())
-    #expect(!target.firstAsk())
-    #expect(Prepare(kind: "movie", itemId: "tt-once", videoId: "tt-other").firstAsk())
-}

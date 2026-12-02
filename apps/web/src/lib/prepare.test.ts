@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { HomeRow } from "../core/generated/HomeRow";
 import type { Tile } from "../core/generated/Tile";
-import { continueFirst, firstAsk, prepareKey, resumeOf } from "./prepare";
+import { continueFirst, prepareKey, resumeOf } from "./prepare";
 
 const tile = (id: string, videoId: string | null) => ({ id, kind: "series", videoId }) as Tile;
 const row = (rowId: string, ...tiles: Tile[]) => ({ rowId, tiles }) as HomeRow;
@@ -26,13 +26,4 @@ test("one key per target, none for nothing", () => {
   expect(prepareKey(a)).toBe(prepareKey({ ...a }));
   expect(prepareKey(a)).not.toBe(prepareKey({ ...a, videoId: "tt2" }));
   expect(prepareKey(null)).toBe("");
-});
-
-test("each target is asked once, and never on the wasm core", () => {
-  const a = { kind: "movie", itemId: "tt-once", videoId: "tt-once" };
-  expect(firstAsk(a, true)).toBe(false);
-  expect(firstAsk(a, false)).toBe(true);
-  expect(firstAsk({ ...a }, false)).toBe(false);
-  expect(firstAsk({ ...a, videoId: "tt-other" }, false)).toBe(true);
-  expect(firstAsk(null, false)).toBe(false);
 });

@@ -26,14 +26,6 @@ object Prepare {
         return tile.videoId?.let { Target(tile.kind, tile.id, it) }
     }
 
-    private val asked = mutableSetOf<Target>()
-
-    /**
-     * True the first time [target] is asked in this process: Home and a title page come back often, and the core
-     * keeps what it prepared or gave up on (ponytail: a resume that moved on is asked again only after a restart).
-     */
-    fun firstAsk(target: Target): Boolean = synchronized(asked) { asked.add(target) }
-
     /** A title page's Play target when it resumes. */
     fun resume(
         kind: String,
