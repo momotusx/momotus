@@ -926,7 +926,9 @@ internal fun AddProfileSheet(
     var busy by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<String?>(null) }
     val go = remember { FocusRequester() }
-    AutoFocus(go)
+    val nameField = remember { FocusRequester() }
+    // A new profile starts at its name, the one thing it needs (plans/tv-dpad.md A7); one already named, at Continue.
+    AutoFocus(remember { if (name.isEmpty()) nameField else go })
     BackHandler { onCancel() }
 
     fun save() {
@@ -977,7 +979,7 @@ internal fun AddProfileSheet(
                     { name = it.take(30) },
                     label = FirstRunCopy.NAME_LABEL,
                     placeholder = FirstRunCopy.NAME_LABEL,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(nameField),
                 )
             }
         }

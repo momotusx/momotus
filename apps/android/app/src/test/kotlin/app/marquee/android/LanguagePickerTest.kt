@@ -4,13 +4,19 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import app.marquee.core.model.LanguageChoice
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
@@ -78,5 +84,21 @@ class LanguagePickerTest {
             compose.onAllNodes(hasText("Polish") and isFocused()).fetchSemanticsNodes().isNotEmpty()
         }
         compose.runOnIdle { assertEquals(listOf("en", "pl"), chosen) }
+    }
+
+    @Test
+    fun `on a TV a removed language hands the focus to the next, the one before, then the field`() {
+        var chosen by mutableStateOf(listOf("en", "pl", "he"))
+        compose.setContent { MarqueeTheme(Form.Tv) { Languages(chosen, { all }, { chosen = it }) } }
+        compose.onNodeWithText("Polish").requestFocus()
+
+        fun removeFocused(then: SemanticsMatcher) {
+            compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.waitUntil(5_000) { compose.onAllNodes(then and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        }
+        removeFocused(hasText("Hebrew"))
+        removeFocused(hasText("English"))
+        removeFocused(hasContentDescription("Find a language"))
+        compose.runOnIdle { assertEquals(emptyList(), chosen) }
     }
 }
