@@ -9,7 +9,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
@@ -18,6 +20,8 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import app.marquee.design.Form
 import app.marquee.design.KeyPresses
 import app.marquee.design.Marquee
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Where focus was on one screen, by stable string keys (`tile:<rowId>:<tileId>`), never by list
@@ -125,6 +129,18 @@ class FocusMemory {
 
     /** Where entry into the screen from the pill lands. */
     fun lastEntry(): FocusRequester? = focusedKey?.let(requesters::get)
+
+    /**
+     * Forgets where focus was (plans/tv-dpad.md A1): a profile switch, a lock or the end of Incognito, so no other
+     * profile's tile is focused by key and no Incognito id stays in memory. The composed nodes keep their requesters.
+     */
+    fun clear() {
+        focusedKey = null
+        focusedRow = null
+        hasFocus = false
+        chosenInRow.clear()
+        refresh()
+    }
 }
 
 /** A requester that is registered under [key] while its node is composed, so focus can be sent to it by key. */
@@ -242,17 +258,25 @@ suspend fun FocusMemory.focusWhenReady(
  * TV, Back from a page this screen opened: focus returns to the key it last had focused (the tile that opened the
  * page), as on Home. The screen's scroll is saved with the page, so that key is composed again. Not when the page was
  * shown from the bar, and never after a D-pad press since the screen came back: the viewer's move stands. The key is
- * the one held when the screen came back, before the system's own focus on the way in could move it. When that key is
- * gone (a row that left), focus goes to [fallback].
+ * the one held when the screen came back, before the system's own focus on the way in could move it.
+ *
+ * It waits for [ready] (the screen's data, which can come back loading) for up to [READY_MS], then gives the list a
+ * few frames to compose the key. When that key is gone (a tile that left, a row renamed), focus goes to [fallback].
  */
 @Composable
-fun FocusMemory.RestoreOnReturn(fallback: FocusRequester? = null) {
+fun FocusMemory.RestoreOnReturn(
+    ready: Boolean = true,
+    fallback: FocusRequester? = null,
+) {
     val tv = Marquee.form == Form.Tv
     val nav = LocalTvNav.current
     val key = remember(this) { focusedKey }
+    val isReady by rememberUpdatedState(ready)
     LaunchedEffect(this) {
         if (!tv || nav?.heldByKey == true || key == null) return@LaunchedEffect
         val asked = KeyPresses.count
+        withTimeoutOrNull(READY_MS) { snapshotFlow { isReady }.first { it } } ?: return@LaunchedEffect
+        if (KeyPresses.count != asked) return@LaunchedEffect
         repeat(RESTORE_FRAMES) {
             withFrameNanos { }
             if (KeyPresses.count != asked) return@LaunchedEffect
@@ -263,5 +287,8 @@ fun FocusMemory.RestoreOnReturn(fallback: FocusRequester? = null) {
     }
 }
 
-/** Frames a return tries to put focus back, while the screen composes its tiles. */
+/** Frames a return tries to put focus back once the data is there, while the screen composes its tiles. */
 private const val RESTORE_FRAMES = 60
+
+/** How long a return waits for the screen's data before it leaves the focus to the viewer. */
+private const val READY_MS = 10_000L

@@ -529,8 +529,8 @@ suspend fun focusSoon(
 
 /**
  * While focus is inside this node, the scroll around it shows the node whole (plans/tv-dpad.md A6): a tile's caption
- * under its art, a day's header over its lane. A focus move brings only the focused art into view, which can leave
- * those cut at the edge of the screen.
+ * under its art. A focus move brings only the focused art into view, which can leave the caption cut at the foot of
+ * the screen. For D-pad screens: on a touch screen nothing scrolls by focus.
  */
 @Composable
 fun Modifier.wholeInView(): Modifier {

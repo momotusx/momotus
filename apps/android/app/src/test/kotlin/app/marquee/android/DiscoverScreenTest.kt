@@ -43,11 +43,8 @@ import app.marquee.core.model.Tile
 import app.marquee.core.model.Tuple2
 import app.marquee.core.views.GenreChange
 import app.marquee.design.Form
-import app.marquee.design.Marquee
 import app.marquee.design.MarqueeTheme
 import app.marquee.design.PullDown
-import app.marquee.design.TileShape
-import app.marquee.design.laneHeight
 import app.marquee.ui.tv.FocusMemory
 import org.junit.Rule
 import org.junit.Test
@@ -55,6 +52,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -349,18 +347,9 @@ internal class DiscoverScreenTest : DiscoverScreenRules() {
     @Test
     @Config(qualifiers = "w960dp-h540dp")
     fun `on TV Down in the grid keeps each tile's caption on the screen`() {
-        var lines = 0f
         snapshot = discover(items = (0 until 40).map { tile("t$it") })
         compose.setContent {
-            MarqueeTheme(Form.Tv) {
-                val tiles = Marquee.tiles
-                // The room under a poster: its two caption lines, as Home's cards keep in view.
-                lines =
-                    with(LocalDensity.current) {
-                        (tiles.laneHeight(TileShape.Poster) - tiles.pad - tiles.poster.height).toPx()
-                    }
-                DiscoverContent(snapshot, false, { picks += it }, {}, {}, {}, {}, {}, focus)
-            }
+            MarqueeTheme(Form.Tv) { DiscoverContent(snapshot, false, { picks += it }, {}, {}, {}, {}, {}, focus) }
         }
         compose.waitForIdle()
         tileNode("t0").requestFocus()
@@ -373,9 +362,18 @@ internal class DiscoverScreenTest : DiscoverScreenRules() {
         repeat(3) {
             compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
             compose.waitForIdle()
-            val art = compose.onNode(isFocused()).fetchSemanticsNode().boundsInRoot
-            // Half the room: the focused art is scaled and lifted, so its own foot is not exact.
-            assertTrue(art.bottom + lines / 2 <= bottom + 1f, "a caption under $art is cut at $bottom")
+            // The caption is the node right under the focused art, the same width about the same middle. Its foot
+            // unclipped: a clipped one would end at the screen's edge however much of it is cut.
+            val art = compose.onNode(isFocused(), useUnmergedTree = true).fetchSemanticsNode()
+            val middle = art.boundsInRoot.center.x
+            val caption =
+                art.parent!!
+                    .children
+                    .filter { it.id != art.id && abs(it.boundsInRoot.center.x - middle) < 2f }
+                    .filter { it.positionInRoot.y >= art.positionInRoot.y + art.size.height / 2 }
+                    .minBy { it.positionInRoot.y }
+            val foot = caption.positionInRoot.y + caption.size.height
+            assertTrue(foot <= bottom + 0.5f, "a caption is cut: its foot at $foot, the screen's at $bottom")
         }
     }
 }
