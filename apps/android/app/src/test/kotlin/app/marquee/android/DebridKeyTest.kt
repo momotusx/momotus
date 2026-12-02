@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -56,7 +58,7 @@ class DebridKeyTest {
     }
 
     @Test
-    fun `on a TV Show the key shows the typed key, and Hide the key hides it again`() {
+    fun `on a TV Show the key shows the typed key, and a second press hides it again`() {
         session.client.attach { text ->
             val id =
                 CoreJson
@@ -76,10 +78,14 @@ class DebridKeyTest {
         compose.waitForIdle()
         val plain = SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("abc123"))
         field.assert(!plain)
-        compose.onNodeWithText(DebridCopy.SHOW_KEY).performClick()
+        // One name on and off, its state said with it.
+        val toggle = compose.onNodeWithText(DebridCopy.SHOW_KEY)
+        toggle.assertIsNotSelected()
+        toggle.performClick()
         compose.waitForIdle()
         field.assert(plain)
-        compose.onNodeWithText(DebridCopy.HIDE_KEY).performClick()
+        toggle.assertIsSelected()
+        toggle.performClick()
         compose.waitForIdle()
         field.assert(!plain)
     }

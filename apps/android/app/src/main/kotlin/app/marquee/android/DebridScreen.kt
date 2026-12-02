@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -242,9 +243,11 @@ private fun Service(
             )
     val draft = holder.drafts[service.id].orEmpty()
     val keyFocus = remember { FocusRequester() }
-    var showKey by remember { mutableStateOf(false) }
+    // Shown only while it is typed: a save, a disconnect or a new sign-in hides it again.
+    var showKey by remember(account?.generation) { mutableStateOf(false) }
     val save = {
         keyboard?.hide()
+        showKey = false
         holder.saveKey(service.id)
     }
     Section {
@@ -306,7 +309,7 @@ private fun Service(
                         AskFirstButton(
                             DebridCopy.DISCONNECT,
                             DebridCopy.disconnectAsk(service),
-                            listOf(DebridCopy.disconnectText(service)),
+                            listOf(DebridCopy.DISCONNECT_TEXT),
                             DebridCopy.CANCEL,
                             { holder.disconnect(account) },
                             Modifier.semantics { contentDescription = "Disconnect ${service.name}" },
@@ -347,10 +350,13 @@ private fun Service(
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                 )
                 // A key typed letter by letter on a remote cannot be checked blind: the user may look first.
+                // One name, on or off: a screen reader hears "Show the key" and whether it is on.
                 SecondaryButton(
-                    if (showKey) DebridCopy.HIDE_KEY else DebridCopy.SHOW_KEY,
+                    DebridCopy.SHOW_KEY,
                     { showKey = !showKey },
+                    Modifier.semantics { selected = showKey },
                     icon = if (showKey) Icons.EyeOff else Icons.Eye,
+                    selected = showKey,
                 )
                 PrimaryButton(
                     "Save",

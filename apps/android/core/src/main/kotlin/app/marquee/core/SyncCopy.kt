@@ -225,6 +225,14 @@ object SyncCopy {
     /** A TV with no screen lock asks a second time instead of the system prompt. */
     const val TV_SURE = "Nobody can confirm it is you on this TV. Are you sure?"
 
+    /** What Stop syncing takes away on a TV, said in its question (plans/tv-dpad.md A3); [debrid]: ticked to go too. */
+    fun tvStopRemoves(debrid: Boolean): String =
+        if (debrid) {
+            "This removes your profiles and library from this TV, and disconnects your streaming service accounts."
+        } else {
+            "This removes your profiles and library from this TV."
+        }
+
     // Why this device asks who is there (the system prompt's subtitle)
     const val AUTH_REMOVE = "Remove a device from your sync account"
     const val AUTH_LOST = "Report a device lost"
