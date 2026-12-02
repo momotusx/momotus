@@ -624,6 +624,24 @@ const inPicker = (t: EventTarget | null) =>
 const typing = (t: EventTarget | null) =>
   t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable);
 
+/** The caret is at the end of the text that Left or Right points to (mirrored right to left), with nothing selected.
+ * A field with no caret to move (an email or number input) is always at its end. */
+function atEnd(f: HTMLInputElement | HTMLTextAreaElement, dir: Direction): boolean {
+  const [from, to] = [f.selectionStart, f.selectionEnd];
+  if (from == null || to == null) return true;
+  if (from !== to) return false;
+  const start = getComputedStyle(f).direction === "rtl" ? "right" : "left";
+  return dir === start ? from === 0 : to === f.value.length;
+}
+
+/** Empties a field that holds text, as typing would (its screen hears an input); false when there was none. */
+function clearField(f: HTMLInputElement | HTMLTextAreaElement): boolean {
+  if (!f.value || f.readOnly) return false;
+  f.value = "";
+  f.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+}
+
 /** `restore` on the next frame (the new screen has rendered by then),
  * unless the viewer pressed something in between. */
 export function restoreSoon(back: boolean) {
@@ -732,14 +750,22 @@ export function installFocus(onBack: () => void) {
   );
   // Up and Down leave a text field from the capture phase: webOS hands a focused field's arrows to the field alone,
   // and they never bubble up to the window (LG Simulators 6.0 and 26), where Back still arrives. Left and Right stay
-  // the caret's.
+  // the caret's; on TV they leave too once the caret is at that end of the text (plans/tv-dpad.md W4), and Back in a
+  // field with text clears it before it goes anywhere (the next Back leaves).
   window.addEventListener(
     "keydown",
     (e) => {
+      const t = e.target;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !typing(t)) return;
       const dir = DIRS[e.key];
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !typing(e.target) || (dir !== "up" && dir !== "down")) return;
-      e.preventDefault();
-      move(dir);
+      const tv = document.documentElement.dataset.form === "tv";
+      if (dir === "up" || dir === "down" || (tv && dir && atEnd(t as HTMLInputElement, dir))) {
+        e.preventDefault();
+        move(dir);
+      } else if (tv && isBackKey(e) && clearField(t as HTMLInputElement)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
     },
     { capture: true },
   );
