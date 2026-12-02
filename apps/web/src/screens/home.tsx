@@ -24,13 +24,12 @@ import { Tick } from "./sign-in";
 import { cardOffer, defaultsWords } from "../lib/defaults";
 import { allFailed } from "../lib/rows";
 import { continueFirst, prepareKey } from "../lib/prepare";
-import { wasmCore } from "../lib/webos";
 import { autoFocusSoon, inputCount } from "../focus/dom";
 import { form } from "../form";
 import { syncWords } from "../lib/words";
 import { keptScroll } from "../lib/kept-scroll";
 import { nativeInert } from "../lib/compat";
-import { isWebOS } from "../lib/webos";
+import { isWebOS, wasmCore } from "../lib/webos";
 import "./home.css";
 
 const pageScroll = keptScroll();
