@@ -24,6 +24,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -75,7 +77,7 @@ fun CalendarScreen(
     session: CoreSession,
     onOpen: (CalendarItem) -> Unit,
     onDiscover: () -> Unit,
-    /** Where focus was on Calendar (TV), so Back from a title and the tab bar's Down land on it (plans/tv-dpad.md A1). */
+    /** Where focus was on Calendar (TV), so Back from a title lands on it (plans/tv-dpad.md A1). */
     focus: FocusMemory = remember { FocusMemory() },
 ) {
     val holder =
@@ -85,7 +87,6 @@ fun CalendarScreen(
         )
     val view = holder.view
     KeepToday(view)
-    focus.RestoreOnReturn()
     val snapshot = view.current()
     val today = snapshot?.today ?: CalendarCopy.localDay()
     val days = snapshot?.days.orEmpty()
@@ -93,12 +94,16 @@ fun CalendarScreen(
     // loads and add days above it, so it is placed again on every change until the viewer acts.
     val target = days.indexOfFirst { it.date >= today }
     val list = rememberLazyListState()
+    // An episode that left the schedule meanwhile gives way to the page.
+    val page = remember { FocusRequester() }
+    focus.RestoreOnReturn(ready = snapshot != null, fallback = page)
     LaunchedEffect(target, days.size) {
         if (target > 0 && !holder.acted) list.scrollToItem(HEAD_ITEMS + target)
     }
     LazyColumn(
         Modifier
             .fillMaxSize()
+            .focusRequester(page)
             // Down from the TV pill comes back to the episode that had focus (plans 2.1).
             .focusRestorer()
             .onPreviewKeyEvent {

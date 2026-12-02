@@ -138,6 +138,12 @@ fun MarqueeRoot(
     LaunchedEffect(gate.snapshot?.wipePending, gate.snapshot?.active, marquee.sync.joined) { accounts.resumeRemoval() }
     LaunchedEffect(accounts.removal.wiped) { if (accounts.removal.wiped) app.wiped() }
     val incognito = ProfileCopy.inIncognito(gate.snapshot)
+    // Incognito's tiles never outlive it, however it ends (a leave shuts the gate too; a close of the window does not).
+    val wasIncognito = remember { mutableStateOf(incognito) }
+    LaunchedEffect(incognito) {
+        if (wasIncognito.value && !incognito) app.forgetFocus()
+        wasIncognito.value = incognito
+    }
     // Who's watching? over the wall ends with its answer.
     LaunchedEffect(gate.open) { if (gate.open) app.who = false }
     Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {

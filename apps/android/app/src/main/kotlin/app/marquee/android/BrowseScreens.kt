@@ -306,7 +306,7 @@ fun SearchScreen(
     onAddons: () -> Unit,
     /** A kids session: its own list only, never a word of addons (plans/m11-kids.md 6.4). */
     kids: Boolean = false,
-    /** Where focus was on Search (TV), so Back from a title and the tab bar's Down land on it (plans/tv-dpad.md A1). */
+    /** Where focus was on Search (TV), so Back from a title lands on it (plans/tv-dpad.md A1). */
     focus: FocusMemory = remember { FocusMemory() },
 ) {
     val holder =
@@ -314,7 +314,6 @@ fun SearchScreen(
     val view = holder.view
     val snapshot = view.current()
     LaunchedEffect(holder) { if (holder.query.isNotEmpty()) view.setQuery(holder.query) }
-    focus.RestoreOnReturn()
 
     fun send(text: String) {
         holder.query = text
@@ -328,9 +327,12 @@ fun SearchScreen(
     }
     val searching = holder.query.isNotBlank()
     val loading = snapshot?.rows.orEmpty().any { it.notice() is RowNotice.Waiting }
+    // Back from a title waits for the results to come back; a tile that is gone gives way to the page.
+    val page = remember { FocusRequester() }
+    focus.RestoreOnReturn(ready = snapshot != null && !loading, fallback = page)
     LazyColumn(
         // Down from the TV pill comes back to what had focus (plans 2.1).
-        Modifier.fillMaxSize().focusRestorer(),
+        Modifier.fillMaxSize().focusRequester(page).focusRestorer(),
         contentPadding = pagePadding(),
         verticalArrangement = Arrangement.spacedBy(Marquee.space.m),
     ) {
@@ -692,7 +694,7 @@ internal fun DiscoverContent(
     }
     val dimmed = items.isEmpty() && snapshot?.state is DiscoverState.Loading && shown.isNotEmpty()
     // TV, Back from a title: focus returns to the tile that opened it (or wherever it was last), as on Home.
-    focus.RestoreOnReturn()
+    focus.RestoreOnReturn(ready = snapshot != null)
     // Ask for the next page as the end comes into view.
     val current by rememberUpdatedState(snapshot)
     val more by rememberUpdatedState(loadMore)
@@ -812,8 +814,8 @@ internal fun DiscoverContent(
                             Poster(
                                 tile,
                                 onOpen,
-                                // The caption under the art comes into view with it (A6).
-                                modifier = Modifier.wholeInView(),
+                                // On a remote, the caption under the art comes into view with it (A6).
+                                modifier = if (tv) Modifier.wholeInView() else Modifier,
                                 corner = DiscoverCopy.corner(snapshot.sort, tile),
                                 caption = DiscoverCopy.caption(snapshot.sort, tile),
                                 focusRequester = focus.requesterFor(key),
@@ -1103,7 +1105,7 @@ fun LibraryScreen(
     onDiscover: (() -> Unit)? = null,
     /** The phone's Downloads row, first (plans/offline-downloads.md 3.4); null shows none. */
     onDownloads: (() -> Unit)? = null,
-    /** Where focus was on Library (TV), so Back from a title and the tab bar's Down land on it (plans/tv-dpad.md A1). */
+    /** Where focus was on Library (TV), so Back from a title lands on it (plans/tv-dpad.md A1). */
     focus: FocusMemory = remember { FocusMemory() },
 ) {
     val holder =
@@ -1113,12 +1115,14 @@ fun LibraryScreen(
         )
     val view = holder.view
     val snapshot = view.current()
-    focus.RestoreOnReturn()
+    // A title taken out of the library meanwhile gives way to the page.
+    val page = remember { FocusRequester() }
+    focus.RestoreOnReturn(ready = snapshot != null, fallback = page)
     val metrics = Marquee.tiles
     val side = Marquee.safe.side
     LazyVerticalGrid(
         columns = GridCells.Adaptive(metrics.poster.width),
-        modifier = Modifier.fillMaxSize().focusRestorer(),
+        modifier = Modifier.fillMaxSize().focusRequester(page).focusRestorer(),
         contentPadding =
             pagePadding().let {
                 PaddingValues(
@@ -1194,8 +1198,9 @@ fun LibraryScreen(
                 if (snapshot.items.isEmpty()) {
                     full("none") { Note("Nothing of this type in your library.", side = 0.dp, spoken = true) }
                 } else {
-                    itemsIndexed(snapshot.items, key = { index, tile -> "${tile.id}#$index" }) { index, tile ->
-                        val key = "tile:${tile.id}#$index"
+                    itemsIndexed(snapshot.items, key = { index, tile -> "${tile.id}#$index" }) { _, tile ->
+                        // By the title, not its place: a list that changes keeps the key.
+                        val key = "tile:${tile.id}"
                         Poster(
                             tile,
                             onOpen,
