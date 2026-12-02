@@ -1061,7 +1061,7 @@ private fun scrubKey(
     }
     return when (event.type) {
         KeyEventType.KeyDown -> {
-            val step = seekStepMs(event.nativeKeyEvent.repeatCount)
+            val step = seekStepMs(event.nativeKeyEvent.repeatCount, controller.durationMs)
             val end = controller.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE
             set(((target ?: controller.positionMs) + direction * step).coerceIn(0L, end))
             true

@@ -61,14 +61,21 @@ fun traktNoticeSince(
  *
  * @param repeat how many repeats of the held key have come in (0 for the first press).
  */
-fun seekStepMs(repeat: Int): Long =
-    when {
-        repeat < 3 -> 10_000L
-        repeat < 6 -> 20_000L
-        repeat < 10 -> 30_000L
-        repeat < 15 -> 60_000L
-        else -> 120_000L
-    }
+fun seekStepMs(
+    repeat: Int,
+    /** The video's length when known: a step never goes past a tenth of it (10 s at least), as the trailer's. */
+    durationMs: Long = 0,
+): Long {
+    val step =
+        when {
+            repeat < 3 -> 10_000L
+            repeat < 6 -> 20_000L
+            repeat < 10 -> 30_000L
+            repeat < 15 -> 60_000L
+            else -> 120_000L
+        }
+    return if (durationMs > 0) minOf(step, maxOf(10_000L, durationMs / 10)) else step
+}
 
 /**
  * The position a touch at [x] on a bar [width] px wide stands for, or null while there is no length to
