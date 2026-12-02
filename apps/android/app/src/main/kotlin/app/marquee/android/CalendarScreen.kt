@@ -50,6 +50,10 @@ import app.marquee.design.SecondaryButton
 import app.marquee.design.TextRole
 import app.marquee.design.TileShape
 import app.marquee.design.laneHeight
+import app.marquee.ui.tv.FocusMemory
+import app.marquee.ui.tv.RestoreOnReturn
+import app.marquee.ui.tv.requesterFor
+import app.marquee.ui.tv.watch
 import kotlinx.coroutines.delay
 
 // Calendar (plans/android-design-v2.md 5.4): episodes of the library's series from a week back to
@@ -71,6 +75,8 @@ fun CalendarScreen(
     session: CoreSession,
     onOpen: (CalendarItem) -> Unit,
     onDiscover: () -> Unit,
+    /** Where focus was on Calendar (TV), so Back from a title and the tab bar's Down land on it (plans/tv-dpad.md A1). */
+    focus: FocusMemory = remember { FocusMemory() },
 ) {
     val holder =
         viewModel<CalendarHolder>(
@@ -79,6 +85,7 @@ fun CalendarScreen(
         )
     val view = holder.view
     KeepToday(view)
+    focus.RestoreOnReturn()
     val snapshot = view.current()
     val today = snapshot?.today ?: CalendarCopy.localDay()
     val days = snapshot?.days.orEmpty()
@@ -109,7 +116,7 @@ fun CalendarScreen(
     ) {
         // HEAD_ITEMS counts this one item: everything above the days.
         item(key = "head") { Head(view, today, onDiscover) }
-        items(days, key = { it.date }) { Day(it, today, onOpen) }
+        items(days, key = { it.date }) { Day(it, today, focus, onOpen) }
     }
 }
 
@@ -173,6 +180,7 @@ private fun Head(
 private fun Day(
     day: CalendarDay,
     today: String,
+    focus: FocusMemory,
     onOpen: (CalendarItem) -> Unit,
 ) {
     val metrics = Marquee.tiles
@@ -188,6 +196,7 @@ private fun Day(
             horizontalArrangement = Arrangement.spacedBy(metrics.gap),
         ) {
             items(day.items, key = { it.videoId }) { item ->
+                val key = "episode:${item.videoId}"
                 PosterTile(
                     title = item.name,
                     imageUrl = item.still ?: item.poster,
@@ -197,6 +206,8 @@ private fun Day(
                     shape = TileShape.Landscape,
                     caption = CalendarCopy.episodeLine(item),
                     watched = item.watched,
+                    focusRequester = focus.requesterFor(key),
+                    onFocusChange = focus.watch(day.date, key),
                 )
             }
         }

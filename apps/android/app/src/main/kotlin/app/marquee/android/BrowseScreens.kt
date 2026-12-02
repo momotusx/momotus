@@ -42,7 +42,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -93,7 +92,6 @@ import app.marquee.design.FocusInk
 import app.marquee.design.Form
 import app.marquee.design.Icons
 import app.marquee.design.KeepInView
-import app.marquee.design.KeyPresses
 import app.marquee.design.LiveSpoken
 import app.marquee.design.LocalIncognito
 import app.marquee.design.Marquee
@@ -120,7 +118,7 @@ import app.marquee.design.marqueeFocus
 import app.marquee.ui.phone.LocalBarSpace
 import app.marquee.ui.phone.pageTop
 import app.marquee.ui.tv.FocusMemory
-import app.marquee.ui.tv.LocalTvNav
+import app.marquee.ui.tv.RestoreOnReturn
 import app.marquee.ui.tv.requesterFor
 import app.marquee.ui.tv.tvContentTop
 import app.marquee.ui.tv.watch
@@ -307,12 +305,15 @@ fun SearchScreen(
     onAddons: () -> Unit,
     /** A kids session: its own list only, never a word of addons (plans/m11-kids.md 6.4). */
     kids: Boolean = false,
+    /** Where focus was on Search (TV), so Back from a title and the tab bar's Down land on it (plans/tv-dpad.md A1). */
+    focus: FocusMemory = remember { FocusMemory() },
 ) {
     val holder =
         viewModel<SearchHolder>(key = "search", factory = viewModelFactory { initializer { SearchHolder(session) } })
     val view = holder.view
     val snapshot = view.current()
     LaunchedEffect(holder) { if (holder.query.isNotEmpty()) view.setQuery(holder.query) }
+    focus.RestoreOnReturn()
 
     fun send(text: String) {
         holder.query = text
@@ -374,7 +375,7 @@ fun SearchScreen(
                     }
                 }
                 if (start != null) {
-                    item(key = "start") { ResultRow(start, onOpen) }
+                    item(key = "start") { ResultRow(start, focus, onOpen) }
                 }
                 if (snapshot != null) {
                     SearchCopy.idleHint(recent, start != null, kids)?.let { hint ->
@@ -403,7 +404,7 @@ fun SearchScreen(
             else -> {
                 val rows = snapshot?.rows.orEmpty()
                 itemsIndexed(rows, key = { _, row -> row.rowId }) { _, row ->
-                    ResultRow(row) { tile ->
+                    ResultRow(row, focus) { tile ->
                         view.remember()
                         onOpen(tile)
                     }
@@ -497,6 +498,7 @@ internal fun SearchField(
 @Composable
 private fun ResultRow(
     row: HomeRow,
+    focus: FocusMemory,
     onOpen: (Tile) -> Unit,
 ) {
     val metrics = Marquee.tiles
@@ -529,8 +531,14 @@ private fun ResultRow(
                     contentPadding = PaddingValues(horizontal = Marquee.safe.side),
                     horizontalArrangement = Arrangement.spacedBy(metrics.gap),
                 ) {
-                    itemsIndexed(row.tiles, key = { index, _ -> keys[index] }) { _, tile ->
-                        Poster(tile, onOpen)
+                    itemsIndexed(row.tiles, key = { index, _ -> keys[index] }) { index, tile ->
+                        val key = "tile:${row.rowId}:${keys[index]}"
+                        Poster(
+                            tile,
+                            onOpen,
+                            focusRequester = focus.requesterFor(key),
+                            onFocusChange = focus.watch(row.rowId, key),
+                        )
                     }
                 }
             }
@@ -666,20 +674,8 @@ internal fun DiscoverContent(
         }
     }
     val dimmed = items.isEmpty() && snapshot?.state is DiscoverState.Loading && shown.isNotEmpty()
-    // TV, Back from a title: focus returns to the tile that opened it (or wherever it was last), as on Home. The grid's
-    // scroll is saved with the page, so that tile is composed again. Not when the page was shown from the bar.
-    val nav = LocalTvNav.current
-    LaunchedEffect(focus) {
-        if (!tv || nav?.heldByKey == true) return@LaunchedEffect
-        val key = focus.focusedKey ?: return@LaunchedEffect
-        val asked = KeyPresses.count
-        repeat(RESTORE_FRAMES) {
-            withFrameNanos { }
-            if (KeyPresses.count != asked) return@LaunchedEffect
-            val requester = focus.requester(key) ?: return@repeat
-            if (runCatching { requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-        }
-    }
+    // TV, Back from a title: focus returns to the tile that opened it (or wherever it was last), as on Home.
+    focus.RestoreOnReturn()
     // Ask for the next page as the end comes into view.
     val current by rememberUpdatedState(snapshot)
     val more by rememberUpdatedState(loadMore)
@@ -1042,9 +1038,6 @@ internal const val DISCOVER_KIND_ENTRY = "kinds:entry"
 /** Blank covers while a first page loads. */
 private const val SKELETONS = 6
 
-/** Frames a return to Discover tries to put focus back, while the grid composes its tiles. */
-private const val RESTORE_FRAMES = 60
-
 /** Room at the rail's ends for the chosen tile's ring. */
 private val RING_ROOM = 8.dp
 
@@ -1091,6 +1084,8 @@ fun LibraryScreen(
     onDiscover: (() -> Unit)? = null,
     /** The phone's Downloads row, first (plans/offline-downloads.md 3.4); null shows none. */
     onDownloads: (() -> Unit)? = null,
+    /** Where focus was on Library (TV), so Back from a title and the tab bar's Down land on it (plans/tv-dpad.md A1). */
+    focus: FocusMemory = remember { FocusMemory() },
 ) {
     val holder =
         viewModel<LibraryHolder>(
@@ -1099,6 +1094,7 @@ fun LibraryScreen(
         )
     val view = holder.view
     val snapshot = view.current()
+    focus.RestoreOnReturn()
     val metrics = Marquee.tiles
     val side = Marquee.safe.side
     LazyVerticalGrid(
@@ -1179,8 +1175,15 @@ fun LibraryScreen(
                 if (snapshot.items.isEmpty()) {
                     full("none") { Note("Nothing of this type in your library.", side = 0.dp, spoken = true) }
                 } else {
-                    itemsIndexed(snapshot.items, key = { index, tile -> "${tile.id}#$index" }) { _, tile ->
-                        Poster(tile, onOpen, caption = tile.releaseInfo ?: TileCopy.kind(tile.kind))
+                    itemsIndexed(snapshot.items, key = { index, tile -> "${tile.id}#$index" }) { index, tile ->
+                        val key = "tile:${tile.id}#$index"
+                        Poster(
+                            tile,
+                            onOpen,
+                            caption = tile.releaseInfo ?: TileCopy.kind(tile.kind),
+                            focusRequester = focus.requesterFor(key),
+                            onFocusChange = focus.watch(ROW_GRID, key),
+                        )
                     }
                 }
             }
