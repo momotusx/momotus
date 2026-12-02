@@ -108,14 +108,7 @@ export function SubtitleStrip(props: {
   });
   let cards: HTMLDivElement | undefined;
   let chipRow: HTMLDivElement | undefined;
-  // Up from a card lands on the chip of the language it belongs to.
-  const toChip = (e: KeyboardEvent) => {
-    if (e.key !== "ArrowUp" || e.defaultPrevented) return;
-    const el = chipRow?.querySelector<HTMLElement>(".chip3.shown") ?? chipRow?.querySelector<HTMLElement>('.chip3[aria-checked="true"]');
-    if (!el) return;
-    e.preventDefault();
-    focusEl(el);
-  };
+  let styleRow: HTMLDivElement | undefined;
   // A mouse wheel scrolls a row sideways, as a trackpad already does.
   const wheel = (e: WheelEvent & { currentTarget: HTMLElement }) => {
     const el = e.currentTarget;
@@ -123,36 +116,55 @@ export function SubtitleStrip(props: {
     e.preventDefault();
     el.scrollLeft += e.deltaY;
   };
-  // Left and Right walk row 1 in its order, wherever a wrapped line put a control (QA r5 R5-3): the spatial rule keeps
-  // to one line and would skip the rest. Past either end the keys do nothing.
-  const along = (e: KeyboardEvent & { currentTarget: HTMLElement }) => {
-    if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.defaultPrevented) return;
-    const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-f]")].filter((el) => !(el as HTMLButtonElement).disabled && el.offsetWidth > 0);
-    const at = stops.indexOf(document.activeElement as HTMLElement);
-    if (at < 0) return;
+  const stops = (row: Element) => [...row.querySelectorAll<HTMLElement>("[data-f]")].filter((el) => !(el as HTMLButtonElement).disabled && el.offsetWidth > 0);
+  /** The strip's own D-pad (plans/subtitle-strip.md 2). Left and Right walk a row in its order, wherever a wrapped line
+   * put a control (QA r5 R5-3), and stop at its ends, held keys included. Down from row 1 lands on the shown language's
+   * playing file, else its first; Up from a card on that language's chip. Up from row 1 reaches Style's row only while
+   * it is open, Down from it comes back to Style. Nothing else leaves the strip: Back closes it. */
+  const keys = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !e.key.startsWith("Arrow")) return;
+    const at = document.activeElement as HTMLElement | null;
+    const row = at?.closest<HTMLElement>(".ss1, .sscards, .ssstyle");
+    if (!at || !row) return;
     e.preventDefault();
-    const next = stops[at + (e.key === "ArrowLeft" ? -1 : 1)];
-    if (next) focusEl(next);
-  };
-  // Down from a chip lands on the shown language's playing file, else its best one.
-  const toCards = (e: KeyboardEvent) => {
-    if (e.key !== "ArrowDown" || e.defaultPrevented) return;
-    const el = cards?.querySelector<HTMLElement>('.sscard[aria-checked="true"]') ?? cards?.querySelector<HTMLElement>(".sscard");
-    if (!el) return;
-    e.preventDefault();
-    focusEl(el);
+    const go = (el: HTMLElement | null | undefined) => el && focusEl(el);
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const list = stops(row);
+      const i = list.indexOf(at);
+      if (i >= 0) go(list[i + (e.key === "ArrowLeft" ? -1 : 1)]);
+    } else if (row.matches(".sscards")) {
+      if (e.key === "ArrowUp") go(chipRow?.querySelector<HTMLElement>(".chip3.shown") ?? chipRow?.querySelector<HTMLElement>('.chip3[aria-checked="true"]'));
+    } else if (row.matches(".ss1")) {
+      if (e.key === "ArrowDown") go(cards?.querySelector<HTMLElement>('.sscard[aria-checked="true"]') ?? cards?.querySelector<HTMLElement>(".sscard"));
+      else if (styleRow) go(stops(styleRow)[0]);
+    } else if (e.key === "ArrowDown") go(chipRow?.parentElement?.querySelector<HTMLElement>('[data-f="strip:style"]'));
   };
 
+  const allChip = () => (
+    <button class="chip3 ghost" data-f="strip:all" onClick={() => props.all()}>
+      <span class="cl">{barWords.allLanguages}</span>
+      <ChevronRight aria-hidden />
+    </button>
+  );
+
   return (
-    <section ref={box} class="sstrip" aria-label={names.subtitles} data-fgroup="sstrip">
+    <section ref={box} class="sstrip" aria-label={names.subtitles} data-fgroup="sstrip" onKeyDown={keys}>
       <Show when={props.style}>
-        <div class="ssstyle">
+        <div class="ssstyle" ref={styleRow}>
           <StyleRow {...props.look} />
         </div>
       </Show>
-      <div class="ss1" onKeyDown={along}>
-        <div class="sschips" ref={chipRow} role="radiogroup" aria-label={names.subtitleLanguage} data-fgroup="sschips" data-hscroll="24" onWheel={wheel}>
-          <button class="chip3" role="radio" aria-checked={props.chosen === null} data-f="strip:sub:off" onClick={() => props.pickOff()} onKeyDown={toCards}>
+      <div class="ss1">
+        {/* The tools first, one or two presses from the chosen language (Left from its chip passes Off). */}
+        <div class="sstools">
+          <Show when={props.timing}>{(d) => <DelayStepper value={d().value} set={d().set} track={d().track} plain />}</Show>
+          <button class="chip3 ghost sty" data-f="strip:style" aria-label={barWords.style} aria-expanded={props.style} onClick={() => props.toggleStyle()}>
+            <Type aria-hidden />
+            <span class="cl">{barWords.style}</span>
+          </button>
+        </div>
+        <div class="sschips" ref={chipRow} role="radiogroup" aria-label={names.subtitleLanguage} data-fgroup="sschips" data-hscroll="48" onWheel={wheel}>
+          <button class="chip3" role="radio" aria-checked={props.chosen === null} data-f="strip:sub:off" onClick={() => props.pickOff()}>
             <svg class="fs" viewBox="0 0 26 26" aria-hidden="true">
               <circle cx="13" cy="13" r="12" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2" />
             </svg>
@@ -173,7 +185,6 @@ export function SubtitleStrip(props: {
                       data-f={`strip:sub:${tag}`}
                       onClick={() => props.pickLanguage(tag)}
                       onFocus={() => setShown(tag)}
-                      onKeyDown={toCards}
                     >
                       <Flag language={tag} />
                       <span class="cl">{x().name}</span>
@@ -184,17 +195,11 @@ export function SubtitleStrip(props: {
               );
             }}
           </For>
+          {/* After the languages, wrapping with them; a phone sideways keeps it whole beside its scrolling chips. */}
+          <Show when={form() !== "phone"}>{allChip()}</Show>
         </div>
         <div class="sstail">
-          <button class="chip3 ghost" data-f="strip:all" onClick={() => props.all()}>
-            <span class="cl">{barWords.allLanguages}</span>
-            <ChevronRight aria-hidden />
-          </button>
-          <Show when={props.timing}>{(d) => <DelayStepper value={d().value} set={d().set} track={d().track} plain />}</Show>
-          <button class="chip3 ghost sty" data-f="strip:style" aria-label={barWords.style} aria-expanded={props.style} onClick={() => props.toggleStyle()}>
-            <Type aria-hidden />
-            <span class="cl">{barWords.style}</span>
-          </button>
+          <Show when={form() === "phone"}>{allChip()}</Show>
           <Show when={form() !== "tv"}>{closeButton(props.close)}</Show>
         </div>
       </div>
@@ -218,7 +223,7 @@ export function SubtitleStrip(props: {
           role="radiogroup"
           aria-label={names.files.replace("{language}", lang()?.name ?? "")}
           data-fgroup="sscards"
-          data-hscroll="24"
+          data-hscroll="96"
           onWheel={wheel}
         >
           <For each={[...files().keys()]}>
@@ -240,7 +245,6 @@ export function SubtitleStrip(props: {
                   aria-checked={on()}
                   aria-label={[view().name, ...view().parts.map((p) => p.text)].join(", ")}
                   data-f={`card:${key}`}
-                  onKeyDown={toChip}
                   onClick={() => {
                     const x = f();
                     if (x) "file" in x ? props.pickFile(x.file.id) : props.pick(x.track);

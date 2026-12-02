@@ -250,10 +250,10 @@ test("the strip lists a language's files as the picker does: the file's own firs
   expect(languageFiles(tr!).map((f) => ("file" in f ? `file ${f.file.id}` : f.track.name))).toEqual(["file 3", "TOPAZ"]);
 });
 
-test("the quick swap steps round a language's files, and from no place Up starts at the first", () => {
+test("the quick swap steps through a language's files and stops at either end; from no place Up starts at the first", () => {
   expect(stepFile(6, 0, 1)).toBe(1);
-  expect(stepFile(6, 5, 1)).toBe(0);
-  expect(stepFile(6, 0, -1)).toBe(5);
+  expect(stepFile(6, 5, 1)).toBe(5);
+  expect(stepFile(6, 0, -1)).toBe(0);
   expect(stepFile(6, 3, -1)).toBe(2);
   // One file: it stays, and the toast still names it.
   expect(stepFile(1, 0, 1)).toBe(0);
