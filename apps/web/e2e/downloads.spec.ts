@@ -17,6 +17,11 @@ import { Client, cleanup, DOWNLOADS_PORT, openSubtitlePicker, SHOTS, startBridge
 import { patchedContext } from "./patch";
 import { BBB_ID, FILM_FILE, NAME } from "./source";
 
+// The tests build on each other: the first lets the origin go, later ones keep the download and the profiles
+// the earlier left. So they run as one group: a failure skips the rest, and its retry starts the group again on a
+// fresh core, where one test retried alone would wait on an origin still held (CI run 47079328942).
+test.describe.configure({ mode: "serial" });
+
 const SIZE = statSync(FILM_FILE).size;
 // What the origin sends before it holds: the ring shows a value under 100 until the test lets go.
 const HELD_AT = 256 * 1024;
