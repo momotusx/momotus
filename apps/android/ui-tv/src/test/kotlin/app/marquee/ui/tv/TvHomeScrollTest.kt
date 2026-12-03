@@ -263,6 +263,7 @@ class TvHomeScrollTest {
         val ready: Boolean = false,
     ) {
         val total get() = frames.sum()
+
         /** The frames from the first that moved to the last that did; empty when none did (`-1..-1` counted one). */
         val moving: IntRange get() {
             val first = frames.indexOfFirst { abs(it) > 0.5f }
