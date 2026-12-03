@@ -95,13 +95,17 @@ function client(c) {
 
 const tiles = (value) => (JSON.stringify(value || null).match(/https:\/\/[^"]*metahub[^"]*/g) || []).length;
 
-// A Stremio addon on loopback with one torrent stream per film.
+// A Stremio addon on loopback with one torrent stream per film, and each film's details: a download reads the
+// title's details, and Cinemeta over the network may not answer within the core's limit from an emulated ARM
+// core (CI run 46431102689), so the details also come from loopback after it.
 function addon(films, name) {
-  const manifest = { id: name ? 'live.update' : 'live.native', version: '1.0.0', name: name || 'Live check', resources: ['stream'], types: ['movie'], idPrefixes: ['tt'], catalogs: [] };
+  const manifest = { id: name ? 'live.update' : 'live.native', version: '1.0.0', name: name || 'Live check', resources: ['stream', 'meta'], types: ['movie'], idPrefixes: ['tt'], catalogs: [] };
   const server = http.createServer((req, res) => {
     const film = films.filter((f) => req.url === '/stream/movie/' + f.id + '.json')[0];
+    const titled = films.filter((f) => req.url === '/meta/movie/' + f.id + '.json')[0];
     const stream = film && { name: 'Live check', title: film.release, infoHash: film.hash, sources: film.trackers.map((t) => 'tracker:' + t).concat('dht:' + film.hash) };
-    const body = req.url === '/manifest.json' ? manifest : stream ? { streams: [stream] } : null;
+    const meta = titled && { meta: { id: titled.id, type: 'movie', name: titled.title, releaseInfo: titled.year } };
+    const body = req.url === '/manifest.json' ? manifest : stream ? { streams: [stream] } : meta || null;
     res.writeHead(body ? 200 : 404, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
     res.end(body ? JSON.stringify(body) : '');
   });
