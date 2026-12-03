@@ -80,7 +80,7 @@ class AskFirstTest {
     }
 
     @Test
-    fun `on a TV OK opens the question with Cancel focused; Cancel never acts, Confirm acts once`() {
+    fun `on a TV OK opens the question with Cancel focused, Cancel never acts, Confirm acts once`() {
         var done = 0
         button(Form.Tv) { done++ }
         remote()
@@ -109,7 +109,7 @@ class AskFirstTest {
     }
 
     @Test
-    fun `on a phone the sheet asks too: Cancel never acts, Confirm acts once`() {
+    fun `on a phone the sheet asks too, Cancel never acts, Confirm acts once`() {
         var done = 0
         button(Form.Phone) { done++ }
         val page = compose.onNode(hasText("Stop syncing") and !hasAnyAncestor(SemanticsMatcher.keyIsDefined(PANE)))

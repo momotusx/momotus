@@ -146,7 +146,7 @@ class BackKeepsPlaceTest {
     }
 
     @Test
-    fun `a profile switch meanwhile forgets the tile: Back lands on nothing of the other profile`() {
+    fun `a profile switch meanwhile forgets the tile, Back lands on nothing of the other profile`() {
         answer(library(12))
         showLibrary()
         open("Title 7") { app.resetProfile(1, home = false) }
