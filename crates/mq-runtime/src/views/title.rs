@@ -762,6 +762,7 @@ async fn load_meta(ctx: Ctx) {
                 ctx.render_with_source("");
                 return;
             }
+            let _one = lock(&ctx.rendering);
             let mut header = ctx.header.get();
             header.state = TitleState::Failed { reason };
             ctx.header.set(header);
@@ -1076,23 +1077,30 @@ impl Ctx {
             .collect()
     }
 
+    // One render at a time: the page renders from several tasks (the
+    // library, the downloads, the captions, the meta), and one that read the
+    // downloads board before another's push would set its older header after
+    // it, which nothing changes again: a series' Download stayed
+    // "Downloading" with every episode done (CI run 47079328942). Each holds
+    // `rendering` from its first read, the header's source too, to its push.
     fn render(&self) {
+        let _one = lock(&self.rendering);
         let source = self
             .header
             .get()
             .details
             .map(|d| d.source)
             .unwrap_or_default();
-        self.render_with_source(&source);
+        self.render_inner(&source);
     }
 
     fn render_with_source(&self, source: &str) {
-        // One render at a time: the page renders from several tasks (the
-        // library, the downloads, the captions, the meta), and one that read
-        // the downloads board before another's push would set its older
-        // header after it, which nothing changes again: a series' Download
-        // stayed "Downloading" with every episode done (CI run 47079328942).
         let _one = lock(&self.rendering);
+        self.render_inner(source);
+    }
+
+    /// A render, with `rendering` held by the caller.
+    fn render_inner(&self, source: &str) {
         let (meta, selected, captions) = {
             let state = lock(&self.state);
             (
@@ -1723,5 +1731,126 @@ mod tests {
         assert_eq!(crate::views::playback::next_after(&meta, "tt9:1:4"), None);
         let next = crate::views::playback::next_after(&meta, "tt9:1:3").unwrap();
         assert_eq!(next.video_id, "tt9:1:4");
+    }
+
+    /// Renders from several tasks at once end on the newest board: a render
+    /// that read the board before a newer push never sets its header after
+    /// the render that push started (CI run 47079328942, a series'
+    /// Download left on "Downloading" with every episode done).
+    #[test]
+    fn concurrent_renders_end_on_the_newest_board() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let core = Core::temporary("default").unwrap();
+        core.library()
+            .add_download(&mq_library::DownloadRecord {
+                id: "e1".into(),
+                added_by: "default".into(),
+                kind: "series".into(),
+                item_id: "tt9".into(),
+                video_id: "tt9:2:1".into(),
+                season: Some(2),
+                episode: Some(1),
+                facts: r#"{"name":"Show","released":"2020-01-01"}"#.into(),
+                request: "{}".into(),
+                version: None,
+                state: "done".into(),
+                reason: None,
+                mobile_data: false,
+                hand_picked: false,
+                bytes_done: 100,
+                bytes_total: Some(100),
+                moves: 0,
+                subtitles: "[]".into(),
+                subtitles_state: "done".into(),
+                position: 0,
+                created_ms: 0,
+                done_ms: Some(0),
+                smart: None,
+            })
+            .unwrap();
+        // Published from the stored rows.
+        core.downloads().set_link(crate::downloads::Link::default());
+        let done = core.downloads().board().get();
+        assert_eq!(done.rows.len(), 1);
+        let mut running = done.clone();
+        running.rows[0].state = crate::downloads::DownloadState::Running;
+        let body = serde_json::json!({ "meta": {
+            "id": "tt9", "type": "series", "name": "Show",
+            "videos": [{ "id": "tt9:2:1", "title": "One", "season": 2, "episode": 1,
+                "released": "2020-01-01T00:00:00.000Z" }],
+        }});
+        let mq_protocol::ResourceResponse::Meta { meta } =
+            mq_protocol::decode_meta(body.to_string().as_bytes()).unwrap()
+        else {
+            panic!("a meta");
+        };
+        let ctx = Ctx {
+            core: core.clone(),
+            kind: "series".into(),
+            id: "tt9".into(),
+            kids: false,
+            header: SharedObservable::new(TitleHeader {
+                state: TitleState::Loading,
+                details: None,
+                in_library: false,
+                library_settable: true,
+                genres_linked: true,
+                captions: None,
+                seasons: Vec::new(),
+                selected_season: None,
+                play_target: None,
+                next_airs: None,
+                watched: false,
+                continuing: false,
+                download: None,
+                season_download: None,
+                series_download: None,
+                offline: false,
+            }),
+            episodes: Arc::new(Mutex::new(ObservableVector::new())),
+            state: Arc::new(Mutex::new(State {
+                meta: Some(meta),
+                selected_season: None,
+                captions: None,
+                tmdb: None,
+                trakt: None,
+                credits: None,
+                rated_poster: None,
+                offline: false,
+            })),
+            similar: SharedObservable::new(Vec::new()),
+            rendering: Arc::default(),
+        };
+        let active = |ctx: &Ctx| ctx.header.get().series_download.map(|d| d.active);
+        for round in 0..200 {
+            core.downloads().board().set(running.clone());
+            ctx.render();
+            assert_eq!(active(&ctx), Some(1), "round {round}: running");
+            // Other tasks render on (the library's, the captions'), and the
+            // last download finishes meanwhile; its push renders the page.
+            let stop = Arc::new(AtomicBool::new(false));
+            let others: Vec<_> = (0..4)
+                .map(|_| {
+                    let (ctx, stop) = (ctx.clone(), stop.clone());
+                    std::thread::spawn(move || {
+                        while !stop.load(Ordering::Relaxed) {
+                            ctx.render();
+                        }
+                    })
+                })
+                .collect();
+            std::thread::sleep(Duration::from_millis(2));
+            core.downloads().board().set(done.clone());
+            ctx.render();
+            stop.store(true, Ordering::Relaxed);
+            for other in others {
+                other.join().unwrap();
+            }
+            assert_eq!(
+                active(&ctx),
+                Some(0),
+                "round {round}: a render that read the older board set its header last"
+            );
+        }
     }
 }
