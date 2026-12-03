@@ -263,13 +263,19 @@ class TvHomeScrollTest {
         val ready: Boolean = false,
     ) {
         val total get() = frames.sum()
-        val moving get() = frames.indexOfFirst { abs(it) > 0.5f }..frames.indexOfLast { abs(it) > 0.5f }
+        /** The frames from the first that moved to the last that did; empty when none did (`-1..-1` counted one). */
+        val moving: IntRange get() {
+            val first = frames.indexOfFirst { abs(it) > 0.5f }
+            return if (first < 0) IntRange.EMPTY else first..frames.indexOfLast { abs(it) > 0.5f }
+        }
 
         /**
          * Frames that stood still before the move was 95 percent done: the page stopped and went on (two
-         * scrolls taking turns). The last few points come in whole pixels, so the tail is left out.
+         * scrolls taking turns). The last few points come in whole pixels, so the tail is left out. A press that
+         * moved nothing (the page already where the focus wants it) stood still for none.
          */
         val stalls: Int get() {
+            if (moving.isEmpty()) return 0
             val body = frames.runningFold(0f, Float::plus).drop(1).indexOfFirst { abs(it) >= abs(total) * 0.95f }
             return (moving.first..body).count { abs(frames[it]) <= 0.5f }
         }
