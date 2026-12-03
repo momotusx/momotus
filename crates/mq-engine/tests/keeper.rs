@@ -835,6 +835,12 @@ async fn a_shortfall_shrinks_the_window_and_the_read_finishes() {
     // The other app deletes its file: the window grows back to `W` at the
     // keeper's next round. Waited for, not slept on: a fixed 1.5 s assumed the
     // round, and a loaded runner saw no growth at all (CI run 45868558365).
+    // The shortfall is on until then, so the wait below cannot pass at once.
+    let cut = test_hooks::shortfall(&w.engine, w.t);
+    assert!(
+        cut.is_some_and(|s| s > 0),
+        "the space guard took nothing: {cut:?}"
+    );
     test_hooks::set_free_base(&w.engine, Some(base + 6 * MIB + 32 * MIB));
     until("the keeper gave the budget back", || async {
         test_hooks::shortfall(&w.engine, w.t) == Some(0)
