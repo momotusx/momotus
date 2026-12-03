@@ -1,5 +1,88 @@
 # Changelog
 
+## [0.8.0](https://github.com/momotusx/momotus/compare/v0.7.0...v0.8.0) (2026-12-03)
+
+
+### Features
+
+* **android:** ask the core to get Continue Watching and resumes ready ([2d6d45b](https://github.com/momotusx/momotus/commit/2d6d45bdd0787c67b89967f4823ca66c3a75cc99))
+* **android:** open the next episode's versions when a play is ready ([2de4f1a](https://github.com/momotusx/momotus/commit/2de4f1a36e9b2de21e7f22df2bd960cc44bf4740))
+* **apple:** ask the core to get Continue Watching and resumes ready ([558d0c7](https://github.com/momotusx/momotus/commit/558d0c74e37f281b09a22153730bbbcbcc2d4a1a))
+* **apple:** open the next episode's versions when a play is ready ([fdd77bc](https://github.com/momotusx/momotus/commit/fdd77bc67dc32d9baef1d0980ca2d9da4d05ab19))
+* **engine:** idle adds from known details only, file choice with no budget round ([f828777](https://github.com/momotusx/momotus/commit/f82877726245de9d46fe9e339c7bf8b124a8274f))
+* **engine:** idle pause and verified bytes ahead of a position ([946f32e](https://github.com/momotusx/momotus/commit/946f32e8e5e6977c9fc107f397fd8fc486d100c3))
+* **runtime:** get a played title's resume ready while the device is idle ([a9926fa](https://github.com/momotusx/momotus/commit/a9926fa5b0b9336976c4f280d598dd1a467b49d8))
+* **web:** ask the core to get Continue Watching and resumes ready ([4621d1d](https://github.com/momotusx/momotus/commit/4621d1d9ddc35b426179fd376f2da2be1147b61d))
+* **web:** open the next episode's versions when a play is ready ([e5879b4](https://github.com/momotusx/momotus/commit/e5879b4f21ac0721aee95daf7d1bf42ab1744dff))
+* **web:** subtitle strip along the foot with quick file swap ([2f3f490](https://github.com/momotusx/momotus/commit/2f3f490152c7600bafb84828987ea28db83cf4d8))
+* **web:** subtitle strip built for the remote's D-pad ([8076254](https://github.com/momotusx/momotus/commit/80762541dfc3700d0afb826704843afed5f19922))
+
+
+### Bug Fixes
+
+* **android:** a held Back in the TV player stops at hidden controls ([056b3c0](https://github.com/momotusx/momotus/commit/056b3c0e252e37bda1be17521b8eba9e0d72beaf))
+* **android:** a held seek step stays within a tenth of the video ([aeb718c](https://github.com/momotusx/momotus/commit/aeb718ce4a2c62f76c42418a933a2c22ff7584ed))
+* **android:** a wrong PIN on TV puts the remote back on the keypad ([171603c](https://github.com/momotusx/momotus/commit/171603c5d2d249a6d6bf705d1edf68bfaf59a83b))
+* **android:** Discover keeps the focused tile and its caption in view ([f0fe8a5](https://github.com/momotusx/momotus/commit/f0fe8a53f9b21bef37e84a91f64471a2ca2d624c))
+* **android:** hand the held next episode versions over without leaks ([f3ba235](https://github.com/momotusx/momotus/commit/f3ba235c4ee722b2ab36bf7151d49bcddb5c9571))
+* **android:** Search, Library and Calendar keep their place on TV ([cdd98a0](https://github.com/momotusx/momotus/commit/cdd98a052361c2954e7378a66df1fca2b06f8324))
+* **android:** Settings on TV returns to the row that opened a page ([94ef29a](https://github.com/momotusx/momotus/commit/94ef29a73affcd108d7ce986afbae64fee9fb620))
+* **android:** sign-out on TV and Debrid Disconnect ask first ([018c143](https://github.com/momotusx/momotus/commit/018c14384cd790362aab145b683d0424d7741430))
+* **android:** Stop syncing and Disconnect say what they remove ([d4d0a89](https://github.com/momotusx/momotus/commit/d4d0a893f33ed33191d2261cfda75a96245dcca7))
+* **android:** the return focus reads the screen's readiness with snapshotValues ([86a8ef3](https://github.com/momotusx/momotus/commit/86a8ef3090925e4b8eb749a0580bf437c053c4e5))
+* **android:** TV focus memory forgets other profiles and waits for data ([51d1320](https://github.com/momotusx/momotus/commit/51d132028b5199e0dde3f90b5771300c1cca92b6))
+* **android:** TV focus stays put on language removal and a new profile ([44e08e5](https://github.com/momotusx/momotus/commit/44e08e58f45ee6e075532c2c095d2b5ad43ad129))
+* **android:** TV Settings returns only to rows that open a page ([10e1e45](https://github.com/momotusx/momotus/commit/10e1e45c78db5b714e213bfc42c7f21da30c18dd))
+* **android:** TV text fields: show the debrid key, OK reopens, Clear ([f66bb66](https://github.com/momotusx/momotus/commit/f66bb667e082d40362d6c820cb3801dbdd73de85))
+* **apple:** next episode hold compiles in tests and never reopens ([40c7c71](https://github.com/momotusx/momotus/commit/40c7c715479c3273452876fc2db937e3dc854569))
+* **apple:** send the prepare ask from the main actor ([9e971b7](https://github.com/momotusx/momotus/commit/9e971b7eeed09206a68510fcb9373a865b79ee66))
+* **apple:** the test target builds the prepare helper ([4433726](https://github.com/momotusx/momotus/commit/4433726dedda0e07bab9c52dae007f2944756e39))
+* **apps:** ask the core to get each target ready once ([b99b264](https://github.com/momotusx/momotus/commit/b99b26427e221ba3ad568126003324ee56a19418))
+* **apps:** leave repeated prepare asks to the core ([5c151aa](https://github.com/momotusx/momotus/commit/5c151aa39bcea5991a2874d3c8674922b905f433))
+* **runtime:** a title page renders one at a time ([a85a612](https://github.com/momotusx/momotus/commit/a85a6123e86572400ba3507291ac4983b0a46784))
+* **runtime:** a title render reads its source and the Failed state under its lock ([685391f](https://github.com/momotusx/momotus/commit/685391ff1fe435129a93d19492421d2b01874450))
+* **runtime:** closed playbacks leave the prepare lane though it never looked ([9ca0ea9](https://github.com/momotusx/momotus/commit/9ca0ea9f5c79f785950cc94cbea4785f587f5505))
+* **runtime:** the prepare gate builds only with the engine ([7b8067b](https://github.com/momotusx/momotus/commit/7b8067b7ec3a9a3325c0dc9cfff4714fdedf8b11))
+* **runtime:** the prepare lane reads what Play reads, backs off and yields for good ([be3a7ea](https://github.com/momotusx/momotus/commit/be3a7ea04f02e61a4dbe7ca2f664977c35b43a36))
+* **web:** a held OK presses once, never down a list of confirms ([88b565e](https://github.com/momotusx/momotus/commit/88b565e65cb16e0d6e56b7131f138955a209f86a))
+* **web:** a sliding hero page still counts as in the column above a row ([5767a8d](https://github.com/momotusx/momotus/commit/5767a8dd492a2f97f43155fbe77b6c26d9b1bfa6))
+* **web:** a title's first focus on TV waits for Play's state ([b7ffbf7](https://github.com/momotusx/momotus/commit/b7ffbf786bc025c1fb97612db844773b39849105))
+* **web:** an addon's armed Remove keeps its row on one line on TV ([1a5db56](https://github.com/momotusx/momotus/commit/1a5db5692a96d7aac3086eecb792af0b6b674ecc))
+* **web:** Home keeps its page children off webOS ([1f788bc](https://github.com/momotusx/momotus/commit/1f788bccec3f5ead231c8cdcd60910794105789b))
+* **web:** Left and Right on TV never leave the page for the bar ([d2ef3f6](https://github.com/momotusx/momotus/commit/d2ef3f6cf0db11d2e2e91e2fd93883f0fb015744))
+* **web:** moving into a row lands on its first or checked member ([f1ddd18](https://github.com/momotusx/momotus/commit/f1ddd18079b5475508718911b39f0adc4d6d0647))
+* **web:** nothing plays or moves on under the Versions layer ([5fe2096](https://github.com/momotusx/momotus/commit/5fe209675e3aac817f071b568fba9b092e3537a9))
+* **web:** OK on the shown Search tab goes into Search ([f0f2497](https://github.com/momotusx/momotus/commit/f0f2497ad4ecdd2cb3af729cfebae703ddb04f23))
+* **web:** one webOS import on Home ([b3d2545](https://github.com/momotusx/momotus/commit/b3d254575ba6756be84dc7b25cfb22a67eb5dc7e))
+* **webos:** a near row joins within 150 ms and is watched further ahead ([786fd9f](https://github.com/momotusx/momotus/commit/786fd9f2c2dde036fa79839a0bc6898cc0899ed4))
+* **webos:** a slide stays inside the joined rows and yields to the pointer ([1d0e695](https://github.com/momotusx/momotus/commit/1d0e695140253e56bc00c07ca079326d0b7e52c3))
+* **web:** release the held next episode versions when the play ends ([cf52378](https://github.com/momotusx/momotus/commit/cf5237861ac19e0f7b3b88cd9caa6c0f431120f6))
+* **web:** subtitle strip contrast, phone height and one polite line ([f2d54be](https://github.com/momotusx/momotus/commit/f2d54beeb31d46bbabc16f0b80e4adccd8518965))
+* **web:** subtitle strip keeps the viewer's pick and closes with its bar ([9f9f24f](https://github.com/momotusx/momotus/commit/9f9f24fc97027166ee3bf0f89f41a317fea4882d))
+* **web:** the drawn keys name every key, type capitals and reach results ([a8919b8](https://github.com/momotusx/momotus/commit/a8919b8b663688784a940f8eb0c3486ee2bf90c4))
+* **web:** the strip shows the language a pick in All languages turned on ([2861a5b](https://github.com/momotusx/momotus/commit/2861a5ba7c0e631d7da4e13fe75fcb7076b9dbfd))
+* **web:** the strip takes its first focus before the next key ([856f18e](https://github.com/momotusx/momotus/commit/856f18e5267c7f120b32f4cc225f7b778abf60ea))
+* **web:** the strip's first focus never undoes a move made inside it ([d83fbf3](https://github.com/momotusx/momotus/commit/d83fbf345d27b1a43891dce58b5097336b8c0665))
+* **web:** the Versions layer gives the focus back to what opened it ([cf15a0c](https://github.com/momotusx/momotus/commit/cf15a0c95905815285877cadb422bd208fb65de3))
+* **web:** TV Back climbs a long page to its top, then the tab ([d1cb804](https://github.com/momotusx/momotus/commit/d1cb804699d15822eb59e5bcd68fa2c4deb1130e))
+* **web:** TV Down at a column's end stays instead of crossing over ([306100e](https://github.com/momotusx/momotus/commit/306100e28cbdadd3748fe698292f50ce705e76a2))
+* **web:** TV draws its keys for Search and links with no system keyboard ([821120d](https://github.com/momotusx/momotus/commit/821120dc103ecf9cf1744b7221cb79b4f399465f))
+* **web:** TV fields let Left and Right out at the caret's end ([fa62173](https://github.com/momotusx/momotus/commit/fa62173493fd56308c0c2b7ab345ba3d60ae32e0))
+* **web:** TV key rules stay on TV and leave a field's draft alone ([fdc1549](https://github.com/momotusx/momotus/commit/fdc15495f9128630dbe8a64bd219aa127e2a14c1))
+* **web:** TV Versions from the player opens over the play, Back resumes ([b313e3b](https://github.com/momotusx/momotus/commit/b313e3b034e5e753deb17b8dc1e58de03f5cb64a))
+* **web:** Up and Down on TV keep the column past a tile off screen ([b5173ad](https://github.com/momotusx/momotus/commit/b5173adb75e481df1549a9b99ea85745dc6f90c1))
+* **web:** Up from Search's first result reaches the scope pill on TV ([fefab72](https://github.com/momotusx/momotus/commit/fefab7208e659d9a21f9306f5edc1f71209cce37))
+
+
+### Performance Improvements
+
+* **web:** a D-pad move lays the page out once ([f88d8d7](https://github.com/momotusx/momotus/commit/f88d8d71c9b6c0906d52b3a86b6373b763bcd758))
+* **web:** a held arrow drops repeats until its last move drew ([c72139a](https://github.com/momotusx/momotus/commit/c72139a6cfce5e7a8cd03873b0004d876053e939))
+* **webos:** focus lands at once on the TV, no eased transitions ([cf77883](https://github.com/momotusx/momotus/commit/cf77883615c25de4fa01aebfdb0e3113ff93d773))
+* **webos:** Home rows join and leave the page when the TV is idle ([5df6c99](https://github.com/momotusx/momotus/commit/5df6c9975d5e9f1e28039aaf9b0e5abfbec2b2d6))
+* **webos:** Home's rows slide on the compositor ([db74016](https://github.com/momotusx/momotus/commit/db7401664d06ec34fe8293a12153c50021b9f550))
+* **webos:** posters show once decoded, without the fade ([bbe1f23](https://github.com/momotusx/momotus/commit/bbe1f23f909d72d7b9f797d52a081d4c8434bc26))
+
 ## [0.7.0](https://github.com/momotusx/momotus/compare/v0.6.1...v0.7.0) (2026-11-26)
 
 
