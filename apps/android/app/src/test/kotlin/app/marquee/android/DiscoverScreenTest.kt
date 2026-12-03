@@ -364,8 +364,9 @@ internal class DiscoverScreenTest : DiscoverScreenRules() {
             compose.waitForIdle()
             // The tile whole, art and caption: the layout around the focused art, unscaled and unclipped (a clipped one
             // would end at the screen's edge however much of it is cut).
-            val tile = compose.onNode(isFocused()).fetchSemanticsNode().layoutInfo.parentInfo!!
-            val foot = tile.coordinates.positionInRoot().y + tile.height
+            // Its inner coordinates, inside the padding over the art, measure both the place and the size.
+            val tile = compose.onNode(isFocused()).fetchSemanticsNode().layoutInfo.parentInfo!!.coordinates
+            val foot = tile.positionInRoot().y + tile.size.height
             assertTrue(foot <= bottom + 0.5f, "a caption is cut: its foot at $foot, the screen's at $bottom")
         }
     }
