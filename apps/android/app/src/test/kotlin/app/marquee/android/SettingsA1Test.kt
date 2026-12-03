@@ -441,11 +441,13 @@ class SettingsA1Test {
     fun `TV, a visit from the bar's profile button starts on the profile, a row pressed before or not`() {
         serve()
         val nav = TvNavFocus()
+        // A page opened from a row hides the bar, as every page pushed over a place does.
+        var bar by mutableStateOf(true)
         compose.setContent {
             MarqueeTheme(Form.Tv) {
                 TvShell(
                     selected = Route.Settings,
-                    showNav = true,
+                    showNav = bar,
                     onSelect = {},
                     contentEntry = { null },
                     onNavFocus = {},
@@ -464,7 +466,12 @@ class SettingsA1Test {
         compose.waitUntil(5_000) { runCatching { focused().assert(hasTestTag(SETTINGS_PROFILE)) }.isSuccess }
         // A first visit: a row's page opened and closed.
         compose.onNode(hasText("Debrid services") and inList).requestFocus()
-        openAndBack()
+        press(Key.DirectionCenter)
+        visible = false
+        bar = false
+        compose.waitForIdle()
+        visible = true
+        bar = true
         compose.waitUntil(5_000) { runCatching { focused().assert(hasText("Debrid services") and inList) }.isSuccess }
         // Away to another place, then Settings again from the bar's profile button: the remote is on the bar.
         visible = false
