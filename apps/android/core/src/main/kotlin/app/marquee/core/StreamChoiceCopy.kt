@@ -308,6 +308,19 @@ object StreamChoiceCopy {
         const val STILL_SEARCHING = "Still searching"
         const val MORE_LANGUAGES = "More languages"
 
+        /**
+         * The subtitle strip (plans/subtitle-strip.md): its full list, its states, a file card's words and the quick
+         * swap's toast.
+         */
+        const val ALL_LANGUAGES = "All languages"
+        const val NONE_FOUND = "None found"
+        const val IN_THE_FILE = "In the file"
+        const val FILE_COUNT = "{n} files"
+        const val FILE_ONE = "1 file"
+        const val LAST_TIME = "{value} last time"
+        const val SWAP_PLACE = "{language}, {n} of {total}"
+        const val SWAP_KEYS = "Up and Down change the file"
+
         /** The audio strip's way to Versions. */
         const val CHOOSE_VERSION = "Choose a version"
         const val NEXT = "Next"
@@ -353,6 +366,7 @@ object StreamChoiceCopy {
             const val SMALLER = "Smaller"
             const val LARGER = "Larger"
             const val SUBTITLE_LANGUAGE = "Subtitle language"
+            const val FILES = "{language} files"
             const val AUDIO_TRACK = "Audio track"
 
             /** Style's state where the platform has no expanded state of its own (Apple). */

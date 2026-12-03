@@ -5,7 +5,8 @@
 
 import type { SubtitleTrack } from "../core/generated/SubtitleTrack";
 import { GLYPHS } from "./flag-glyphs";
-import { languageTag } from "./words";
+import { delayText } from "./delay";
+import { choiceWords, languageTag } from "./words";
 
 export type LanguageSection = { language: string; name: string; tracks: { track: SubtitleTrack; index: number }[] };
 
@@ -176,4 +177,60 @@ export function flagFile(tag: string, has: (name: string) => boolean): string | 
   const lower = tag.toLowerCase();
   const base = lower.split("-")[0] ?? lower;
   return has(lower) ? lower : has(base) ? base : null;
+}
+
+/** One file of a language as the subtitle strip lists it (plans/subtitle-strip.md 2): the file's own tracks first,
+ * then the core's, best fit first, as the picker's options and `bestOption` read them. */
+export type LanguageFile<F extends FileTrack = FileTrack> = { file: F } | { track: SubtitleTrack };
+export const languageFiles = <F extends FileTrack>(l: PickerLanguage<F>): LanguageFile<F>[] => [...l.file.map((file) => ({ file })), ...l.tracks.map((track) => ({ track }))];
+
+/** The quick swap on the bar's Subtitles (plans/subtitle-strip.md 2): the place `by` steps to from `at` among
+ * `count` files. It stops at either end, as the strip's cards do: a held Up never comes round to the file it started
+ * from unseen, and the toast says "6 of 6" there. From no place, Up starts at the first and Down at the last. */
+export function stepFile(count: number, at: number, by: 1 | -1): number {
+  if (at < 0 || at >= count) return by > 0 ? 0 : count - 1;
+  return Math.min(count - 1, Math.max(0, at + by));
+}
+
+/** What Up or Down on the bar's Subtitles does (plans/subtitle-strip.md 2): with one file or none it is no swap and the
+ * key moves the focus as before (`take` false); otherwise the key is the swap's, and `to` is the file to turn on, or
+ * null for a remote's repeat (one swap a press) and at either end (nothing changes, nothing is said again). */
+export function swapKey(count: number, at: number, by: 1 | -1, repeat: boolean): { take: boolean; to: number | null } {
+  if (count <= 1) return { take: false, to: null };
+  if (repeat) return { take: true, to: null };
+  const to = stepFile(count, at, by);
+  return { take: true, to: to === at ? null : to };
+}
+
+/** A part of a file card's line: `fit` says it fits the file, `warn` a frame rate it was not made for, `time` the timing
+ * set for it last time, `rel` the release when nothing else tells it apart. */
+export type CardPart = { text: string; kind: "fit" | "warn" | "tag" | "time" | "rel" };
+
+/** A core track's card line (plans/subtitle-strip.md 2), the fit first: Matches this file, Same release group, Made
+ * for 25 fps, then Forced, For the hard of hearing and the timing set for it last time; the release, cut in the
+ * middle to `max` characters, only when none of them is there. No addon is named. */
+export function cardParts(t: SubtitleTrack, max = 34): CardPart[] {
+  const parts: CardPart[] = [];
+  if (t.hashMatch) parts.push({ text: MATCHES, kind: "fit" });
+  if (t.fits) parts.push({ text: FITS, kind: "fit" });
+  if (t.madeForFps) parts.push({ text: `Made for ${Number(t.madeForFps.toFixed(3))} fps`, kind: "warn" });
+  if (t.forced) parts.push({ text: "Forced", kind: "tag" });
+  if (t.hearingImpaired) parts.push({ text: "For the hard of hearing", kind: "tag" });
+  if (t.delayMs) parts.push({ text: choiceWords.player.bar.lastTime.replace("{value}", delayText(t.delayMs / 1000)), kind: "time" });
+  if (!parts.length && t.release && t.release !== t.name) parts.push({ text: middle(t.release, max), kind: "rel" });
+  return parts;
+}
+
+/** A track of the file's card line: In the file (it always fits), and Forced. */
+export const fileParts = (f: FileTrack): CardPart[] => [{ text: choiceWords.player.bar.inTheFile, kind: "fit" }, ...(f.forced ? [{ text: "Forced", kind: "tag" as const }] : [])];
+
+/** How many files, in words: "6 files", "1 file". */
+export const fileCount = (n: number) => (n === 1 ? choiceWords.player.bar.fileOne : choiceWords.player.bar.fileCount.replace("{n}", String(n)));
+
+/** One file as a card and the quick swap's toast show it: its name and its line. A track of the file goes by its own
+ * label when that says more than its code, else by its language. */
+export function fileView(f: { file: FileTrack & { label: string } } | { track: SubtitleTrack }, language: string, max = 28): { name: string; parts: CardPart[] } {
+  if ("track" in f) return { name: f.track.name, parts: cardParts(f.track, max) };
+  const { label, lang } = f.file;
+  return { name: label && label !== lang ? label : language, parts: fileParts(f.file) };
 }

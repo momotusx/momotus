@@ -20,7 +20,7 @@ export const shiftShown = (on: string | null | undefined, tracks: SubtitleTrack[
 /** D14: Next shows only when the core names the next episode (the same `next` the Up Next card plays). */
 export const nextShown = (next: NextEpisode | null | undefined): next is NextEpisode => !!next;
 
-/** D5: how many languages the strip lists before More languages. */
+/** D5: how many languages the strip lists before All languages. */
 export const chipCap = (form: Form) => (form === "phone" ? 3 : 5);
 
 /** D5: the strip's languages after Off: the one on now, then the profile's subtitle languages that have tracks (in
