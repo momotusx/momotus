@@ -349,6 +349,8 @@ pub struct TitleView {
     episodes: Arc<Mutex<ObservableVector<Episode>>>,
     state: Arc<Mutex<State>>,
     similar: SharedObservable<Vec<Tile>>,
+    /// Held through each render, from its reads to its pushes.
+    rendering: Arc<Mutex<()>>,
     /// The TMDB and Trakt lookup, alive only while the page is visible.
     lookup: Mutex<JoinSet<()>>,
     _tasks: JoinSet<()>,
@@ -416,6 +418,7 @@ impl TitleView {
                 offline: false,
             })),
             similar: SharedObservable::new(Vec::new()),
+            rendering: Arc::default(),
             lookup: Mutex::new(JoinSet::new()),
             _tasks: JoinSet::new(),
         };
@@ -453,6 +456,7 @@ impl TitleView {
             episodes: self.episodes.clone(),
             state: self.state.clone(),
             similar: self.similar.clone(),
+            rendering: self.rendering.clone(),
         }
     }
 
@@ -597,6 +601,7 @@ struct Ctx {
     episodes: Arc<Mutex<ObservableVector<Episode>>>,
     state: Arc<Mutex<State>>,
     similar: SharedObservable<Vec<Tile>>,
+    rendering: Arc<Mutex<()>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -1082,6 +1087,12 @@ impl Ctx {
     }
 
     fn render_with_source(&self, source: &str) {
+        // One render at a time: the page renders from several tasks (the
+        // library, the downloads, the captions, the meta), and one that read
+        // the downloads board before another's push would set its older
+        // header after it, which nothing changes again: a series' Download
+        // stayed "Downloading" with every episode done (CI run 47079328942).
+        let _one = lock(&self.rendering);
         let (meta, selected, captions) = {
             let state = lock(&self.state);
             (
