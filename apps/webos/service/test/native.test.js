@@ -33,10 +33,22 @@ test('the native core starts with its own token, a free port, the wasm core\'s d
   assert.strictEqual(env.heartbeat, '2000');
 });
 
+// A free port for the page with another program holding the one after it. A free port says nothing of the
+// next one (another test's bridge or any client may hold it), so a pair whose second port is taken is passed over.
+async function squatted() {
+  for (;;) {
+    const port = await h.freePort();
+    const squatter = require('net').createServer();
+    const held = await new Promise((r) => {
+      squatter.once('error', () => r(false));
+      squatter.listen(port + 1, '127.0.0.1', () => r(true));
+    });
+    if (held) return { port, squatter };
+  }
+}
+
 test('the port after the page\'s, taken by another program, does not stop the native core', async () => {
-  const port = await h.freePort();
-  const squatter = require('net').createServer();
-  await new Promise((r) => squatter.listen(port + 1, '127.0.0.1', r));
+  const { port, squatter } = await squatted();
   try {
     const svc = await h.startService({ port, env: { MQ_NATIVE: FAKE, MQ_NATIVE_QUIET_MS: '3000' } });
     await svc.waitFor('ready');
