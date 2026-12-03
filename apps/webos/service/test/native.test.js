@@ -38,6 +38,7 @@ test('the native core starts with its own token, a free port, the wasm core\'s d
 async function squatted() {
   for (;;) {
     const port = await h.freePort();
+    if (port >= 65535) continue;
     const squatter = require('net').createServer();
     const held = await new Promise((r) => {
       squatter.once('error', () => r(false));
