@@ -28,7 +28,7 @@ internal object TestKeystore {
         if (Security.getProvider(NAME) == null) Security.addProvider(Keys())
     }
 
-    private class Keys : Provider(NAME, "1.0", "in-memory keys for tests") {
+    private class Keys : Provider(NAME, 1.0, "in-memory keys for tests") {
         init {
             put("KeyStore.$NAME", Store::class.java.name)
             put("KeyGenerator.AES", AesGenerator::class.java.name)
