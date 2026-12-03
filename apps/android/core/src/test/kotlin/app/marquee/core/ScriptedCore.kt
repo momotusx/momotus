@@ -13,7 +13,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -55,15 +55,18 @@ class ScriptedCore : AutoCloseable {
     init {
         client.attach { text ->
             val msg = CoreJson.parseToJsonElement(text).jsonObject
-            asked += msg
             val id = msg["id"]?.jsonPrimitive?.longOrNull
             val op = msg.getValue("op").jsonPrimitive.content
+            // A subscription is known before its request is seen in [asked]: a test that waits for the request and
+            // then pushes to the newest subscription of the view must find this one, not an older one already closed.
+            val opened = if (op == "subscribe") nextSub.incrementAndGet() else null
+            if (opened != null) subs[opened] = msg.getValue("view").jsonPrimitive.content
+            asked += msg
             when (op) {
                 "subscribe" -> {
                     val view = msg.getValue("view").jsonPrimitive.content
                     val opening = views[view]
-                    val sub = nextSub.incrementAndGet()
-                    subs[sub] = view
+                    val sub = checkNotNull(opened)
                     val params = msg["params"] as? JsonObject ?: JsonObject(emptyMap())
                     val answer =
                         if (opening ==
@@ -123,9 +126,9 @@ class ScriptedCore : AutoCloseable {
         timeoutMs: Long = 15_000,
         check: () -> Boolean,
     ) = runBlocking {
-        withTimeout(timeoutMs) {
+        withTimeoutOrNull(timeoutMs) {
             while (!check()) delay(5)
-        }
+        } ?: throw AssertionError("$what did not come within $timeoutMs ms; asked ${ops()}")
     }
 
     override fun close() {
