@@ -699,8 +699,9 @@ function PlayerPage(props: {
       (s, was) => {
         // The subtitle strip takes the focus by any input: the Subtitles button under it goes inert.
         if (s === "subs")
-          return requestAnimationFrame(() => {
-            // Not over a move made meanwhile inside the strip (a key pressed in the same frame).
+          // In a microtask, once it has rendered and before any next key: a press that came in a frame later went to the
+          // Subtitles button gone inert, and the shared keys sent it anywhere. Never over a focus already inside it.
+          return queueMicrotask(() => {
             const el = document.activeElement?.closest(".sstrip") ? null : subsEntry();
             if (el) focusEl(el);
           });
