@@ -104,14 +104,11 @@ class ScriptedCore : AutoCloseable {
         view: String,
         update: String,
     ) {
-        // The newest subscription of [view], once its reply is in: an older one may be closed already.
-        waitFor("a subscription to $view") {
-            subs.entries
-                .filter { it.value == view }
-                .maxOfOrNull { it.key }
-                ?.let { it in replied } == true
-        }
+        // The newest subscription of [view], once its reply is in: an older one may be closed already. Taken once,
+        // so the push goes to the subscription the wait saw replied.
+        waitFor("a subscription to $view") { subs.containsValue(view) }
         val sub = subs.entries.filter { it.value == view }.maxOf { it.key }
+        waitFor("the reply to subscription $sub of $view") { sub in replied }
         client.onMessage("""{"sub":$sub,"updates":[$update]}""")
     }
 
