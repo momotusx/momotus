@@ -11,12 +11,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
+import app.marquee.core.client.snapshotValues
 import app.marquee.design.Form
 import app.marquee.design.KeyPresses
 import app.marquee.design.Marquee
@@ -275,7 +275,7 @@ fun FocusMemory.RestoreOnReturn(
     LaunchedEffect(this) {
         if (!tv || nav?.heldByKey == true || key == null) return@LaunchedEffect
         val asked = KeyPresses.count
-        withTimeoutOrNull(READY_MS) { snapshotFlow { isReady }.first { it } } ?: return@LaunchedEffect
+        withTimeoutOrNull(READY_MS) { snapshotValues { isReady }.first { it } } ?: return@LaunchedEffect
         if (KeyPresses.count != asked) return@LaunchedEffect
         repeat(RESTORE_FRAMES) {
             withFrameNanos { }
