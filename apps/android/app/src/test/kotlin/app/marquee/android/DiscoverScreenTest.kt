@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -52,7 +53,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -362,17 +362,10 @@ internal class DiscoverScreenTest : DiscoverScreenRules() {
         repeat(3) {
             compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
             compose.waitForIdle()
-            // The caption is the node right under the focused art, the same width about the same middle. Its foot
-            // unclipped: a clipped one would end at the screen's edge however much of it is cut.
-            val art = compose.onNode(isFocused(), useUnmergedTree = true).fetchSemanticsNode()
-            val middle = art.boundsInRoot.center.x
-            val caption =
-                art.parent!!
-                    .children
-                    .filter { it.id != art.id && abs(it.boundsInRoot.center.x - middle) < 2f }
-                    .filter { it.positionInRoot.y >= art.positionInRoot.y + art.size.height / 2 }
-                    .minBy { it.positionInRoot.y }
-            val foot = caption.positionInRoot.y + caption.size.height
+            // The tile whole, art and caption: the layout around the focused art, unscaled and unclipped (a clipped one
+            // would end at the screen's edge however much of it is cut).
+            val tile = compose.onNode(isFocused()).fetchSemanticsNode().layoutInfo.parentInfo!!
+            val foot = tile.coordinates.positionInRoot().y + tile.height
             assertTrue(foot <= bottom + 0.5f, "a caption is cut: its foot at $foot, the screen's at $bottom")
         }
     }
