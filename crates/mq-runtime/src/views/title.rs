@@ -1733,13 +1733,11 @@ mod tests {
         assert_eq!(next.video_id, "tt9:1:4");
     }
 
-    /// Renders from several tasks at once end on the newest board: a render
-    /// that read the board before a newer push never sets its header after
-    /// the render that push started (CI run 47079328942, a series'
+    /// A render that read the board before a newer push never sets its
+    /// header after the render that push started (CI run 47079328942, a series'
     /// Download left on "Downloading" with every episode done).
     #[test]
     fn concurrent_renders_end_on_the_newest_board() {
-        use std::sync::atomic::{AtomicBool, Ordering};
         let core = Core::temporary("default").unwrap();
         core.library()
             .add_download(&mq_library::DownloadRecord {
@@ -1822,35 +1820,28 @@ mod tests {
             rendering: Arc::default(),
         };
         let active = |ctx: &Ctx| ctx.header.get().series_download.map(|d| d.active);
-        for round in 0..200 {
-            core.downloads().board().set(running.clone());
-            ctx.render();
-            assert_eq!(active(&ctx), Some(1), "round {round}: running");
-            // Other tasks render on (the library's, the captions'), and the
-            // last download finishes meanwhile; its push renders the page.
-            let stop = Arc::new(AtomicBool::new(false));
-            let others: Vec<_> = (0..4)
-                .map(|_| {
-                    let (ctx, stop) = (ctx.clone(), stop.clone());
-                    std::thread::spawn(move || {
-                        while !stop.load(Ordering::Relaxed) {
-                            ctx.render();
-                        }
-                    })
-                })
-                .collect();
-            std::thread::sleep(Duration::from_millis(2));
-            core.downloads().board().set(done.clone());
-            ctx.render();
-            stop.store(true, Ordering::Relaxed);
-            for other in others {
-                other.join().unwrap();
-            }
-            assert_eq!(
-                active(&ctx),
-                Some(0),
-                "round {round}: a render that read the older board set its header last"
-            );
-        }
+        core.downloads().board().set(running);
+        ctx.render();
+        assert_eq!(active(&ctx), Some(1), "running");
+        // Another task's render (the library's, the captions') is under way
+        // and has read the running board: what it will push.
+        let stale = ctx.header.get();
+        let under_way = lock(&ctx.rendering);
+        // The last download finishes; its push renders the page.
+        core.downloads().board().set(done);
+        let pushed = std::thread::spawn({
+            let ctx = ctx.clone();
+            move || ctx.render()
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        // The render under way pushes its older header, then ends.
+        ctx.header.set(stale);
+        drop(under_way);
+        pushed.join().unwrap();
+        assert_eq!(
+            active(&ctx),
+            Some(0),
+            "a render that read the older board set its header last"
+        );
     }
 }
