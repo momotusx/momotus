@@ -52,6 +52,13 @@ pub fn set_free_base(engine: &Engine, base: Option<u64>) {
     *lock(&engine.inner.free_base) = base;
 }
 
+/// What the space guard takes off `h`'s window budget now (`None`: no
+/// window), for a test that waits for the keeper's round instead of a time.
+pub fn shortfall(engine: &Engine, h: crate::TorrentHandle) -> Option<u64> {
+    let t = engine.torrent(h).ok()?;
+    lock(&t.window).map(|w| w.shortfall)
+}
+
 /// `h` stops as on a fatal write error (review r1 m5).
 pub async fn fail_torrent(engine: &Engine, h: crate::TorrentHandle) {
     let Ok(t) = engine.torrent(h) else { return };

@@ -832,9 +832,14 @@ async fn a_shortfall_shrinks_the_window_and_the_read_finishes() {
         w.engine.free().unwrap() >= RESERVE_BYTES,
         "free space came back"
     );
-    // The other app deletes its file: the window grows back to `W`.
+    // The other app deletes its file: the window grows back to `W` at the
+    // keeper's next round. Waited for, not slept on: a fixed 1.5 s assumed the
+    // round, and a loaded runner saw no growth at all (CI run 45868558365).
     test_hooks::set_free_base(&w.engine, Some(base + 6 * MIB + 32 * MIB));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    until("the keeper gave the budget back", || async {
+        test_hooks::shortfall(&w.engine, w.t) == Some(0)
+    })
+    .await;
     let held = Arc::new(AtomicU64::new(0));
     let watch = tokio::spawn({
         let (engine, t, held) = (w.engine.clone(), w.t, held.clone());
@@ -851,7 +856,10 @@ async fn a_shortfall_shrinks_the_window_and_the_read_finishes() {
     within(60, range.read_to_end(&mut rest)).await.unwrap();
     watch.abort();
     assert!(rest == w.movie(40 * MIB, len));
-    let max = held.load(Ordering::Relaxed);
+    // A read faster than the sampler's period leaves its growth for after
+    // it: nothing evicts under the budget once the read stops.
+    let after = w.stats().await.held_bytes.unwrap_or(0);
+    let max = held.load(Ordering::Relaxed).max(after);
     assert!(max > shrunk, "the window grew back: {max} after {shrunk}");
     let again = w.stats().await.refetched_bytes;
     assert!(again <= plan().ahead + MIB, "fetched again: {again}");
