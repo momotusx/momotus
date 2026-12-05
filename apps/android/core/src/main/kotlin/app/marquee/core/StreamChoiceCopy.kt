@@ -213,6 +213,9 @@ object StreamChoiceCopy {
     const val BEST_TV = "Best for this TV"
     const val BEST_PHONE = "Best for this phone"
 
+    /** The list's mark on the row that is the card's pick. */
+    const val BEST_PICK = "Best pick"
+
     /** The shortcuts under the card (plans/play-every-version.md 2f), in the core's order. */
     const val SMALLER = "Smaller file"
     const val SHARPER = "Sharper"

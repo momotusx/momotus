@@ -831,7 +831,8 @@ const minutesLeft = (ms: number) => `${Math.max(1, Math.ceil(ms / 60_000))} min 
 
 function versionCount(s: VersionsSnapshot | null): number | null {
   if (!s) return null;
-  const n = s.rows.length + (s.recommended ? 1 : 0);
+  // The list holds the pick's own row, so the card counts only when no listed row is marked.
+  const n = s.rows.length + (s.recommended && !s.rows.some((r) => r.pick) ? 1 : 0);
   return n || null;
 }
 

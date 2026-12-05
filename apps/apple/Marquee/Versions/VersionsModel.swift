@@ -25,7 +25,7 @@ final class VersionsModel {
         record.onSnapshot = { snapshot in
             guard snapshot.done, !said else { return }
             said = true
-            let listed = snapshot.rows.count + (snapshot.recommended == nil ? 0 : 1)
+            let listed = snapshot.rows.count + (snapshot.recommended == nil || snapshot.rows.contains { $0.pick == true } ? 0 : 1)
             let hidden = (snapshot.hidden?.byReason ?? []).map { "\($0.reason):\($0.count)" }.joined(separator: ",")
             // The title watched stays out of a shipped build's log; walk builds carry DEBUG and keep it.
             #if DEBUG

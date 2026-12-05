@@ -590,55 +590,32 @@ test.describe("Versions", () => {
     return { ...s, rows: [...fhd, ...hd], sections: [{ quality: "fhd", keys: fhd.map((r) => r.key) }, { quality: "hd", keys: hd.map((r) => r.key) }] };
   };
 
-  test("TV: a long open section is left by Left to its heading's Show fewer, then Left to Play; folding keeps the toggle in place", async ({ browser }) => {
-    const page = await device(browser, "tv", PORTS.bridge, { versions: longBest(100) });
-    // Stand in for Safari, which has no scroll anchoring: the page must place the toggle itself.
-    await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
-      const s = document.createElement("style");
-      s.textContent = "* { overflow-anchor: none !important; }";
-      document.head.append(s);
-    }));
-    await page.goto(path("tv"));
-    await firstRow(page);
-    // The section below open too, so the list stays long after a fold (no clamp hides a jump).
-    await page.locator('[data-f="fold:hd"]').dispatchEvent("click");
-    await expect(page.locator('[data-group="hd"] .vrow')).toHaveCount(40);
-    // Show all opens the section with the focus on its first row that was hidden.
-    await page.locator('[data-f="fold:fhd"]').focus();
-    await page.keyboard.press("Enter");
-    const fourth = await page.locator('[data-group="fhd"] .vrow').nth(3).getAttribute("data-f");
-    await expect.poll(() => focused(page)).toBe(fourth);
-    // Row 50: Left goes to the heading's Show fewer, Left again to Play.
-    const row50 = page.locator('[data-group="fhd"] .vrow').nth(49);
-    await row50.focus();
-    await page.keyboard.press("ArrowLeft");
-    await expect.poll(() => focused(page)).toBe("foldtop:fhd");
-    await page.keyboard.press("ArrowLeft");
-    await expect.poll(() => focused(page)).toBe("versions:play");
-    // Row 50 again: Left, then OK folds it (two presses). The heading stays where it was (no jump,
-    // whatever the browser's scroll anchoring) and the bottom toggle, focused, is in view under it.
-    await row50.focus();
-    await page.keyboard.press("ArrowLeft");
-    const heading = page.locator('[data-group="fhd"] .vghead');
-    const top = await heading.evaluate((e) => e.getBoundingClientRect().top);
-    await page.keyboard.press("Enter");
-    await expect.poll(() => focused(page)).toBe("fold:fhd");
-    await expect(page.locator('[data-group="fhd"] .vrow')).toHaveCount(3);
-    expect(Math.abs((await heading.evaluate((e) => e.getBoundingClientRect().top)) - top)).toBeLessThanOrEqual(1);
-    await expect(page.locator('[data-f="fold:fhd"]')).toBeInViewport();
-    await page.context().close();
+  test("every row of a long list is shown, with no fold to open (owner, 2026-12-05)", async ({ browser }) => {
+    for (const form of ["tv", "desktop"] as const) {
+      const page = await device(browser, form, PORTS.bridge, { versions: longBest(100) });
+      await page.goto(path(form));
+      await firstRow(page);
+      await expect(page.locator('[data-group="fhd"] .vrow')).toHaveCount(100);
+      await expect(page.locator('[data-group="hd"] .vrow')).toHaveCount(40);
+      await expect(page.locator('[data-f^="fold:"], [data-f^="foldtop:"]')).toHaveCount(0);
+      await page.context().close();
+    }
   });
 
-  test("desktop: Home from a row of an open section goes to its Show fewer; the heading keeps its name", async ({ browser }) => {
-    const page = await device(browser, "desktop", PORTS.bridge, { versions: longBest(20) });
-    await page.goto(path("desktop"));
+  test("the list marks the row that is the card's pick, once", async ({ browser }) => {
+    // The core lists the pick's own row among the others, flagged.
+    const marked = (s: VersionsSnapshot): VersionsSnapshot => {
+      const pick = s.recommended;
+      if (!pick || !s.done) return s;
+      const own = { ...pick, pick: true };
+      const rows = [own, ...s.rows.filter((r) => r.key !== pick.key)];
+      return { ...s, rows, sections: [{ quality: "fhd", keys: rows.map((r) => r.key) }] };
+    };
+    const page = await device(browser, "tv", PORTS.bridge, { versions: marked });
+    await page.goto(path("tv"));
     await firstRow(page);
-    await page.locator('[data-f="fold:fhd"]').click();
-    await expect(page.locator('[data-f="foldtop:fhd"]')).toHaveAccessibleName("Show fewer 1080p versions");
-    await expect(page.locator("#vg-fhd")).toHaveText(/^1080p\s*20$/);
-    await page.locator('[data-group="fhd"] .vrow').nth(12).focus();
-    await page.keyboard.press("Home");
-    await expect.poll(() => focused(page)).toBe("foldtop:fhd");
+    await expect(page.locator(".vrow .pick")).toHaveCount(1);
+    await expect(page.locator(".vrow .pick")).toHaveText("Best pick");
     await page.context().close();
   });
 

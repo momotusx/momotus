@@ -160,16 +160,18 @@ pub(crate) async fn versions(
     until(Duration::from_secs(25), || (!view.counting()).then_some(())).await;
     let counted_ms = ms(started.elapsed());
     let snapshot = view.snapshot();
-    let rows: Vec<Value> = snapshot
+    // The list holds the pick's own row; the card is added only when it does not.
+    let card = snapshot
         .recommended
         .iter()
+        .filter(|_| !snapshot.rows.iter().any(|r| r.pick));
+    let rows: Vec<Value> = card
+        .clone()
         .chain(&snapshot.rows)
         .map(|r| row(&view, r, &claimed))
         .collect();
     // Listed but in no row's chain: hidden by a gate.
-    let shown: std::collections::HashSet<String> = snapshot
-        .recommended
-        .iter()
+    let shown: std::collections::HashSet<String> = card
         .chain(&snapshot.rows)
         .flat_map(|r| view.candidates(&r.key))
         .map(|s| s.key)

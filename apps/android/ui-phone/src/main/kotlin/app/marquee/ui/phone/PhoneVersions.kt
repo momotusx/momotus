@@ -103,7 +103,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** How many rows of a group show before "Show all", as on the web. */
-private const val SHOWN = 3
+private const val SHOWN = 10_000 // every row (owner, 2026-12-05); the fold never shows
 
 /**
  * The ranked sources of one video on a phone (plans/android-design-v2.md 5.6, the web's v2

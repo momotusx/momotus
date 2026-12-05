@@ -20,7 +20,6 @@ struct VersionsScreen: View {
     @State private var undone = false
     @Environment(\.metrics) private var metrics
     @Environment(\.dismiss) private var dismiss
-    @State private var expanded: Set<String> = []
     /// The sections' keys as first shown, kept while over the player.
     @State private var held: [String: [String]] = [:]
     /// TV: the page enters on the pick's Play, or the empty state's first action.
@@ -243,26 +242,10 @@ struct VersionsScreen: View {
                         .accessibilityLabel("\(title), \(StreamChoice.counted("versions", section.rows.count))")
                         .accessibilityAddTraits(.isHeader)
                     }
-                    let open = expanded.contains(section.quality)
-                    ForEach(open ? section.rows : Array(section.rows.prefix(3))) { row in
+                    // Every row is listed (owner, 2026-12-05): no fold.
+                    ForEach(section.rows) { row in
                         VersionRowView(row: row, dimmed: VersionWords.dimmedStatus(snapshot?.empty?.kind)) { play(row.key) }
                         Rectangle().fill(Theme.Palette.line.opacity(0.6)).frame(height: 1)
-                    }
-                    if section.rows.count > 3 {
-                        Button {
-                            if open { expanded.remove(section.quality) } else { expanded.insert(section.quality) }
-                        } label: {
-                            Label {
-                                Text(open ? StreamChoice.words.page.showFewer : VersionWords.showAll(section.rows.count))
-                            } icon: {
-                                Glyph("chevron-down").rotationEffect(.degrees(open ? 180 : 0))
-                            }
-                        }
-                        .buttonStyle(.textLink)
-                        .textFont(Theme.type.callout, weight: .medium, relativeTo: .callout)
-                        .foregroundStyle(Theme.Palette.muted)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 14)
                     }
                 }
             }

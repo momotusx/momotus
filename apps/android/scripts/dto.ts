@@ -92,6 +92,8 @@ const DEFAULTED = new Map([
   // Zap (plans/zap.md 1.1): an older core and recorded traces send no dial; the core defaults to Near.
   ["Prefs.zapDial", "Dial.Near"],
   ["VersionRow.origin", "RowOrigin.Addon"],
+  // The row holding the core's pick (owner, 2026-12-05): an older core marks none.
+  ["VersionRow.pick", "false"],
   ["VersionsSnapshot.archive", "SourceRows(pending = false)"],
   // Nuvio plugins (4.4, 7.8): an older core runs none.
   ["VersionsSnapshot.plugins", "SourceRows(pending = false)"],

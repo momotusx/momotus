@@ -79,6 +79,7 @@
 .vrow .chips { display: flex; gap: 6px; min-width: 0; overflow: hidden; }
 .vrow .chips span { font: 600 var(--type-caption) / 1 var(--font-text); padding: 5px 8px; border-radius: var(--radius-s); box-shadow: inset 0 0 0 2px var(--line); white-space: nowrap; }
 .vrow .chips .lang { color: var(--muted); }
+.vrow .chips .pick, .vsheet-badges .chips .pick { color: inherit; }
 /* A dimmed row's why (a lock or a ban) is neutral, never a tone. */
 .vrow .st.line.why .tone { color: var(--muted); }
 /* A blocked list (the shared table's rows listed dimmed): the words drop to muted (4.5:1 or more) and the
