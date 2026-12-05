@@ -19,7 +19,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotSelected
@@ -422,74 +421,6 @@ class TvVersionsTest {
     }
 
     @Test
-    fun `an open section's heading holds Show fewer, Left from any of its rows reaches it, Left again Play`() {
-        // Told apart by their sizes: 1 GB to 8 GB.
-        val rows = (1..8).map { row("r$it", ReasonLine.Few(30 + it)).copy(sizeBytes = it * gib) }
-        show(snapshot(row("best", ReasonLine.Ready("TorBox", gib)), rows))
-        compose.onNode(hasScrollToKeyAction()).performScrollToKey("fold:group:best")
-        compose.onNodeWithContentDescription("Show all 8 Other good choices versions").requestFocus()
-        compose.onNodeWithContentDescription("Show all 8 Other good choices versions").performKeyInput {
-            pressKey(Key.DirectionCenter)
-        }
-        compose.waitForIdle()
-        println(
-            "open-dbg " +
-                compose
-                    .onAllNodes(
-                        androidx.compose.ui.test
-                            .hasContentDescription("1080p", substring = true),
-                    ).fetchSemanticsNodes()
-                    .map {
-                        "${it.config.getOrElseNullable(
-                            androidx.compose.ui.semantics.SemanticsProperties.ContentDescription,
-                        ) { null }} ${it.config.getOrElseNullable(
-                            androidx.compose.ui.semantics.SemanticsProperties.Focused,
-                        ) { null }}"
-                    },
-        )
-        // Focus goes to the 4th row, the first that was hidden.
-        compose.onNodeWithContentDescription("1080p, HDR, 4 GB").assertIsFocused()
-        press(Key.DirectionLeft)
-        compose.onNode(isFocused()).assertContentDescriptionEquals("Show fewer Other good choices versions")
-        press(Key.DirectionLeft)
-        compose.onNodeWithText("Play this version").assertIsFocused()
-        // Back into the list on the row it left, Left to the heading, OK folds: two presses from inside the section.
-        press(Key.DirectionRight)
-        compose.onNodeWithContentDescription("1080p, HDR, 4 GB").assertIsFocused()
-        press(Key.DirectionLeft)
-        press(Key.DirectionCenter)
-        compose.onNodeWithContentDescription("Show all 8 Other good choices versions").assertIsFocused()
-        compose.onAllNodesWithContentDescription("Show fewer Other good choices versions").assertCountEquals(0)
-    }
-
-    @Test
-    fun `from the 50th row of a 100-row section Left scrolls back to the heading, and OK folds it`() {
-        val rows = (1..100).map { row("r$it", ReasonLine.Few(30 + it)).copy(sizeBytes = it * gib) }
-        show(snapshot(row("best", ReasonLine.Ready("TorBox", gib)), rows))
-        compose.onNode(hasScrollToKeyAction()).performScrollToKey("fold:group:best")
-        compose.onNodeWithContentDescription("Show all 100 Other good choices versions").requestFocus()
-        compose.onNodeWithContentDescription("Show all 100 Other good choices versions").performKeyInput {
-            pressKey(Key.DirectionCenter)
-        }
-        compose.waitForIdle()
-        compose.onNode(hasScrollToKeyAction()).performScrollToKey("row:r50")
-        compose.onNodeWithContentDescription("1080p, HDR, 50 GB").requestFocus()
-        compose.onNodeWithContentDescription("1080p, HDR, 50 GB").assertIsFocused()
-        // The heading is out of composition this far down: Left brings it back and lands on it, never on Play.
-        compose.onAllNodesWithContentDescription("Show fewer Other good choices versions").assertCountEquals(0)
-        press(Key.DirectionLeft)
-        compose.waitUntil(5_000) {
-            compose
-                .onAllNodes(
-                    isFocused() and hasContentDescription("Show fewer Other good choices versions"),
-                ).fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-        press(Key.DirectionCenter)
-        compose.onNodeWithContentDescription("Show all 100 Other good choices versions").assertIsFocused()
-    }
-
-    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `a dimmed row keeps its words at 4_5 to 1, never under an alpha`() {
         val rows = listOf(row("a", ReasonLine.Few(31)))
@@ -785,11 +716,9 @@ class TvVersionsTest {
         val rows = (1..400).map { row("r$it", ReasonLine.Few(30)).copy(sizeBytes = it * gib) }
         val started = System.nanoTime()
         show(snapshot(row("best", ReasonLine.Ready("TorBox", gib)), rows))
-        compose.onNode(hasScrollToKeyAction()).performScrollToKey("fold:group:best")
-        compose.onNodeWithContentDescription("Show all 400 Other good choices versions").requestFocus()
-        compose.onNodeWithContentDescription("Show all 400 Other good choices versions").performKeyInput {
-            pressKey(Key.DirectionCenter)
-        }
+        // Every row is listed, with no fold: the 4th row is where the remote starts.
+        compose.onNode(hasScrollToKeyAction()).performScrollToKey("row:r4")
+        compose.onNodeWithContentDescription("1080p, HDR, 4 GB").requestFocus()
         compose.waitForIdle()
         val ms = (System.nanoTime() - started) / 1_000_000
         val composed =

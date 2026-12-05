@@ -614,8 +614,8 @@ test.describe("Versions", () => {
     const page = await device(browser, "tv", PORTS.bridge, { versions: marked });
     await page.goto(path("tv"));
     await firstRow(page);
-    await expect(page.locator(".vrow .pick")).toHaveCount(1);
-    await expect(page.locator(".vrow .pick")).toHaveText("Best pick");
+    await expect(page.locator(".vrow .bestpick")).toHaveCount(1);
+    await expect(page.locator(".vrow .bestpick")).toHaveText("Best pick");
     await page.context().close();
   });
 
