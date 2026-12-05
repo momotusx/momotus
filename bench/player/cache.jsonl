@@ -1,0 +1,4 @@
+{"commit":"530c6f1df","what":"time to bytes after a seek back past the 24 MiB memory cache and on re-entry, loopback origin with 250 ms time to first byte and 8 MiB/s, 48 MiB file, 1 MiB ranges; store false is the behaviour before this change","run":"1, store off first","store":false,"cold_head_ms":402,"seek_back_past_memory_ms":414,"reentry_head_ms":407,"reentry_head_index_resume_ms":1210}
+{"commit":"530c6f1df","run":"1, store off first","store":true,"cold_head_ms":507,"seek_back_past_memory_ms":12,"reentry_head_ms":263,"reentry_head_index_resume_ms":279,"note":"cold head 507 did not reproduce in run 2"}
+{"commit":"530c6f1df","run":"2, store on first","store":true,"cold_head_ms":410,"seek_back_past_memory_ms":7,"reentry_head_ms":259,"reentry_head_index_resume_ms":272}
+{"commit":"530c6f1df","run":"2, store on first","store":false,"cold_head_ms":404,"seek_back_past_memory_ms":413,"reentry_head_ms":412,"reentry_head_index_resume_ms":1218}

@@ -674,8 +674,11 @@ private func route(_ key: String, sub: UInt64 = 3) -> PlayRoute {
     // Downloads beside it (plans/offline-downloads.md 4.2).
     let downloads = CoreClient.downloadDirectory(in: data)
     #expect(downloads.lastPathComponent == "downloads" && downloads.deletingLastPathComponent().standardizedFileURL == data.standardizedFileURL)
+    // The stream cache beside them: what a link's playback read, bounded, never backed up.
+    let cache = CoreClient.streamCacheDirectory(in: data)
+    #expect(cache.lastPathComponent == "streamcache" && cache.deletingLastPathComponent().standardizedFileURL == data.standardizedFileURL)
     CoreClient.excludeFromBackup(dataDirectory: data)
-    for folder in [torrents, downloads] {
+    for folder in [torrents, downloads, cache] {
         let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey, .isDirectoryKey])
         #expect(values.isDirectory == true, "\(folder.lastPathComponent)")
         #expect(values.isExcludedFromBackup == true, "\(folder.lastPathComponent)")

@@ -162,7 +162,8 @@ private func snapshot(_ empty: EmptyVersions?, pick: VersionRow? = nil, done: Bo
     let pick = try #require(s.recommended)
     let smaller = try #require(s.smaller), sharper = try #require(s.sharper)
     let height = ["4K": 2160, "1440p": 1440, "1080p": 1080, "720p": 720, "SD": 480]
-    #expect(!s.rows.contains { $0.key == pick.key }, "the pick is never in the list")
+    // The list holds the pick's own row, marked (owner, 2026-12-05): the one row with `pick`.
+    #expect(s.rows.filter { $0.pick == true }.map(\.key) == [pick.key], "the pick is listed once, marked")
     #expect(try #require(smaller.sizeBytes) * 2 < (try #require(pick.sizeBytes)), "smaller is under half the pick's size")
     #expect(try #require(height[sharper.quality]) > (try #require(height[pick.quality])), "sharper is sharper than the pick")
     #expect(smaller.key != pick.key && sharper.key != pick.key)
@@ -176,13 +177,16 @@ private func snapshot(_ empty: EmptyVersions?, pick: VersionRow? = nil, done: Bo
     let s = try versions("shortcuts")
     let sections = VersionWords.sections(s)
     #expect(sections.map(\.title) == ["4K", "1080p", "720p and below"])
-    #expect(sections.map { $0.rows.map(\.key) } == [["bt:4k"], ["bt:1080b", "bt:1080c"], ["bt:720"]])
+    #expect(sections.map { $0.rows.map(\.key) } == [["bt:4k"], ["bt:pick", "bt:1080b", "bt:1080c"], ["bt:720"]])
     #expect(VersionWords.shortcuts(s).map(\.label) == ["Smaller file: 720p, 1.5 GB", "Sharper: 4K, 12 GB"])
     // Never the pick as a shortcut.
     var same = s
     same.smaller = s.recommended
     #expect(VersionWords.shortcuts(same).map(\.row.key) == ["bt:4k"])
+    // Every source is listed, no fold, and the marked pick counts once.
     #expect(VersionWords.count(s) == "5 versions")
+    #expect(VersionWords.badges(try #require(sections[1].rows.first)).first == .init(text: "Best pick", look: .plain))
+    #expect(VersionWords.badges(try #require(sections[1].rows.last)).map(\.text).contains("Best pick") == false)
     #expect(VersionWords.status(s) == nil)
     #expect(VersionWords.status(nil) == "Finding versions")
     #expect(VersionWords.status(snapshot(nil, pick: s.recommended, done: false)) == "Still looking for more versions")

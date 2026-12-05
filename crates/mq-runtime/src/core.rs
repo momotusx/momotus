@@ -1044,10 +1044,53 @@ impl Core {
             .get_or_try_init(|| async {
                 let server = StreamServer::start(self.http().clone()).await?;
                 server.set_logos(defaults::LOGOS);
+                #[cfg(not(target_arch = "wasm32"))]
+                self.open_block_store(&server);
                 Ok::<_, std::io::Error>(Arc::new(server))
             })
             .await?;
         Ok(server.clone())
+    }
+
+    /// The folder of the block store (plans/player-reports-picker.md Part 4),
+    /// beside the torrent folder so the apps keep it out of backups too.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn stream_cache_dir(&self) -> Option<PathBuf> {
+        Some(self.inner.torrent_dir.parent()?.join("streamcache"))
+    }
+
+    /// Gives the stream server its block store: what a link's playback read
+    /// stays on disk for later seeks and plays. Its size is a share of the
+    /// free space, small where the disk is (a Fire TV): at most 256 MiB under
+    /// 32 GiB free, else 1 GiB, and never more than an eighth of the free
+    /// space. None of it is written in Incognito or for a kids profile.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_block_store(&self, server: &StreamServer) {
+        let Some(dir) = self.stream_cache_dir() else {
+            return;
+        };
+        let free = self.free_bytes();
+        let cap: u64 = if free.is_some_and(|f| f >= 32 << 30) {
+            1 << 30
+        } else {
+            256 << 20
+        };
+        let budget = free.map_or(cap, |f| cap.min(f / 8));
+        match mq_server::DiskStore::open(dir, budget) {
+            Ok(store) => server.set_store(store),
+            Err(e) => tracing::warn!("stream block store is off: {e}"),
+        }
+    }
+
+    /// Deletes every kept block (sign-out, clear data).
+    pub(crate) fn clear_block_store(&self) {
+        // The wasm core (webOS) keeps nothing on disk.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(server) = self.inner.server.get() {
+            server.clear_store();
+        } else if let Some(dir) = self.stream_cache_dir() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     /// The embedded torrent engine, started on first use (full builds only).
@@ -1711,6 +1754,8 @@ impl Core {
             tracing::warn!("wipe downloads: {e}");
         }
         library.wipe()?;
+        // What the old owner watched leaves the disk with the rest.
+        self.clear_block_store();
         // Their Trakt rounds stop and their tokens leave memory: the new
         // owner is `default` again and must not go on with the old one's.
         for id in &ids {

@@ -24,6 +24,7 @@ use mq_streams::{DeviceCaps, ParsedStream};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 use stremio_core::types::addon::ExtraValue;
@@ -3071,6 +3072,27 @@ async fn resolve_next(
                         .clone()
                         .unwrap_or_else(|| format!("{}.mkv", target.video_id));
                     let probe = within_budget(&state, PROBE_TIMEOUT);
+                    // A link's bytes are counted from the first one, so the
+                    // loading screen shows live megabytes and speed.
+                    let received = Arc::new(AtomicU64::new(0));
+                    if matches!(upstream, Upstream::Http { .. }) {
+                        download_words(&state, &snapshot, run, &received);
+                    }
+                    // Incognito and kids profiles never leave their viewing on disk
+                    // (the wasm core keeps nothing on disk at all).
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let open = {
+                        let keep = !core.incognito() && !core.policy().kids();
+                        server.open_kept(
+                            upstream.clone(),
+                            &name,
+                            probe,
+                            &plays,
+                            keep,
+                            Some(received),
+                        )
+                    };
+                    #[cfg(target_arch = "wasm32")]
                     let open = server.open_for(upstream.clone(), &name, probe, &plays);
                     tokio::pin!(open);
                     // A link has no samples of its own: its words come when it
@@ -4430,6 +4452,51 @@ fn show_opening(state: &Mutex<State>, snapshot: &SharedObservable<PlaybackSnapsh
     };
     show_start(&mut s, opening);
     snapshot.set(s.snapshot.clone());
+}
+
+/// While the start is on, once a second: a link's (or a debrid file's)
+/// downloaded megabytes and speed as the loading words, from the counter the
+/// server adds to. Ends with the start (or the view).
+fn download_words(
+    state: &Arc<Mutex<State>>,
+    snapshot: &SharedObservable<PlaybackSnapshot>,
+    run: u64,
+    received: &Arc<AtomicU64>,
+) {
+    let (state, snapshot, received) = (Arc::downgrade(state), snapshot.clone(), received.clone());
+    mq_rt::spawn(async move {
+        let mut last = 0;
+        loop {
+            mq_rt::sleep(Duration::from_secs(1)).await;
+            let Some(state) = state.upgrade() else { return };
+            let total = received.load(Ordering::Relaxed);
+            let mut s = lock(&state);
+            if !current(&s, run) || s.snapshot.phase != PlaybackPhase::Resolving {
+                return;
+            }
+            let Some(start) = s.snapshot.start.as_mut() else {
+                return;
+            };
+            if total > 0 {
+                start.have_bytes = total;
+                start.bytes_per_s = total.saturating_sub(last);
+                start.caption = Some(downloading_words(total, start.bytes_per_s));
+                snapshot.set(s.snapshot.clone());
+            }
+            last = total;
+        }
+    });
+}
+
+/// "Downloading, 4.1 MB, 2.1 MB/s": what has come, and the speed while
+/// something comes.
+fn downloading_words(total: u64, rate: u64) -> String {
+    let words = format!("Downloading, {} MB", mb(total));
+    if rate == 0 {
+        words
+    } else {
+        format!("{words}, {} MB/s", mb(rate))
+    }
 }
 
 /// A source's share of its start done: the bytes of the start the player
@@ -8295,6 +8362,15 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_link_names_its_live_megabytes_and_speed() {
+        assert_eq!(
+            downloading_words(4_100_000, 2 << 20),
+            "Downloading, 4.1 MB, 2.1 MB/s"
+        );
+        assert_eq!(downloading_words(8_000_000, 0), "Downloading, 8 MB");
     }
 
     /// Plans/player-polish.md 1.3: one start's progress never goes back,

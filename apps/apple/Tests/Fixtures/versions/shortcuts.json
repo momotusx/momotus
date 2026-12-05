@@ -70,6 +70,36 @@
    "onDevice": null
   },
   {
+   "key": "bt:pick",
+   "quality": "1080p",
+   "features": [
+    "HDR10"
+   ],
+   "sizeBytes": 4294967296,
+   "status": {
+    "kind": "ready",
+    "service": "TorBox"
+   },
+   "via": "Sample Source",
+   "releaseName": "Sintel.2010.1080p.BluRay.mp4",
+   "languages": [
+    "en"
+   ],
+   "reasons": [],
+   "group": "best",
+   "failoverCount": 0,
+   "line": {
+    "kind": "ready",
+    "service": "TorBox",
+    "sizeBytes": 4294967296
+   },
+   "sourceClass": "swarm",
+   "bitrateMbps": null,
+   "score": null,
+   "onDevice": null,
+   "pick": true
+  },
+  {
    "key": "bt:1080b",
    "quality": "1080p",
    "features": [
@@ -223,6 +253,7 @@
   {
    "quality": "fhd",
    "keys": [
+    "bt:pick",
     "bt:1080b",
     "bt:1080c"
    ]

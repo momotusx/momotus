@@ -350,6 +350,12 @@ final class CoreClient {
         dataDirectory.appending(path: "torrents", directoryHint: .isDirectory)
     }
 
+    /// Where the core keeps the bytes of link playbacks for later seeks and plays: `streamcache` in its
+    /// data directory (mq-runtime `Core::stream_cache_dir`), at most 1 GiB.
+    nonisolated static func streamCacheDirectory(in dataDirectory: URL) -> URL {
+        dataDirectory.appending(path: "streamcache", directoryHint: .isDirectory)
+    }
+
     /// Where the core keeps downloads (plans/offline-downloads.md 4.2): `downloads` in its data directory.
     nonisolated static func downloadDirectory(in dataDirectory: URL) -> URL {
         dataDirectory.appending(path: "downloads", directoryHint: .isDirectory)
@@ -360,12 +366,16 @@ final class CoreClient {
         dataDirectory.appending(path: "incognito", directoryHint: .isDirectory)
     }
 
-    /// Torrent data is a cache, and downloads are videos the device can fetch again: both are made
+    /// Torrent data and the stream cache are caches, and downloads are videos the device can fetch again: all are made
     /// before the core opens and left out of iCloud and Time Machine backups (engine review r3 P3-9,
     /// plans/offline-downloads.md 4.2), and so is Incognito's folder, which no backup may keep. tvOS keeps the
     /// whole data directory under Caches already.
     nonisolated static func excludeFromBackup(dataDirectory: URL) {
-        for var folder in [torrentDirectory(in: dataDirectory), downloadDirectory(in: dataDirectory), incognitoDirectory(in: dataDirectory)] {
+        let folders = [
+            torrentDirectory(in: dataDirectory), streamCacheDirectory(in: dataDirectory),
+            downloadDirectory(in: dataDirectory), incognitoDirectory(in: dataDirectory),
+        ]
+        for var folder in folders {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
