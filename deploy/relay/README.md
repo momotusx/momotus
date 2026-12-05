@@ -148,6 +148,18 @@ The pull reads the server's backups with `sudo -n`. The narrowest rule for the a
 
 It writes `~/.local/share/momotus/relay-backups/pull.log` and shows a notification when the last good pull or the public health check is more than 48 hours old. The folder is excluded from Time Machine.
 
+## Error reports on the Mac
+
+The relay stores error reports (plans/error-reports.md) when its unit has `--reports`; `deploy.sh` installs `reports.py` beside it. Every morning at 07:30 the Mac reads the new groups and writes `~/.local/share/momotus/reports/<date>.md`:
+
+```sh
+sed -e "s|__REPO__|$PWD|" -e "s|__HOME__|$HOME|" -e "s|__SSH__|$MQ_RELAY_SSH|" \
+  deploy/relay/app.momotus.relay-reports.plist > ~/Library/LaunchAgents/app.momotus.relay-reports.plist
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/app.momotus.relay-reports.plist
+```
+
+The SSH account needs the one sudoers line from `reports.py`'s header. A night the read fails still writes a file that says so.
+
 ## Restore
 
 Momotus's instance below; another one has its own `<NAME>` in every path and unit name. An escrow instance (`--escrow`) needs its identity file restored too: without it the restored database opens no escrowed kit, and the relay refuses to start on another escrow key. After the restore, a signed-in device of each account checks its escrow (`escrow::ensure`): a kit the backup holds but the replayed roster dropped, or one put after the backup, shows as gone, and the device puts a new one. For the hour after the restart (`--new-generation`), a replay may drop the old escrowed kit (that history passed the rule once); after it, nothing a device sends may. Each such drop is logged as `escrow_dropped` with the account id (`journalctl -u <NAME>-relay | grep escrow_dropped`): the drill checks it, and one nobody expects is worth a look.

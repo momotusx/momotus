@@ -875,7 +875,10 @@ class PlaybackController(
                 ?.rendererFormatSupport
         val failure = classifyFailure(error.errorCode, cause?.responseCode, support)
         CoreLog.w("playback error ${error.errorCodeName} (format support ${support ?: "none"}): ${failure.message}")
-        failOver(playback, failure)
+        // The error's name and its cause's class reach the core, which keeps only those two tokens for an error
+        // report (plans/player-reports-picker.md R2); the player's own message can hold a title or a link.
+        val cause = error.cause?.javaClass?.simpleName?.takeIf { it.isNotEmpty() }
+        failOver(playback, failure, "${error.errorCodeName}${cause?.let { " cause=$it" }.orEmpty()}")
     }
 
     /** No picture came though the source had what one needs ([waitsForPicture]): a decode failure, in the same words. */
@@ -889,6 +892,7 @@ class PlaybackController(
     private fun failOver(
         playback: PlaybackView,
         failure: Failure,
+        detail: String = "",
     ) {
         lastPositionMs = player.currentPosition.coerceAtLeast(0L)
         handlingFailure = true
@@ -899,7 +903,7 @@ class PlaybackController(
         status = "${failure.message}, trying the next source"
         // While this source's key is still the view's: after the failover the delay would go to the next one.
         sendDelay()
-        playback.failOver(failure.message, playingAttempt, failure.kind.wire, failure.status)
+        playback.failOver("${failure.message} $detail".trim(), playingAttempt, failure.kind.wire, failure.status)
     }
 
     /**

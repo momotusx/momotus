@@ -980,10 +980,29 @@ impl State {
     /// pause inside one is wall time, not loading.
     fn stall_ends(&mut self, now: Instant) -> bool {
         if let Some((at, began)) = self.stall_from.take() {
-            let lasted = now.saturating_duration_since(began).min(STALL_MOVE);
+            let raw = now.saturating_duration_since(began);
+            // A pause inside a stall is wall time, not loading: not reported.
+            if stall_is_reportable(raw, self.paused) {
+                report_drop(
+                    Some("stall"),
+                    self.playing(),
+                    None,
+                    self.played_ms,
+                    Some(raw),
+                    "",
+                );
+            }
+            let lasted = raw.min(STALL_MOVE);
             self.stutter.push((at, lasted));
         }
         self.held() >= STALL_MOVE && self.stutter.len() > 1
+    }
+
+    /// The source playing now: the candidate the last start took.
+    fn playing(&self) -> Option<&ParsedStream> {
+        self.next
+            .checked_sub(1)
+            .and_then(|i| self.candidates.get(i))
     }
 
     /// The steady stalls that began within the last `STUTTER_WINDOW` of
@@ -1360,6 +1379,7 @@ impl PlaybackView {
         .then(|| lock(&self.state).lease.as_ref()?.source_failure())
         .flatten();
         let (kind, status) = fault.map_or((kind, status), |(k, s)| (Some(k), s));
+        let player_said = error;
         let error = mq_server::failure_words(kind, status, error);
         let error = error.as_str();
         // A download's own file that fails goes on to the same version
@@ -1416,18 +1436,14 @@ impl PlaybackView {
             // P2-2).
             let decode = kind == Some("decode") && !s.progressed;
             // A decoder that cannot play a file on this device is ours to
-            // fix: one report per decode failure (plans/error-reports.md 2).
-            if kind == Some("decode")
+            // fix, and so is a source that dropped after it had played: one
+            // report each (plans/player-reports-picker.md R1). A failure
+            // before it played is in the `failed()` report when every source
+            // fails.
+            if (kind == Some("decode") || progressed)
                 && let Some(stream) = &failed
             {
-                let mut report =
-                    mq_reports::Report::new(mq_reports::Kind::Playback, mq_library::hlc::now_ms());
-                report.context = Some(mq_reports::Context {
-                    failure_kind: Some("decode".into()),
-                    ..Default::default()
-                });
-                report.attempts = vec![report_attempt(stream, kind, status)];
-                crate::reports::push(report);
+                report_drop(kind, Some(stream), status, s.played_ms, None, player_said);
             }
             // An audio output that failed on the version's own bitstream (a
             // format this device passes through, E-AC-3 to a receiver that
@@ -2055,6 +2071,9 @@ fn spawn_resolve(
 /// A playing source's stall must last this long before it moves on, or
 /// before "Choose another version" shows over the frame (2e).
 const STALL_MOVE: Duration = Duration::from_secs(30);
+/// A stall this long is an error report: a viewer saw the picture stop
+/// (plans/player-reports-picker.md R6).
+const STALL_REPORT: Duration = Duration::from_secs(8);
 /// The steady stalls that began within this much playback progress count
 /// toward `STALL_MOVE` together (plans/stream-ranking.md 10).
 const STUTTER_WINDOW: Duration = Duration::from_secs(60);
@@ -2113,9 +2132,19 @@ async fn watch_stall(m: Mover, stall: Stalled) {
                 && s.pick
                     .as_ref()
                     .is_some_and(|p| p.recommended() && p.next_version(&s.tried, None).is_some());
-            let Some(stream) = playing.filter(|_| moves) else {
+            let Some(stream) = playing.clone().filter(|_| moves) else {
                 if !s.snapshot.choose_another {
                     s.snapshot.choose_another = true;
+                    // The viewer sits at a frozen frame with a button: one
+                    // report for this stall (plans/player-reports-picker.md R7).
+                    report_drop(
+                        Some("stall"),
+                        playing.as_ref(),
+                        None,
+                        s.played_ms,
+                        Some(stall.wait.max(STALL_REPORT)),
+                        "",
+                    );
                     m.snapshot.set(s.snapshot.clone());
                 }
                 return;
@@ -2135,6 +2164,14 @@ async fn watch_stall(m: Mover, stall: Stalled) {
             let mut s = lock(&state);
             if s.stall == stall.generation && !s.snapshot.choose_another {
                 s.snapshot.choose_another = true;
+                report_drop(
+                    Some("stall"),
+                    Some(&stream),
+                    None,
+                    s.played_ms,
+                    Some(stall.wait.max(STALL_REPORT)),
+                    "",
+                );
                 m.snapshot.set(s.snapshot.clone());
             }
         }
@@ -2236,6 +2273,21 @@ fn move_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) {
             return;
         }
         s.stall_moved = true;
+        // The stall that moved the version on is over for the stutter count
+        // too; it is reported here, once.
+        let lasted = s
+            .stall_from
+            .take()
+            .map_or(stall.wait, |(_, began)| began.elapsed())
+            .max(STALL_REPORT);
+        report_drop(
+            Some("stall"),
+            s.playing(),
+            None,
+            s.played_ms,
+            Some(lasted),
+            "",
+        );
         s.run += 1;
         release_all(&mut s);
         let stalled = s
@@ -2304,6 +2356,20 @@ impl Drop for PlaybackView {
         let sample = {
             let mut s = lock(&self.state);
             let sample = take_http_sample(&mut s);
+            // Left at a frozen frame: the stall they sat through is a report.
+            if let Some((_, began)) = s.stall_from.take()
+                && stall_is_reportable(began.elapsed(), s.paused)
+                && !s.closed
+            {
+                report_drop(
+                    Some("stall"),
+                    s.playing(),
+                    None,
+                    s.played_ms,
+                    Some(began.elapsed()),
+                    "",
+                );
+            }
             s.closed = true;
             #[cfg(feature = "torrent")]
             s.closing.cancel();
@@ -2535,6 +2601,117 @@ fn report_attempt(
             .first()
             .and_then(|a| serde_json::to_value(a).ok())
             .and_then(word),
+    }
+}
+
+/// Whether a stall that lasted `raw` is a report: long enough, and not a
+/// pause inside it (wall time, not loading).
+fn stall_is_reportable(raw: Duration, paused: bool) -> bool {
+    raw >= STALL_REPORT && !paused
+}
+
+/// A drop in the middle of a play, or a stall a viewer sat through, as a
+/// `playback` report: classes and buckets only, never the player's own
+/// text, a title or a link (plans/player-reports-picker.md R1 to R4). Takes
+/// plain values, never the view's state: callers hold its lock. `kind` is
+/// closed to the words below. Never in Incognito (`reports::push` drops it).
+fn report_drop(
+    kind: Option<&str>,
+    stream: Option<&ParsedStream>,
+    status: Option<u16>,
+    played_ms: u64,
+    stalled: Option<Duration>,
+    player_said: &str,
+) {
+    crate::reports::push(drop_report(
+        kind,
+        stream,
+        status,
+        played_ms,
+        stalled,
+        player_said,
+    ));
+}
+
+fn drop_report(
+    kind: Option<&str>,
+    stream: Option<&ParsedStream>,
+    status: Option<u16>,
+    played_ms: u64,
+    stalled: Option<Duration>,
+    player_said: &str,
+) -> mq_reports::Report {
+    const KINDS: [&str; 9] = [
+        "stall",
+        "http",
+        "network",
+        "timeout",
+        "decode",
+        "picture",
+        "audio",
+        "unreadable",
+        "ended",
+    ];
+    let kind = kind.filter(|k| KINDS.contains(k)).unwrap_or("other");
+    let mut report = mq_reports::Report::new(mq_reports::Kind::Playback, mq_library::hlc::now_ms());
+    report.context = Some(mq_reports::Context {
+        failure_kind: Some(kind.into()),
+        ..Default::default()
+    });
+    let mut words = drop_words(played_ms, stalled);
+    if let Some(code) = player_code(player_said) {
+        words.push_str(", player ");
+        words.push_str(&code);
+    }
+    report.message = Some(words);
+    report.attempts = stream
+        .map(|s| report_attempt(s, Some(kind), status))
+        .into_iter()
+        .collect();
+    report
+}
+
+/// The two closed tokens of a player's error text: a Media3 `ERROR_CODE_...`
+/// name and a `cause=ClassName`. Nothing else of what a player writes (it
+/// can hold a title or a link) goes into a report
+/// (plans/player-reports-picker.md R2).
+fn player_code(said: &str) -> Option<String> {
+    let token = |start: usize, ok: fn(char) -> bool, max: usize| -> String {
+        said[start..]
+            .chars()
+            .take_while(|&c| ok(c))
+            .take(max)
+            .collect()
+    };
+    let code = said
+        .find("ERROR_CODE_")
+        .map(|at| token(at, |c| c.is_ascii_uppercase() || c == '_', 48));
+    let cause = said
+        .find("cause=")
+        .map(|at| token(at + 6, |c| c.is_ascii_alphabetic(), 40))
+        .filter(|c| !c.is_empty());
+    match (code, cause) {
+        (None, None) => None,
+        (Some(code), None) => Some(code),
+        (None, Some(cause)) => Some(format!("cause {cause}")),
+        (Some(code), Some(cause)) => Some(format!("{code} cause {cause}")),
+    }
+}
+
+/// How long it had played and how long it stood still, in buckets, so
+/// repeats merge into one group (the queue folds digits, not ranges).
+fn drop_words(played_ms: u64, stalled: Option<Duration>) -> String {
+    let played = match played_ms / 60_000 {
+        0 => "under 1 min",
+        1..=4 => "1 to 5 min",
+        5..=19 => "5 to 20 min",
+        _ => "over 20 min",
+    };
+    match stalled.map(|d| d.as_secs()) {
+        None => format!("dropped after {played} played"),
+        Some(0..=14) => format!("dropped after {played} played, stalled 8 to 15 s"),
+        Some(15..=29) => format!("dropped after {played} played, stalled 15 to 30 s"),
+        Some(_) => format!("dropped after {played} played, stalled 30 s or more"),
     }
 }
 
@@ -6499,6 +6676,69 @@ mod tests {
         s.last = Some((30_000, 100_000));
         s.snapshot.phase = PlaybackPhase::Resolving;
         assert!(!plays_on(&s), "another start");
+    }
+
+    /// A drop in the middle of a play is a `playback` report with a closed
+    /// kind and bucketed numbers, never the player's own words, so two
+    /// drops that differ in seconds are one group
+    /// (plans/player-reports-picker.md R1 to R4).
+    #[test]
+    fn a_drop_report_holds_a_closed_kind_and_buckets() {
+        let drop = |kind, played_ms, stalled| {
+            drop_report(kind, None, None, played_ms, stalled, "")
+                .message
+                .expect("a drop says what happened")
+        };
+        let report = drop_report(Some("timeout"), None, None, 7 * 60_000, None, "");
+        assert_eq!(report.kind, mq_reports::Kind::Playback);
+        let context = report.context.expect("a context");
+        assert_eq!(context.failure_kind.as_deref(), Some("timeout"));
+        // A kind outside the closed set (a client's own words) becomes `other`.
+        let report = drop_report(Some("Boom at The Matrix.mkv"), None, None, 0, None, "");
+        assert_eq!(
+            report.context.and_then(|c| c.failure_kind).as_deref(),
+            Some("other")
+        );
+        assert_eq!(drop(None, 90_000, None), "dropped after 1 to 5 min played");
+        // The same bucket for 8 s and 14 s of stall, another for 31 s.
+        let short = drop(Some("stall"), 600_000, Some(Duration::from_secs(8)));
+        assert_eq!(
+            short,
+            drop(Some("stall"), 600_000, Some(Duration::from_secs(14)))
+        );
+        assert_ne!(
+            short,
+            drop(Some("stall"), 600_000, Some(Duration::from_secs(31)))
+        );
+        assert!(short.ends_with("stalled 8 to 15 s"));
+    }
+
+    /// Of what a player writes only the Media3 error name and the cause's
+    /// class name reach a report: a title or a link in the same text does not.
+    #[test]
+    fn a_report_keeps_only_the_players_closed_tokens() {
+        let said = "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT cause=SocketTimeoutException \
+                    reading https://host/The.Matrix.1999.1080p.mkv";
+        let words = drop_report(Some("timeout"), None, None, 0, None, said)
+            .message
+            .expect("words");
+        assert!(words.ends_with(
+            "player ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT cause SocketTimeoutException"
+        ));
+        assert!(!words.contains("Matrix") && !words.contains("http"));
+        assert_eq!(player_code("no tokens here, The Matrix"), None);
+    }
+
+    /// A stall is a report from `STALL_REPORT` on, and never a pause's wall
+    /// time.
+    #[test]
+    fn only_a_long_unpaused_stall_is_a_report() {
+        assert!(!stall_is_reportable(
+            STALL_REPORT - Duration::from_millis(1),
+            false
+        ));
+        assert!(stall_is_reportable(STALL_REPORT, false));
+        assert!(!stall_is_reportable(STALL_MOVE, true));
     }
 
     /// A stutter through `State::stall_begins` and `stall_ends` on a

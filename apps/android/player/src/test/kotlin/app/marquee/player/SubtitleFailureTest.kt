@@ -722,6 +722,24 @@ class SubtitleFailureTest {
     }
 
     @Test
+    fun `a failure sends the error's name and its cause's class for the core's report, and no link`() {
+        val (player, controller) = open()
+        player.fail(httpError("http://127.0.0.1:7780/The.Matrix.1999.1080p.mkv", 502))
+        until("the failure goes to the core") { failOvers().size == 1 }
+        val error =
+            failOvers()
+                .last()["command"]!!
+                .jsonObject["error"]
+                ?.jsonPrimitive
+                ?.content
+                .orEmpty()
+        assertTrue("ERROR_CODE_IO_BAD_HTTP_STATUS" in error, error)
+        assertTrue("cause=InvalidResponseCodeException" in error, error)
+        assertTrue("Matrix" !in error && "http://" !in error, error)
+        controller.release()
+    }
+
+    @Test
     fun `a Try again the core took says Trying again, also when the play fails again at once`() {
         val (_, controller) = open()
         push(snapshot(phase = "failed"))

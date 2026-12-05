@@ -24,12 +24,20 @@ object Reports {
     val started: Boolean
         get() = ::crashes.isInitialized
 
+    private var incognito: () -> Boolean = { false }
+
+    /** A video is (or is no longer) playing: the mark that tells the next launch the process ended there. */
+    fun markPlaying(playing: Boolean) {
+        if (started) crashes.markPlaying(playing, incognito())
+    }
+
     fun start(
         context: Context,
         session: CoreSession,
         incognito: () -> Boolean,
     ) {
         crashes = CrashReports(context).also { it.installHandler(incognito) }
+        this.incognito = incognito
         if (!BuildConfig.REPORTS) return
         val form = FormFactor.detect(context, null)
         session.onAttached = {
