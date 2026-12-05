@@ -105,7 +105,11 @@ class CrashReports(
      */
     suspend fun deliver(client: CoreClient) {
         val records =
-            if (sdk >= Build.VERSION_CODES.R) newExitRecords() else listOfNotNull(takeEndedMark())
+            if (sdk >= Build.VERSION_CODES.R && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                newExitRecords()
+            } else {
+                listOfNotNull(takeEndedMark())
+            }
         if (off) {
             deletePending()
             return
