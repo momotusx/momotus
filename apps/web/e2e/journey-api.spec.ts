@@ -1476,7 +1476,7 @@ test("Start over leaves the history entry once the play has started", async ({ b
 test("TV: Versions keeps the focused row on Back, and when better rows arrive", async ({ browser }) => {
   const { context, page: p, view } = await page(browser, { width: 1920, height: 1080 });
   await p.goto("/title/movie/mqjv/versions/mqjv?form=tv");
-  await expect(p.locator(".vrow")).toHaveCount(3, { timeout: 30_000 });
+  await expect(p.locator(".vrow")).toHaveCount(5, { timeout: 30_000 });
   await expect(p.locator(".vstatus")).toHaveText("", { timeout: 30_000 });
   // Every row is listed (no fold): play the third, Back, and the focus is on that row.
   const third = await p.locator(".vrow").nth(2).getAttribute("data-f");

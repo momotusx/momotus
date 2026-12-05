@@ -436,7 +436,6 @@ test("Versions over a binge play: it shares the play's versions view, its order 
   expect(await order()).toEqual(["0", "1", "2"]);
   flip = true;
   repush("versions");
-  await page.locator('[data-f^="fold:"]').first().click();
   await expect.poll(order).toEqual(["0", "1", "2", "new", "pick"]);
   await expect(page.locator(".pick h2")).toHaveText("SD");
   // A reload on the layer: no entry of ours under it, so Back closes it in place and stays on the play,

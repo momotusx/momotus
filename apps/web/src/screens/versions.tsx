@@ -122,7 +122,7 @@ function Badges(props: { row: VersionRow }) {
       <span class="q">{qualityCell(props.row.quality)}</span>
       <span class="chips">
         <Show when={props.row.pick}>
-          <span class="lang pick">{bestPick}</span>
+          <span class="bestpick">{bestPick}</span>
         </Show>
         <Show when={props.row.group === "otherLanguages" && languages(props.row)}>{(l) => <span class="lang">{l()}</span>}</Show>
         <For each={props.row.features}>{(f) => <span>{f}</span>}</For>
