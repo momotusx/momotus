@@ -140,6 +140,11 @@ def hour(ms: int) -> str:
 def line(group: dict) -> str:
     report = group["body"].get("report", {})
     place = report.get("where") or (report.get("stack") or [""])[0]
+    if not place:
+        # A playback report has no code location: what failed and on which kind of source.
+        attempt = (report.get("attempts") or [{}])[0]
+        parts = [(report.get("context") or {}).get("failureKind", ""), *(str(v) for v in attempt.values())]
+        place = " ".join(p for p in parts if p)
     return (
         f"`{group['grp']}` {group['kind']} x{group['count']} ({group['batches']} batches) "
         f"{'/'.join(group['apps'])} {', '.join(group['versions'])}: {report.get('message', '')} @ {place}"
@@ -255,6 +260,11 @@ def self_test() -> None:
         new = page.split("## New")[1].split("## More")[0]
         assert "`aaaa`" in new and "`bbbb`" in new and "`wwww`" not in new, page
         assert "`wwww`" in page.split("## Walk and debug builds")[1]
+        # A playback report names its failure kind and its source's class where a panic names its code.
+        playback = {"report": {"kind": "playback", "message": "dropped after 5 to 20 min played",
+                               "context": {"failureKind": "timeout"}, "attempts": [{"source": "torrent", "failure": "timeout"}]}}
+        text = line({"grp": "pppp", "kind": "playback", "count": 1, "batches": 1, "apps": ["android"], "versions": ["1.0"], "body": playback})
+        assert "@ timeout torrent timeout" in text, text
         # The next night: aaaa more than doubled, bbbb is known, nothing new.
         later = now + dt.timedelta(days=1)
         grown = [got[0], dict(groups["aaaa"], count=11), dict(groups["bbbb"])]

@@ -28,6 +28,8 @@ import java.io.File
  */
 class CrashReports(
     context: Context,
+    /** The Android version; a parameter so the API 30 split tests without a device. */
+    private val sdk: Int = Build.VERSION.SDK_INT,
 ) {
     private val prefs = context.getSharedPreferences("reports", Context.MODE_PRIVATE)
     private val pending = File(context.noBackupFilesDir, "reports-pending")
@@ -49,6 +51,8 @@ class CrashReports(
     fun installHandler(incognito: () -> Boolean) {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            // The crash has its own file: the "ended while playing" mark must not make a second report of it.
+            runCatching { prefs.edit().remove(PLAYING).commit() }
             runCatching { if (!off) writePending(thread.name, error, incognito()) }
             previous?.uncaughtException(thread, error)
         }
@@ -65,6 +69,32 @@ class CrashReports(
         file.writeText(jvmReport(thread, error, System.currentTimeMillis(), incognito).toString())
     }
 
+    /**
+     * Below API 30 the system keeps no exit record, so a process killed in the middle of a video (a stick short of
+     * memory) leaves no trace. A mark kept while a video plays, cleared when it stops or the player closes, tells
+     * the next launch it ended there (plans/player-reports-picker.md R8). No mark on API 30+ (the exit records
+     * cover it), with reports off, or in Incognito.
+     */
+    fun markPlaying(
+        playing: Boolean,
+        incognito: Boolean,
+    ) {
+        val edit = prefs.edit()
+        if (playing && sdk < Build.VERSION_CODES.R && !off && !incognito) {
+            if (!prefs.contains(PLAYING)) edit.putLong(PLAYING, System.currentTimeMillis())
+        } else {
+            edit.remove(PLAYING)
+        }
+        edit.apply()
+    }
+
+    /** The mark a launch finds, removed; a `playback` report when the last run ended while playing. */
+    private fun takeEndedMark(): Map<String, JsonElement>? {
+        val at = prefs.getLong(PLAYING, 0L).takeIf { it > 0L && sdk < Build.VERSION_CODES.R }
+        prefs.edit().remove(PLAYING).apply()
+        return at?.let { mapOf("report" to endedReport(it)) }
+    }
+
     private fun deletePending() {
         pending.listFiles()?.forEach { it.delete() }
     }
@@ -74,7 +104,8 @@ class CrashReports(
      * core took it. Runs off the main thread.
      */
     suspend fun deliver(client: CoreClient) {
-        val records = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) newExitRecords() else emptyList()
+        val records =
+            if (sdk >= Build.VERSION_CODES.R) newExitRecords() else listOfNotNull(takeEndedMark())
         if (off) {
             deletePending()
             return
@@ -142,6 +173,7 @@ class CrashReports(
     companion object {
         private const val OFF = "off"
         private const val EXIT_SEEN = "exitSeen"
+        private const val PLAYING = "playingSince"
         private const val MAX_PENDING = 30
     }
 }
@@ -233,6 +265,18 @@ fun exitReport(
         }
     }
 }
+
+/**
+ * The run that ended while a video was playing, for a device with no exit records: a `playback` report with the
+ * closed kind `ended`, no title and no cause (none is known).
+ */
+fun endedReport(playingSince: Long): JsonObject =
+    buildJsonObject {
+        put("kind", "playback")
+        put("at", playingSince)
+        put("message", "the app ended while a video was playing, no crash seen")
+        put("context", buildJsonObject { put("failureKind", "ended") })
+    }
 
 /** The `"main"` thread's `at ...` lines from an ANR trace, without the `at `, at most [MAX_FRAMES]. */
 fun mainThreadFrames(trace: String): List<String> {
