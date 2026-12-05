@@ -509,6 +509,16 @@ class VersionsCopyTest {
     }
 
     @Test
+    fun `the row that is the card's pick wears Best pick first and counts once`() {
+        val pick = row().copy(pick = true)
+        assertEquals("Best pick" to Look.Plain, VersionsCopy.badges(pick).first().let { it.text to it.look })
+        assertFalse(VersionsCopy.badges(row()).any { it.text == "Best pick" })
+        // The list holds the pick's own row, so the card is not counted a second time (owner, 2026-12-05).
+        assertEquals(2, VersionsCopy.listed(snapshot(recommended = pick).copy(rows = listOf(pick, row()))))
+        assertEquals(2, VersionsCopy.listed(snapshot(recommended = row()).copy(rows = listOf(row()))))
+    }
+
+    @Test
     fun `badges follow Apple's row - the quality filled, one video and one audio format`() {
         val badges = { features: List<String> ->
             VersionsCopy.badges(row(features = features)).map { it.text to it.look }
