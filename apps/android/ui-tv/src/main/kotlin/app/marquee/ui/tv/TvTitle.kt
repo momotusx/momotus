@@ -10,6 +10,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -602,13 +603,17 @@ private fun Info(
         // (or from Play when the synopsis fits) reaches them.
         Genres(header, details, onGenre)
         details.description?.let { Synopsis(it) }
-        Row(
+        // A wrapping row in one focus group: a Resume pill, Start over, and Remove from Continue Watching make it
+        // longer than the column on a Fire TV with a cover, and a plain Row squeezed Versions, Watched and the rest
+        // out of sight (owner, 2026-12-05). One group, one memory (ACTIONS): Down from Play reaches the second line.
+        FlowRow(
             Modifier
                 .padding(top = Marquee.space.xs)
                 .focusProperties { enter = { focus.rowEntry(ACTIONS) ?: FocusRequester.Default } }
                 .focusGroup(),
             horizontalArrangement = Arrangement.spacedBy(Marquee.space.m),
-            verticalAlignment = Alignment.Top,
+            verticalArrangement = Arrangement.spacedBy(Marquee.space.m),
+            itemVerticalAlignment = Alignment.Top,
         ) {
             // One button for every state, so its node survives the addons answering. Play may turn inert (a
             // state whose only way on is Back), and an inert Play takes no focus: the first focus passes it by.
