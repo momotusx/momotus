@@ -234,7 +234,8 @@ pub struct StartProgress {
     /// on from where the last one got), never 1 before `ready`.
     pub progress: f32,
     /// The core's words once a stage takes long: "Getting the file's
-    /// details", "Finding peers, 3 so far", "Buffering, 4.1 of 8.4 MB";
+    /// details", "Finding peers, 3 so far", "Buffering, 4.1 of 8.4 MB, 2.1 MB/s"
+    /// (live, as soon as the swarm has sent a byte of the start);
     /// "Trying source 2 of 3" as a next source starts. Null otherwise.
     pub caption: Option<String>,
 }
@@ -4378,6 +4379,9 @@ fn show_start(s: &mut State, x: Sample) {
         return;
     };
     start.caption = match x.stage {
+        // Real numbers show at once, live: what the swarm sent of the start
+        // the player needs, and how fast (owner, 2026-12-05).
+        StartStage::Buffering if x.need > 0 => Some(buffering_words(&x)),
         _ if !long => (start.source > 1)
             .then(|| format!("Trying source {} of {}", start.source, start.sources)),
         StartStage::Details => Some("Getting the file's details".into()),
@@ -4386,7 +4390,7 @@ fn show_start(s: &mut State, x: Sample) {
         // The engine counts nothing once a range of the file was Ready (a
         // later start of the same file): no numbers then.
         StartStage::Buffering if x.need == 0 => Some("Buffering".into()),
-        StartStage::Buffering => Some(format!("Buffering, {} of {} MB", mb(x.have), mb(x.need))),
+        StartStage::Buffering => Some("Buffering".into()),
         StartStage::Opening => Some("Opening the video".into()),
     };
     start.progress = (base + (START_MAX - base) * start_share(&x)).max(start.progress);
@@ -4428,18 +4432,26 @@ fn show_opening(state: &Mutex<State>, snapshot: &SharedObservable<PlaybackSnapsh
     snapshot.set(s.snapshot.clone());
 }
 
-/// A source's share of its start done: peers 15 % (8 or more, as Stremio
-/// counts them), the start's bytes 75 % and the speed 5 % (1 MiB/s or
-/// more) once the details are in, which count 5 %.
+/// A source's share of its start done: the bytes of the start the player
+/// needs that have arrived, and nothing else. Peers, speed and the details
+/// are no progress (a made-up head start jumped the bar by 5 % at once);
+/// where nothing is counted (a link, a file that was Ready once) the share
+/// is 0 and the player's own buffer fills the bar from there.
 fn start_share(x: &Sample) -> f32 {
-    let part = |have: u64, full: u64| (have as f32 / full.max(1) as f32).min(1.0);
-    match x.stage {
-        StartStage::Details => 0.0,
-        _ => {
-            0.05 + 0.15 * part(x.peers.into(), 8)
-                + 0.75 * part(x.have, x.need)
-                + 0.05 * part(x.rate, 1 << 20)
-        }
+    if x.need == 0 {
+        return 0.0;
+    }
+    (x.have as f32 / x.need as f32).min(1.0)
+}
+
+/// "Buffering, 4.1 of 8.4 MB, 2.1 MB/s": what has come, and the speed while
+/// something comes.
+fn buffering_words(x: &Sample) -> String {
+    let words = format!("Buffering, {} of {} MB", mb(x.have), mb(x.need));
+    if x.rate == 0 {
+        words
+    } else {
+        format!("{words}, {} MB/s", mb(x.rate))
     }
 }
 
@@ -8310,7 +8322,7 @@ mod tests {
             (
                 1,
                 at(Buffering, 6, 4_100_000, 2 << 20),
-                Some("Buffering, 4.1 of 8.4 MB"),
+                Some("Buffering, 4.1 of 8.4 MB, 2.1 MB/s"),
             ),
             (
                 1,
@@ -8320,7 +8332,7 @@ mod tests {
             (
                 1,
                 at(Buffering, 20, 8_400_000, 9 << 20),
-                Some("Buffering, 8.4 of 8.4 MB"),
+                Some("Buffering, 8.4 of 8.4 MB, 9.4 MB/s"),
             ),
         ];
         let mut seen: Vec<f32> = Vec::new();
@@ -8334,7 +8346,9 @@ mod tests {
         }
         assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
         assert_eq!(seen[4], seen[3], "fewer peers and no speed: held");
-        assert!(seen[3] > seen[2] && seen[2] > seen[1], "{seen:?}");
+        // Only real bytes move the bar: details, peers and speed do not.
+        assert!(seen[..3].iter().all(|p| *p == 0.0), "{seen:?}");
+        assert!(seen[3] > seen[2], "{seen:?}");
         let last = seen[5];
         assert!(last > 0.9 && last < 1.0, "{last}");
         // The next source goes on from there and says which it is.
