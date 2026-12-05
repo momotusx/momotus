@@ -62,4 +62,10 @@ host: string | null,
 /**
  * "Internet Archive" on an Archive row; null for an addon's row.
  */
-sourceName: string | null, };
+sourceName: string | null, 
+/**
+ * The row holds the core's pick (its own source or a failover): the
+ * card shows the pick and the list marks this row as the same entry
+ * (owner, 2026-12-05). Only `rows` and `plugins.rows` carry it set.
+ */
+pick: boolean, };

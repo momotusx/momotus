@@ -211,9 +211,8 @@ async fn settled(core: &Core, params: VersionsParams) -> VersionsView {
 /// The plugins' rows the view lists: its section and, with no addon row,
 /// the pick.
 fn plugin_rows(view: &VersionsView) -> usize {
-    let s = view.snapshot();
-    let pick = s.recommended.filter(|r| r.origin == RowOrigin::Plugin);
-    s.plugins.rows.len() + usize::from(pick.is_some())
+    // The pick's own row is listed, marked, so it counts with the rest.
+    view.snapshot().plugins.rows.len()
 }
 
 /// The plugin defaults in `defaultAddons`, with their state.

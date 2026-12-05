@@ -220,7 +220,11 @@ async fn a_torrent_the_check_finds_cached_is_ready_before_done() {
     assert_eq!(best.source_class, SourceClass::Ready);
     // The other one is not cached: the engine fetches it, else the
     // service has to download it first.
-    let other = s.rows.first().unwrap_or_else(|| panic!("one row: {s:?}"));
+    let other = s
+        .rows
+        .iter()
+        .find(|r| !r.pick)
+        .unwrap_or_else(|| panic!("one other row: {s:?}"));
     let expected = if core.has_engine() {
         SourceClass::Swarm
     } else {
@@ -374,15 +378,28 @@ async fn a_quality_section_lists_the_most_peers_first() {
     core.set_debrid_keys(&[(StoreId::RealDebrid, "rd".into())]);
     let s = settled_view(&core).await.snapshot();
     let (mid, many) = (format!("bt:{HASH_B}:0"), format!("bt:{HASH_C}:0"));
-    assert_eq!(s.recommended.map(|r| r.key), Some(format!("bt:{HASH_A}:0")));
-    let rows: Vec<String> = s.rows.iter().map(|r| r.key.clone()).collect();
+    let pick = format!("bt:{HASH_A}:0");
+    assert_eq!(s.recommended.clone().map(|r| r.key), Some(pick.clone()));
+    // The list holds the pick's own row, marked, and the others in the core's order.
+    assert_eq!(
+        s.rows
+            .iter()
+            .filter(|r| r.pick)
+            .map(|r| &r.key)
+            .collect::<Vec<_>>(),
+        [&pick]
+    );
+    let rows: Vec<String> = (s.rows.iter().filter(|r| !r.pick))
+        .map(|r| r.key.clone())
+        .collect();
     assert_eq!(rows, [mid.clone(), many.clone()], "the core's order");
     let fhd = s
         .sections
         .iter()
         .find(|x| x.quality == SectionQuality::Fhd)
         .unwrap();
-    assert_eq!(fhd.keys, [many, mid]);
+    let others: Vec<&String> = fhd.keys.iter().filter(|k| **k != pick).collect();
+    assert_eq!(others, [&many, &mid]);
 }
 
 /// One counter per pick, only from a frozen view, and only the first pick
@@ -1063,7 +1080,8 @@ async fn the_next_version_differs_in_what_did_not_play() {
         let view = versions_for(&core, passing_eac3()).await;
         let s = view.snapshot();
         assert_eq!(s.recommended.unwrap().key, keys[0], "{kind}");
-        assert_eq!(s.rows[0].key, keys[2], "{kind}: the next 1080p ranks next");
+        let next = s.rows.iter().find(|r| !r.pick).unwrap();
+        assert_eq!(next.key, keys[2], "{kind}: the next 1080p ranks next");
         let playback = play(&core, &view, &keys[0]);
         until("ready", || playback.snapshot().url.is_some()).await;
         assert_eq!(playback.snapshot().moved, None, "{kind}: the announced one");
@@ -2124,7 +2142,7 @@ async fn with_no_free_space_every_version_still_shows() {
     core.set_free_bytes(0);
     let view = versions_for(&core, DeviceCaps::basic_1080p()).await;
     let s = view.snapshot();
-    let shown = s.rows.len() + usize::from(s.recommended.is_some());
+    let shown = s.rows.len();
     assert_eq!(
         (shown, s.empty.is_none(), s.blocked.is_none()),
         (2, true, true),
@@ -3113,7 +3131,7 @@ async fn a_row_of_two_kinds_lists_under_both_chips_and_plays_its_own_source() {
     let (_core, _server, view) = mixed_view().await;
     let all = view.snapshot();
     // The release folds into one row in the pass of every kind.
-    assert_eq!(all.rows.len() + 1, 2, "{:?}", all.rows);
+    assert_eq!(all.rows.len(), 2, "{:?}", all.rows);
     // Chips count rows holding a source of a kind: the mixed row under both.
     let counts: Vec<_> = all.kinds.iter().map(|k| (k.kind, k.count)).collect();
     assert_eq!(counts, [(SourceKind::Direct, 1), (SourceKind::Debrid, 2)]);
@@ -3128,7 +3146,9 @@ async fn a_row_of_two_kinds_lists_under_both_chips_and_plays_its_own_source() {
     assert_eq!(card.kind, SourceKind::Direct);
     // Its own pass's class, never the torrent head's it was folded with.
     assert_eq!(card.source_class, SourceClass::Ready);
-    assert!(direct.rows.is_empty() && direct.smaller.is_none() && direct.sharper.is_none());
+    assert!(
+        direct.rows.iter().all(|r| r.pick) && direct.smaller.is_none() && direct.sharper.is_none()
+    );
     let chain = view.candidates(&card.key);
     assert_eq!(
         chain.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
@@ -3141,7 +3161,7 @@ async fn a_row_of_two_kinds_lists_under_both_chips_and_plays_its_own_source() {
     let card = debrid.recommended.clone().unwrap();
     assert_eq!(card.key, torrent_a, "the same release, led by its torrent");
     assert_eq!(card.source_class, SourceClass::Unknown);
-    assert_eq!(debrid.rows.len(), 1);
+    assert_eq!(debrid.rows.len(), 2);
     let chain = view.candidates(&torrent_a);
     assert!(chain.iter().all(|s| s.key.starts_with("bt:")), "{chain:?}");
     // The counts stay those of every kind.
@@ -3150,7 +3170,7 @@ async fn a_row_of_two_kinds_lists_under_both_chips_and_plays_its_own_source() {
     view.set_kind(None);
     let back = view.snapshot();
     assert_eq!(back.selected_kind, None);
-    assert_eq!(back.rows.len() + 1, 2);
+    assert_eq!(back.rows.len(), 2);
 }
 
 #[tokio::test]

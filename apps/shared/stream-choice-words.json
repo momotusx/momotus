@@ -118,6 +118,7 @@
     "details": "Details",
     "bestTv": "Best for this TV",
     "bestPhone": "Best for this phone",
+    "bestPick": "Best pick",
     "source": { "ready": "ready now", "direct": "direct link", "download": "downloads first", "shared": "shared by {people}" },
     "smaller": "Smaller file",
     "sharper": "Sharper",

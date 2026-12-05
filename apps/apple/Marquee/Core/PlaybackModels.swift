@@ -184,6 +184,8 @@ struct VersionRow: Decodable, Hashable, Sendable, Identifiable {
     /// The host a plugin or Archive row plays from, and its source's name.
     var host: String?
     var sourceName: String?
+    /// The row holds the core's pick: the list marks it as the same entry as the card (nil from an older core).
+    var pick: Bool?
 
     var id: String { key }
 }
