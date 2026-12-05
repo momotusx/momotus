@@ -17,6 +17,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.media3.common.Player
 import app.marquee.core.ErrorCopy
 import app.marquee.core.Format
 import app.marquee.core.PlayPick
@@ -149,6 +150,27 @@ class PlayerHolder(
             // A zap hides the name until What is this? (plans/zap.md 2.3).
             revealed = route.zapAt == null,
         )
+
+    /** Playing, or buffering with play wanted: a process that ends in either leaves the mark ([Reports.markPlaying]). */
+    private val playMark =
+        object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) = mark()
+
+            override fun onPlayWhenReadyChanged(
+                playWhenReady: Boolean,
+                reason: Int,
+            ) = mark()
+
+            private fun mark() =
+                Reports.markPlaying(
+                    host.player.playWhenReady &&
+                        host.player.playbackState in listOf(Player.STATE_BUFFERING, Player.STATE_READY),
+                )
+        }
+
+    init {
+        host.player.addListener(playMark)
+    }
 
     /** Start the next episode by itself when one ends. A zap never does: the core offers it no next (zap.md 1.2). */
     val autoplayNext: Boolean get() = prefs.snapshot?.autoplayNext == true
@@ -434,6 +456,8 @@ class PlayerHolder(
         if (finished) return
         finished = true
         heldNext?.let { if (it == next) versions.handOver(it) else versions.release(it) }
+        host.player.removeListener(playMark)
+        Reports.markPlaying(false)
         controller.release()
         host.release()
         prefs.close()
