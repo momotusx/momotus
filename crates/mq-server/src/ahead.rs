@@ -7,6 +7,7 @@
 //! is rclone's VFS downloaders'.
 
 use crate::lock;
+use crate::store::{DiskStore, Entry};
 use axum::http::{HeaderMap, StatusCode, header};
 use bytes::{Bytes, BytesMut};
 use futures_util::future::BoxFuture;
@@ -193,6 +194,14 @@ struct Shared {
     /// this playback.
     redirect: Mutex<Option<Arc<str>>>,
     cache: ByteCache,
+    /// The device's block store when this playback may use it (not in
+    /// Incognito, not for a kids profile), and this file's blocks in it once
+    /// the first answer named a validator.
+    store: Option<Arc<DiskStore>>,
+    kept: OnceLock<Option<Entry>>,
+    /// Bytes the origin sent this playback, for the loading screen's live
+    /// megabytes and speed (the view reads it before the lease exists).
+    received: Option<Arc<AtomicU64>>,
     meta: OnceLock<Arc<Meta>>,
     passthrough: AtomicBool,
     /// Cancelled when the playback is released.
@@ -218,7 +227,13 @@ impl Drop for Source {
 
 impl Source {
     /// `http` is the playback's scoped handle.
-    pub(crate) fn new(http: HttpClient, url: String, headers: Vec<(String, String)>) -> Arc<Self> {
+    pub(crate) fn new(
+        http: HttpClient,
+        url: String,
+        headers: Vec<(String, String)>,
+        store: Option<Arc<DiskStore>>,
+        received: Option<Arc<AtomicU64>>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             shared: Arc::new(Shared {
                 http,
@@ -226,6 +241,9 @@ impl Source {
                 headers,
                 redirect: Mutex::default(),
                 cache: ByteCache::new(CACHE_BYTES),
+                store,
+                kept: OnceLock::new(),
+                received,
                 meta: OnceLock::new(),
                 passthrough: AtomicBool::new(false),
                 released: CancellationToken::new(),
@@ -329,6 +347,10 @@ impl Source {
                 self.touch(pos + bytes.len() as u64);
                 return Ok(bytes);
             }
+            if let Some(bytes) = self.kept_block(pos, want).await {
+                self.touch(pos + bytes.len() as u64);
+                return Ok(bytes);
+            }
             let cursor = self.cursor_at(pos).ok_or_else(gone)?;
             cursor.want(pos + want);
             let reached = wait_past(&cursor, pos).await;
@@ -342,6 +364,31 @@ impl Source {
                 }
             }
         }
+    }
+
+    /// The bytes at `pos` from the block store, when an earlier playback of
+    /// this file (or this one before its memory cache turned over) kept
+    /// them: the block joins the memory cache.
+    async fn kept_block(&self, pos: u64, want: u64) -> Option<Bytes> {
+        self.shared.kept.get()?.as_ref()?;
+        let shared = self.shared.clone();
+        let block = pos / BLOCK_SIZE;
+        let data = mq_rt::spawn_blocking(move || shared.kept.get()?.as_ref()?.get(block))
+            .await
+            .ok()??;
+        {
+            let _writing = lock(&self.shared.writing);
+            if self.shared.released.is_cancelled() {
+                return None;
+            }
+            self.shared
+                .cache
+                .insert(&self.shared.url, block * BLOCK_SIZE, &data);
+        }
+        self.shared
+            .cache
+            .get(&self.shared.url, pos, want)
+            .filter(|b| !b.is_empty())
     }
 
     /// Keeps the cursor a reader is following reading ahead of it.
@@ -589,6 +636,16 @@ impl Shared {
                 headers: headers.clone(),
             })
         });
+        self.kept.get_or_init(|| {
+            let text = |name| headers.get(name).and_then(|v| v.to_str().ok());
+            let store = self.store.as_ref()?;
+            store.entry(
+                &self.url,
+                len,
+                text(&header::ETAG),
+                text(&header::LAST_MODIFIED),
+            )
+        });
         // Bytes of another version of the file must never join the cache: a
         // validator the first answer had must come back unchanged.
         // ponytail: an origin with no validators, or only a weak ETag, is
@@ -605,6 +662,13 @@ impl Shared {
         }
         self.remember(&upstream.final_url);
         Ok(upstream)
+    }
+}
+
+/// Hands a block to the block store, when this playback has one.
+fn keep(shared: &Shared, offset: u64, block: &Bytes) {
+    if let Some(Some(entry)) = shared.kept.get() {
+        entry.put(offset / BLOCK_SIZE, block);
     }
 }
 
@@ -632,6 +696,9 @@ async fn pump(shared: &Shared, cursor: &Cursor, mut upstream: StreamingResponse)
             _ => 0,
         };
         lock(&shared.sample).got(got, mq_rt::StdInstant::now());
+        if let Some(received) = &shared.received {
+            received.fetch_add(got, Ordering::Relaxed);
+        }
         match next {
             Some(Ok(chunk)) => {
                 pending.extend_from_slice(&chunk);
@@ -643,6 +710,7 @@ async fn pump(shared: &Shared, cursor: &Cursor, mut upstream: StreamingResponse)
                 while pending.len() as u64 >= BLOCK_SIZE {
                     let block = pending.split_to(BLOCK_SIZE as usize).freeze();
                     shared.cache.insert(&shared.url, offset, &block);
+                    keep(shared, offset, &block);
                     offset += BLOCK_SIZE;
                     cursor.progress.send_modify(|p| p.frontier = offset);
                 }
@@ -651,7 +719,9 @@ async fn pump(shared: &Shared, cursor: &Cursor, mut upstream: StreamingResponse)
                 let _writing = lock(&shared.writing);
                 if !pending.is_empty() && !shared.released.is_cancelled() {
                     let end = len;
-                    shared.cache.insert(&shared.url, offset, &pending.freeze());
+                    let last = pending.freeze();
+                    shared.cache.insert(&shared.url, offset, &last);
+                    keep(shared, offset, &last);
                     cursor.progress.send_modify(|p| p.frontier = end);
                 }
                 return Phase::Done;
