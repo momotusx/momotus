@@ -66,6 +66,10 @@ struct Behaviour {
     /// Redirect every other path to `/video.mkv` on this host, by an
     /// absolute `Location`.
     moved: bool,
+    /// Wait this long before every answer (the origin's time to first byte).
+    ttfb: Option<Duration>,
+    /// Send at most this many body bytes a second.
+    rate: Option<u64>,
 }
 
 /// Bytes that differ with their offset, so a misplaced range shows.
@@ -181,6 +185,9 @@ async fn answer(mut socket: TcpStream, data: Arc<Vec<u8>>, how: Behaviour, seen:
             ),
         }
     });
+    if let Some(ttfb) = how.ttfb {
+        tokio::time::sleep(ttfb).await;
+    }
     let (start, mut end) = span.unwrap_or((0, len));
     if start >= len {
         let reply = format!(
@@ -214,6 +221,9 @@ async fn answer(mut socket: TcpStream, data: Arc<Vec<u8>>, how: Behaviour, seen:
             return;
         }
         seen.sent.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+        if let Some(rate) = how.rate {
+            tokio::time::sleep(Duration::from_micros(chunk.len() as u64 * 1_000_000 / rate)).await;
+        }
     }
     if hang.is_some() {
         tokio::time::sleep(Duration::from_secs(300)).await;
@@ -3528,4 +3538,186 @@ async fn an_hls_init_section_is_served_as_hvc1() {
     let at = type_at(&hev1, b"hev1");
     assert_eq!(&init.body[at..at + 4], b"hvc1");
     assert_eq!(init.body.len(), hev1.len());
+}
+
+/// The block store: what one play read stays on disk, so a second play of
+/// the same file, or a seek back past the memory cache, asks the origin for
+/// nothing.
+#[tokio::test]
+async fn a_second_play_reads_the_block_store_not_the_origin() {
+    let data = file(32 << 20);
+    let dir = tempfile::tempdir().unwrap();
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let store = mq_server::DiskStore::open(dir.path().join("blocks"), 256 << 20).unwrap();
+    server.set_store(store.clone());
+    let (origin, seen) = range_origin(data.clone(), Behaviour::default()).await;
+    let upstream = || Upstream::Http {
+        url: origin.clone(),
+        headers: Vec::new(),
+        addon_url: Some(local_addon()),
+    };
+    // The first play reads all of it, in 1 MiB ranges.
+    let first = server.register(upstream(), "video.mkv");
+    for at in (0..32u64 << 20).step_by(1 << 20) {
+        let got = range(&http, &first.url, at, 1 << 20).await;
+        assert_eq!(got, data[at as usize..at as usize + (1 << 20)]);
+        // A player reads at the video's pace, not the memory's.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    drop(first);
+    // The writer is a thread behind a queue: it has all of it once the store
+    // holds what was read (blocks are 64 KiB, with a small header each).
+    for _ in 0..500 {
+        if store.used() >= 32 << 20 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let before = seen.ranges().len();
+    // The second play: the head, then the far end, then the middle, each
+    // from disk; only the start-up read of the head asks the origin.
+    let second = server.register(upstream(), "video.mkv");
+    for at in [0u64, 30 << 20, 17 << 20, 5 << 20] {
+        let got = range(&http, &second.url, at, 1 << 20).await;
+        assert_eq!(got, data[at as usize..at as usize + (1 << 20)], "at {at}");
+    }
+    let asked = seen.ranges().len() - before;
+    assert!(
+        asked <= 1,
+        "the origin was asked {asked} times: {:?}",
+        seen.ranges()
+    );
+}
+
+/// Incognito and kids profiles open with `keep = false`: nothing they watch
+/// is written to the block store.
+#[tokio::test]
+async fn a_playback_opened_without_keep_writes_nothing_to_the_store() {
+    let data = file(4 << 20);
+    let dir = tempfile::tempdir().unwrap();
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let store = mq_server::DiskStore::open(dir.path().join("blocks"), 256 << 20).unwrap();
+    server.set_store(store.clone());
+    let (origin, _seen) = range_origin(data.clone(), Behaviour::default()).await;
+    let upstream = Upstream::Http {
+        url: origin,
+        headers: Vec::new(),
+        addon_url: Some(local_addon()),
+    };
+    let lease = server
+        .open_kept(
+            upstream,
+            "video.mkv",
+            Duration::from_secs(10),
+            &[],
+            false,
+            None,
+        )
+        .await
+        .unwrap();
+    for at in (0..4u64 << 20).step_by(1 << 20) {
+        range(&http, &lease.url, at, 1 << 20).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(store.used(), 0);
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("blocks"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+/// Seconds to the first byte after a seek and on re-entry, with and without
+/// the block store, against an origin with a 250 ms time to first byte and
+/// 8 MiB/s. Prints one JSON line per case (bench/player/cache.jsonl):
+/// `cargo test -p mq-server --test server bench_block_store -- --ignored --nocapture`.
+#[tokio::test]
+#[ignore = "a measurement, not a check"]
+async fn bench_block_store() {
+    const MIB: u64 = 1 << 20;
+    let data = file(48 << 20);
+    let how = Behaviour {
+        ttfb: Some(Duration::from_millis(250)),
+        rate: Some(8 * MIB),
+        ..Default::default()
+    };
+    for store_on in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let http = HttpClient::new(ClientConfig::default()).unwrap();
+        let server = StreamServer::start(http.clone()).await.unwrap();
+        let store = mq_server::DiskStore::open(dir.path().join("blocks"), 512 * MIB).unwrap();
+        if store_on {
+            server.set_store(store.clone());
+        }
+        let (origin, _seen) = range_origin(data.clone(), how).await;
+        let upstream = || Upstream::Http {
+            url: origin.clone(),
+            headers: Vec::new(),
+            addon_url: Some(local_addon()),
+        };
+        // A first play: the head and the tail (the index), then on to 40 MiB
+        // at the video's pace (4 MiB a second).
+        let first = server.register(upstream(), "video.mkv");
+        let cold = std::time::Instant::now();
+        range(&http, &first.url, 0, MIB).await;
+        let cold_ms = cold.elapsed().as_millis();
+        range(&http, &first.url, 47 * MIB, MIB).await;
+        for at in 1..40u64 {
+            range(&http, &first.url, at * MIB, MIB).await;
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        // Seek back to 4 MiB: past the 24 MiB memory cache by now.
+        let t = std::time::Instant::now();
+        range(&http, &first.url, 4 * MIB, MIB).await;
+        let seek_back_ms = t.elapsed().as_millis();
+        drop(first);
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        // Entering again: the head, the index, and where it stopped (30 MiB).
+        let second = server.register(upstream(), "video.mkv");
+        let t = std::time::Instant::now();
+        range(&http, &second.url, 0, MIB).await;
+        let head_ms = t.elapsed().as_millis();
+        range(&http, &second.url, 47 * MIB, MIB).await;
+        range(&http, &second.url, 30 * MIB, MIB).await;
+        let reentry_ms = t.elapsed().as_millis();
+        println!(
+            "{{\"case\":\"seek_and_reentry\",\"store\":{store_on},\"ttfb_ms\":250,\"rate_mib_s\":8,\"cold_head_ms\":{cold_ms},\"seek_back_past_memory_ms\":{seek_back_ms},\"reentry_head_ms\":{head_ms},\"reentry_head_index_resume_ms\":{reentry_ms}}}"
+        );
+    }
+}
+
+/// The loading screen's live megabytes: the counter handed to `open_kept`
+/// counts what the origin sent, before any lease is read.
+#[tokio::test]
+async fn the_received_counter_counts_what_the_origin_sent() {
+    let data = file(3 << 20);
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let (origin, _seen) = range_origin(data.clone(), Behaviour::default()).await;
+    let count = Arc::new(AtomicU64::new(0));
+    let upstream = Upstream::Http {
+        url: origin,
+        headers: Vec::new(),
+        addon_url: Some(local_addon()),
+    };
+    let lease = server
+        .open_kept(
+            upstream,
+            "video.mkv",
+            Duration::from_secs(10),
+            &[],
+            false,
+            Some(count.clone()),
+        )
+        .await
+        .unwrap();
+    range(&http, &lease.url, 0, 1 << 20).await;
+    // The cursor reads ahead of the player: at least what was asked, never
+    // more than the file.
+    let got = count.load(Ordering::Relaxed);
+    assert!((1 << 20..=3 << 20).contains(&got), "{got}");
 }

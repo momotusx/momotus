@@ -22,6 +22,9 @@ mod ahead;
 // mq-rt: native-only
 #[cfg(not(target_arch = "wasm32"))]
 mod file;
+// mq-rt: native-only
+#[cfg(not(target_arch = "wasm32"))]
+mod store;
 // webOS uses only its detection: the player fetches a playlist itself.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 mod manifest;
@@ -36,6 +39,9 @@ mod torrent_support;
 mod wasm;
 
 pub use subtitles::to_vtt;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use store::DiskStore;
 
 #[cfg(not(target_arch = "wasm32"))]
 use axum::Router;
@@ -70,7 +76,7 @@ use std::net::{IpAddr, SocketAddr};
 #[cfg(not(target_arch = "wasm32"))]
 use std::pin::Pin;
 #[cfg(not(target_arch = "wasm32"))]
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 #[cfg(not(target_arch = "wasm32"))]
 use std::task::{Context, Poll};
@@ -464,6 +470,9 @@ struct Shared {
     /// One per server: as on every other route, a page cannot probe for
     /// the server without it.
     logo_token: String,
+    /// The device's block store (`StreamServer::set_store`).
+    #[cfg(not(target_arch = "wasm32"))]
+    store: Mutex<Option<Arc<DiskStore>>>,
 }
 
 impl Shared {
@@ -506,6 +515,7 @@ impl StreamServer {
             addr: Mutex::new(listener.local_addr()?),
             logos: std::sync::OnceLock::new(),
             logo_token: new_token(),
+            store: Mutex::default(),
         });
         let app = Router::new()
             .route("/s/{token}/{name}", get(serve).head(serve))
@@ -573,7 +583,7 @@ impl StreamServer {
     pub fn register(&self, upstream: Upstream, filename: &str) -> Lease {
         self.lease(
             new_token(),
-            self.playback(upstream, filename),
+            self.playback(upstream, filename, true, None),
             &file_name(filename),
             None,
         )
@@ -608,7 +618,26 @@ impl StreamServer {
         deadline: Duration,
         plays: &[Format],
     ) -> Result<Lease, String> {
-        let playback = self.playback(upstream, filename);
+        self.open_kept(upstream, filename, deadline, plays, true, None)
+            .await
+    }
+
+    /// `open_for`; `keep` says whether the playback's bytes may stay in the
+    /// block store (`set_store`). The core says no for Incognito and for kids
+    /// profiles, whose viewing is never written to disk. `received` counts
+    /// the bytes the origin sends, from the first one on (the loading screen's
+    /// live megabytes and speed, before the lease exists).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn open_kept(
+        &self,
+        upstream: Upstream,
+        filename: &str,
+        deadline: Duration,
+        plays: &[Format],
+        keep: bool,
+        received: Option<Arc<AtomicU64>>,
+    ) -> Result<Lease, String> {
+        let playback = self.playback(upstream, filename, keep, received);
         // The token goes in the map only at the end, but a playlist's dry run
         // writes it into the children's URLs, so the size limit sees them.
         let token = new_token();
@@ -779,7 +808,13 @@ impl StreamServer {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn playback(&self, upstream: Upstream, filename: &str) -> Arc<Playback> {
+    fn playback(
+        &self,
+        upstream: Upstream,
+        filename: &str,
+        keep: bool,
+        received: Option<Arc<AtomicU64>>,
+    ) -> Arc<Playback> {
         let body = match upstream {
             Upstream::Http {
                 url,
@@ -787,7 +822,12 @@ impl StreamServer {
                 addon_url,
             } => {
                 let http = upstream_http(&self.shared.http, addon_url.as_ref());
-                let source = ahead::Source::new(http, url, headers);
+                let store = if keep {
+                    lock(&self.shared.store).clone()
+                } else {
+                    None
+                };
+                let source = ahead::Source::new(http, url, headers, store, received);
                 source.prefetch();
                 Content::Http(source)
             }
@@ -834,6 +874,22 @@ impl StreamServer {
     /// Playbacks with a live token.
     pub fn playbacks(&self) -> usize {
         lock(&self.shared.playbacks).len()
+    }
+
+    /// Keeps the bytes of HTTP playbacks in `store` from now on (unless a
+    /// playback is opened with `open_kept(.., false)`): later seeks and later
+    /// plays of the same file read them from disk.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_store(&self, store: Arc<DiskStore>) {
+        *lock(&self.shared.store) = Some(store);
+    }
+
+    /// Deletes every kept block (sign-out, clear data).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn clear_store(&self) {
+        if let Some(store) = lock(&self.shared.store).as_ref() {
+            store.clear();
+        }
     }
 
     /// Serves `logos` from now on; set once, later calls change nothing.
