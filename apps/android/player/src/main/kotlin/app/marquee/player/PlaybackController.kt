@@ -877,8 +877,12 @@ class PlaybackController(
         CoreLog.w("playback error ${error.errorCodeName} (format support ${support ?: "none"}): ${failure.message}")
         // The error's name and its cause's class reach the core, which keeps only those two tokens for an error
         // report (plans/player-reports-picker.md R2); the player's own message can hold a title or a link.
-        val cause = error.cause?.javaClass?.simpleName?.takeIf { it.isNotEmpty() }
-        failOver(playback, failure, "${error.errorCodeName}${cause?.let { " cause=$it" }.orEmpty()}")
+        val causeName =
+            error.cause
+                ?.javaClass
+                ?.simpleName
+                ?.takeIf { it.isNotEmpty() }
+        failOver(playback, failure, "${error.errorCodeName}${causeName?.let { " cause=$it" }.orEmpty()}")
     }
 
     /** No picture came though the source had what one needs ([waitsForPicture]): a decode failure, in the same words. */
