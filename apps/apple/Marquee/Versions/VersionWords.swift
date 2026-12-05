@@ -168,7 +168,8 @@ enum VersionWords {
     static func count(_ s: VersionsSnapshot?) -> String? {
         guard let s else { return nil }
         // Every row listed, the plugins' own pass too (plans/plugins-and-marketplace.md 4.4).
-        let n = s.rows.count + (s.recommended == nil ? 0 : 1) + (s.plugins?.rows.count ?? 0)
+        let marked = (s.rows + (s.plugins?.rows ?? [])).contains { $0.pick == true }
+        let n = s.rows.count + (s.plugins?.rows.count ?? 0) + (s.recommended == nil || marked ? 0 : 1)
         let shown = n > 0 ? n : s.empty?.rows.count ?? 0
         return shown > 0 ? StreamChoice.counted("versions", shown) : nil
     }
@@ -273,7 +274,9 @@ enum VersionWords {
             else if f.contains("5.1") { Badge(text: "5.1", look: .outlined) }
             else { nil }
         let quality = cell(row.quality) == "Unknown" ? nil : Badge(text: row.quality, look: .filled)
-        return [quality, video, audio].compactMap { $0 }
+        // The list's mark on the row that is the card's pick.
+        let pick: Badge? = row.pick == true ? Badge(text: words.page.bestPick, look: .plain) : nil
+        return [pick, quality, video, audio].compactMap { $0 }
     }
 
     /// The row's language when it is not the viewer's (the core's `otherLanguages` group): "Turkish".

@@ -1473,30 +1473,21 @@ test("Start over leaves the history entry once the play has started", async ({ b
   await context.close();
 });
 
-test("TV: Versions keeps an opened group on Back, and the focused row when better rows arrive", async ({ browser }) => {
+test("TV: Versions keeps the focused row on Back, and when better rows arrive", async ({ browser }) => {
   const { context, page: p, view } = await page(browser, { width: 1920, height: 1080 });
   await p.goto("/title/movie/mqjv/versions/mqjv?form=tv");
   await expect(p.locator(".vrow")).toHaveCount(3, { timeout: 30_000 });
   await expect(p.locator(".vstatus")).toHaveText("", { timeout: 30_000 });
-  // Show all 4, play the fourth, Back: the group is still open, on that row.
-  const fold = p.locator('[data-f^="fold:"]');
-  await fold.focus();
-  await p.keyboard.press("Enter");
-  await expect(p.locator(".vrow")).toHaveCount(4);
-  const fourth = await p.locator(".vrow").nth(3).getAttribute("data-f");
-  await p.locator(".vrow").nth(3).focus();
+  // Every row is listed (no fold): play the third, Back, and the focus is on that row.
+  const third = await p.locator(".vrow").nth(2).getAttribute("data-f");
+  await p.locator(".vrow").nth(2).focus();
   await p.keyboard.press("Enter");
   await expect(p).toHaveURL(/\/play\//);
   await expect(p.locator('[data-f="player:toggle"]')).toBeVisible({ timeout: 30_000 });
   await p.keyboard.press("Escape");
   await expect(p).toHaveURL(/\/versions\//);
-  await expect.poll(() => focusedKey(p), { timeout: 2000 }).toBe(fourth);
-  // Show the best 3 again; the remote on the third row.
-  await fold.focus();
-  await p.keyboard.press("Enter");
-  await expect(p.locator(".vrow")).toHaveCount(3);
+  await expect.poll(() => focusedKey(p), { timeout: 2000 }).toBe(third);
   await p.locator(".vrow").nth(2).focus();
-  const third = await focusedKey(p);
   await markFocused(p);
   await p.waitForTimeout(500);
   // Two better rows arrive at the top of that group: the focused row is now

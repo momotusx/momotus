@@ -204,7 +204,9 @@ object VersionsCopy {
             }
         // A quality the release does not state gets no badge: its section ("Other") already says so.
         val quality = Badge(row.quality, Badge.Look.Filled).takeIf { cell(row.quality) != UNKNOWN }
-        return listOfNotNull(quality, video, audio)
+        // The list's mark on the row that is the card's pick.
+        val pick = Badge(StreamChoiceCopy.BEST_PICK, Badge.Look.Plain).takeIf { row.pick }
+        return listOfNotNull(pick, quality, video, audio)
     }
 
     /**
@@ -535,7 +537,9 @@ object VersionsCopy {
 
     /** Every row the page lists: the pick, the addons' rows and the plugins' own pass (plans/plugins-and-marketplace.md 4.4). */
     fun listed(snapshot: VersionsSnapshot): Int =
-        snapshot.rows.size + (if (snapshot.recommended != null) 1 else 0) + snapshot.plugins.rows.size
+        snapshot.rows.size + snapshot.plugins.rows.size +
+            // The list holds the pick's own row, so the card counts only when no listed row is marked.
+            (if (snapshot.recommended != null && (snapshot.rows + snapshot.plugins.rows).none { it.pick }) 1 else 0)
 
     /**
      * Every addon answered with nothing to pick and only the plugins' pass listed rows: those are never picked (4.4),

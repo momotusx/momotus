@@ -44,6 +44,7 @@ struct StreamChoiceWords: Decodable, Sendable {
         let details: String
         let bestTv: String
         let bestPhone: String
+        let bestPick: String
         /// How a row starts, after its size: "ready", "direct", "download", "shared" ("shared by {people}").
         let source: [String: String]
         let smaller: String

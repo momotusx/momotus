@@ -34,6 +34,7 @@ import { entryFrom, ownState } from "../history";
 import { onProfileReset } from "../core/profiles";
 import {
   bestFor,
+  bestPick,
   emptyEntry,
   emptyWords,
   choiceWords,
@@ -56,7 +57,7 @@ import "./browse.css";
 import "./versions.css";
 import { setTitle } from "../incognito";
 
-const SHOWN = 3;
+const SHOWN = 10_000; // every row (owner, 2026-12-05); the fold below never shows
 // The sections the viewer opened ("Show all"), per video: Back from a play
 // finds the row it opened still listed.
 // The sections in their fixed order; "found" is the rows listed dimmed when none can play (no heading).
@@ -120,6 +121,9 @@ function Badges(props: { row: VersionRow }) {
     <>
       <span class="q">{qualityCell(props.row.quality)}</span>
       <span class="chips">
+        <Show when={props.row.pick}>
+          <span class="lang pick">{bestPick}</span>
+        </Show>
         <Show when={props.row.group === "otherLanguages" && languages(props.row)}>{(l) => <span class="lang">{l()}</span>}</Show>
         <For each={props.row.features}>{(f) => <span>{f}</span>}</For>
       </span>
@@ -394,7 +398,7 @@ export function VersionsPage(props: { kind: string; id: string; videoId: string;
     const s = snap();
     if (!s) return null;
     // Every row listed, the plugins' own pass too (4.4).
-    const n = s.empty ? s.empty.count : s.rows.length + (s.recommended ? 1 : 0) + s.plugins.rows.length;
+    const n = s.empty ? s.empty.count : s.rows.length + s.plugins.rows.length + (s.recommended && ![...s.rows, ...s.plugins.rows].some((r) => r.pick) ? 1 : 0);
     return n ? counted("versions", n) : null;
   };
   const doneWords = () => {

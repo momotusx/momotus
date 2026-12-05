@@ -1083,7 +1083,8 @@ async fn a_swarm_stalls(stutters: bool) -> (mq_runtime::VersionsSnapshot, String
     owner.set_torrent_engine(engine.clone());
     let versions = VersionsView::open(&owner, params("movie", "tt1", "Up"));
     let s = settled(&versions).await;
-    let (a_key, b_key) = (s.recommended.unwrap().key, s.rows[0].key.clone());
+    let b_key = s.rows.iter().find(|r| !r.pick).unwrap().key.clone();
+    let a_key = s.recommended.unwrap().key;
     let play = PlaybackView::open_picked(
         &owner,
         versions.pick(&a_key),
@@ -1964,7 +1965,8 @@ async fn corpus_of_fifty_family_titles() {
     }
     let count = |view: &VersionsView| {
         let s = view.snapshot();
-        s.recommended.iter().count() + s.rows.len()
+        // The list holds the pick's own row, so it counts once.
+        s.rows.len() + usize::from(s.recommended.is_some() && !s.rows.iter().any(|r| r.pick))
     };
     for (kind, id, name) in titles {
         let allowed = owner.allow_title(&kid_id, &kind, &id).await;

@@ -985,7 +985,7 @@ struct TitleScreen: View {
         let watched = header?.watched ?? false
         // No Library on a kids profile: its Library is the owner's list.
         let settable = header?.canSetLibrary == true
-        let count = versions?.snapshot.map { $0.rows.count + ($0.recommended == nil ? 0 : 1) } ?? 0
+        let count = versions?.snapshot.map { $0.rows.count + ($0.recommended == nil || $0.rows.contains { $0.pick == true } ? 0 : 1) } ?? 0
         let layout = metrics.wide ? AnyLayout(FlowRow(spacing: 26)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         let column = metrics.wide ? nil : CGFloat.infinity
         return layout {

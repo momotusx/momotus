@@ -76,6 +76,10 @@ pub struct VersionRow {
     pub host: Option<String>,
     /// "Internet Archive" on an Archive row; null for an addon's row.
     pub source_name: Option<String>,
+    /// The row holds the core's pick (its own source or a failover): the
+    /// card shows the pick and the list marks this row as the same entry
+    /// (owner, 2026-12-05). Only `rows` and `plugins.rows` carry it set.
+    pub pick: bool,
 }
 
 /// Where a row comes from: an installed addon, ranked for the pick, or a
@@ -2795,13 +2799,19 @@ fn render(s: &State) -> VersionsSnapshot {
     let recommended_key = pick.map(|r| r.stream.key.clone());
     // A row whose chain holds the pick is the pick's own row, folded or
     // not: shown once, as the pick (code review 2026-10-20 r2 P3-2).
-    let holds_pick = |r: &&RankedRow| {
+    let holds_pick = |r: &RankedRow| {
         std::iter::once(&r.stream)
             .chain(&r.failover)
             .any(|st| Some(&st.key) == recommended_key.as_ref())
     };
-    let listed: Vec<&RankedRow> = ranked.iter().filter(|r| !holds_pick(r)).collect();
-    let rows = listed.iter().map(|r| row_dto(r, kept, &s.rank)).collect();
+    // Every row is listed, the pick's own marked: the card plays it in one
+    // click and the list says which entry it is.
+    let marked = |r: &RankedRow| VersionRow {
+        pick: holds_pick(r),
+        ..row_dto(r, kept, &s.rank)
+    };
+    let listed: Vec<&RankedRow> = ranked.iter().collect();
+    let rows = listed.iter().map(|r| marked(r)).collect();
     let sections = [
         SectionQuality::Uhd,
         SectionQuality::Fhd,
@@ -2873,9 +2883,8 @@ fn render(s: &State) -> VersionsSnapshot {
         },
         plugins: SourceRows {
             rows: (s.plugins_ranked.rows.iter())
-                .filter(|r| !holds_pick(r))
                 .filter(|r| s.kind.is_none_or(|k| holds_kind(s, r, k)))
-                .map(|r| row_dto(r, kept, &s.rank))
+                .map(marked)
                 .collect(),
             pending: s.plugins_pending,
         },
@@ -3090,6 +3099,7 @@ fn row_dto(r: &RankedRow, kept: Option<&str>, c: &Conditions) -> VersionRow {
         } else {
             plugin.map(|(name, _)| name)
         },
+        pick: false,
     }
 }
 

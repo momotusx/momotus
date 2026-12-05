@@ -731,6 +731,9 @@ export const noVersionWords = {
  * device word, as Apple's Mac says it: "Best for this computer". */
 export const bestFor = (f: Form) => (f === "tv" ? choice.page.bestTv : f === "phone" ? choice.page.bestPhone : `Best for ${choice.conditions.devices.desktop}`);
 
+/** The list's mark on the row that is the card's pick. */
+export const bestPick = choice.page.bestPick;
+
 /** Words after a size and a comma start in lower case: "12 GB, may start slowly". */
 
 /** Where a version comes from, in plain words ("ready now", "shared by 412 people"); null when not known. */

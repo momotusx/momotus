@@ -179,6 +179,7 @@ class StreamChoiceCopyTest {
                         put("details", DETAILS)
                         put("bestTv", BEST_TV)
                         put("bestPhone", BEST_PHONE)
+                        put("bestPick", BEST_PICK)
                         put("smaller", SMALLER)
                         put("sharper", SHARPER)
                         put("sections", buildJsonObject { for ((q, w) in SECTIONS) put(q.wire, w) })
