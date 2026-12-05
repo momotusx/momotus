@@ -1044,6 +1044,7 @@ impl Core {
             .get_or_try_init(|| async {
                 let server = StreamServer::start(self.http().clone()).await?;
                 server.set_logos(defaults::LOGOS);
+                #[cfg(not(target_arch = "wasm32"))]
                 self.open_block_store(&server);
                 Ok::<_, std::io::Error>(Arc::new(server))
             })
@@ -1053,6 +1054,7 @@ impl Core {
 
     /// The folder of the block store (plans/player-reports-picker.md Part 4),
     /// beside the torrent folder so the apps keep it out of backups too.
+    #[cfg(not(target_arch = "wasm32"))]
     fn stream_cache_dir(&self) -> Option<PathBuf> {
         Some(self.inner.torrent_dir.parent()?.join("streamcache"))
     }
@@ -1062,6 +1064,7 @@ impl Core {
     /// free space, small where the disk is (a Fire TV): at most 256 MiB under
     /// 32 GiB free, else 1 GiB, and never more than an eighth of the free
     /// space. None of it is written in Incognito or for a kids profile.
+    #[cfg(not(target_arch = "wasm32"))]
     fn open_block_store(&self, server: &StreamServer) {
         let Some(dir) = self.stream_cache_dir() else {
             return;
@@ -1081,6 +1084,8 @@ impl Core {
 
     /// Deletes every kept block (sign-out, clear data).
     pub(crate) fn clear_block_store(&self) {
+        // The wasm core (webOS) keeps nothing on disk.
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(server) = self.inner.server.get() {
             server.clear_store();
         } else if let Some(dir) = self.stream_cache_dir() {

@@ -3072,22 +3072,28 @@ async fn resolve_next(
                         .clone()
                         .unwrap_or_else(|| format!("{}.mkv", target.video_id));
                     let probe = within_budget(&state, PROBE_TIMEOUT);
-                    // Incognito and kids profiles never leave their viewing on disk.
-                    let keep = !core.incognito() && !core.policy().kids();
                     // A link's bytes are counted from the first one, so the
                     // loading screen shows live megabytes and speed.
                     let received = Arc::new(AtomicU64::new(0));
                     if matches!(upstream, Upstream::Http { .. }) {
                         download_words(&state, &snapshot, run, &received);
                     }
-                    let open = server.open_kept(
-                        upstream.clone(),
-                        &name,
-                        probe,
-                        &plays,
-                        keep,
-                        Some(received),
-                    );
+                    // Incognito and kids profiles never leave their viewing on disk
+                    // (the wasm core keeps nothing on disk at all).
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let open = {
+                        let keep = !core.incognito() && !core.policy().kids();
+                        server.open_kept(
+                            upstream.clone(),
+                            &name,
+                            probe,
+                            &plays,
+                            keep,
+                            Some(received),
+                        )
+                    };
+                    #[cfg(target_arch = "wasm32")]
+                    let open = server.open_for(upstream.clone(), &name, probe, &plays);
                     tokio::pin!(open);
                     // A link has no samples of its own: its words come when it
                     // has taken long, as a torrent's do (LONG_STAGE).
