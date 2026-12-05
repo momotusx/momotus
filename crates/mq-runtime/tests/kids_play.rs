@@ -348,9 +348,12 @@ async fn settled(view: &VersionsView) -> mq_runtime::VersionsSnapshot {
 }
 
 fn release_names(s: &mq_runtime::VersionsSnapshot) -> Vec<String> {
-    let mut names: Vec<String> = s
+    // The list holds the pick's own row, so the card counts only when none is marked.
+    let card = s
         .recommended
         .iter()
+        .filter(|_| !s.rows.iter().any(|r| r.pick));
+    let mut names: Vec<String> = card
         .chain(&s.rows)
         .map(|r| r.release_name.clone())
         .collect();

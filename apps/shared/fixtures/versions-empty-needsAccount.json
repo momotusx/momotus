@@ -23,6 +23,7 @@
         },
         "onDevice": null,
         "origin": "addon",
+        "pick": false,
         "quality": "1080p",
         "reasons": [
           "playsDirectly",
@@ -72,6 +73,7 @@
         },
         "onDevice": null,
         "origin": "addon",
+        "pick": false,
         "quality": "1080p",
         "reasons": [
           "playsDirectly",
@@ -148,6 +150,7 @@
         },
         "onDevice": null,
         "origin": "addon",
+        "pick": false,
         "quality": "1080p",
         "reasons": [
           "playsDirectly",
@@ -197,6 +200,7 @@
         },
         "onDevice": null,
         "origin": "addon",
+        "pick": false,
         "quality": "1080p",
         "reasons": [
           "playsDirectly",

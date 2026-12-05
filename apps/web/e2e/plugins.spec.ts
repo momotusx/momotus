@@ -79,13 +79,14 @@ test("a repository added from the sheet runs in Versions under From plugins", as
   expect(after.addons.find((a) => a.group === "plugins")?.installed).toBe("on");
 
   await p.goto(`/title/movie/${BBB_ID}/versions/${BBB_ID}`);
-  // No addon lists it: the plugin's row is the pick, which Play plays, listed once (the owner, 2026-11-02).
+  // No addon lists it: the plugin's row is the pick, which Play plays, and it is listed too, marked as the pick (the owner, 2026-12-05).
   const pick = p.locator('section.pick[aria-label="Recommended version"]');
   await expect(pick.locator('[data-f="versions:play"]')).toBeVisible();
   // Never the provider's name or the host (QA r1 Q5 row 6).
   await expect(pick).not.toContainText(PLUGIN_HOST);
   await expect(pick).not.toContainText("Test film");
-  await expect(p.locator('[data-group="plugins"]')).toHaveCount(0);
+  await expect(p.locator('[data-group="plugins"] .vrow')).toHaveCount(1);
+  await expect(p.locator('[data-group="plugins"] .bestpick')).toHaveText("Best pick");
   await expect(p.locator(".vstate")).toHaveText("1 version");
   await expect(p.locator(".pick-wait")).toHaveCount(0);
   await p.screenshot({ path: `${SHOTS}/plugins-versions-desktop.png` });

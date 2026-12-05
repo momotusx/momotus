@@ -2939,9 +2939,13 @@ async fn up_next_keeps_its_release_line_with_its_shortcuts_and_sections() {
                 SectionQuality::Fhd,
                 vec![key_of("Show.S01E01.1080p.WEB-DL.x264-AAA")]
             ),
+            // The pick's own row (720p) is listed with the others, marked.
             (
                 SectionQuality::Hd,
-                vec![key_of("Show.S01E01.480p.WEB-DL.x264-EEE")]
+                vec![
+                    key_of("Show.S01E01.720p.WEB-DL.x264-BBB"),
+                    key_of("Show.S01E01.480p.WEB-DL.x264-EEE")
+                ]
             ),
             (
                 SectionQuality::Other,

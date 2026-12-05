@@ -714,7 +714,7 @@ test.describe("Versions", () => {
     const sheet = page.locator(".vsheet");
     await expect(sheet).toBeVisible();
     // The row's top, as the row shows it.
-    await expect(sheet.locator(".vsheet-badges .chips span")).toHaveText(["Spanish", "HDR"]);
+    await expect(sheet.locator(".vsheet-badges .chips span")).toHaveText(["Best pick", "Spanish", "HDR"]);
     await expect(sheet.locator(".vsheet-badges .q")).toHaveText(await row.locator(".q").innerText());
     await expect(sheet.locator(".st.line .lt")).toHaveText(said ?? "");
     // Then what the row keeps for its details.
