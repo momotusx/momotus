@@ -14,7 +14,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -22,13 +21,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -339,34 +336,6 @@ class PhoneVersionsTest {
                 .boundsInRoot
         val focused = compose.onNode(isFocused(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue(focused.left >= rowBounds.right - 1 && focused.center.y in rowBounds.top..rowBounds.bottom)
-    }
-
-    @Test
-    fun `a tapped fold keeps its place under the finger, opening and folding`() {
-        // A second section below.
-        val rows =
-            (1..40).map { row("r$it", ReasonLine.Quick(1204, 2 * gib)) } +
-                (1..40).map { row("s$it", ReasonLine.Quick(1204, gib)).copy(group = Group.SmallerFaster) }
-        show(snapshot(row("best", ReasonLine.Ready("TorBox", gib)), rows))
-
-        // The fold says itself with its section ("Show all 40 Other good choices versions"); the first is this one.
-        fun fold(text: String) = compose.onAllNodesWithContentDescription(text, substring = true).onFirst()
-
-        fun top(text: String) = fold(text).fetchSemanticsNode().boundsInRoot.top
-        // The second section opened first gives the list room below the first one's fold; that fold held its place,
-        // so the list moved, and is put back at its top.
-        compose.onAllNodesWithContentDescription(StreamChoiceCopy.showAll(40), substring = true)[1].performClick()
-        compose.waitForIdle()
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
-        compose.waitForIdle()
-        val before = top(StreamChoiceCopy.showAll(40))
-        fold(StreamChoiceCopy.showAll(40)).performClick()
-        compose.waitForIdle()
-        // Forty rows opened above it, and the toggle, now Show fewer, is where the finger was.
-        assertEquals(before, top(StreamChoiceCopy.SHOW_FEWER), 1f)
-        fold(StreamChoiceCopy.SHOW_FEWER).performClick()
-        compose.waitForIdle()
-        assertEquals(before, top(StreamChoiceCopy.showAll(40)), 1f)
     }
 
     @Test

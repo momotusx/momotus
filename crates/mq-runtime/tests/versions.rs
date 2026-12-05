@@ -119,9 +119,11 @@ async fn ranks_union_progressively_and_freezes_the_pick() {
     assert_eq!(best.via, "Real-Debrid");
     assert!(best.reasons.contains(&Reason::ReadyNow));
     assert_eq!(best.failover_count, 1);
+    // The torrent duplicate collapsed into the pick: one row, and it is the pick.
     assert!(
-        last.rows.is_empty(),
-        "the torrent duplicate collapsed into the pick"
+        last.rows.len() == 1 && last.rows[0].pick,
+        "the torrent duplicate collapsed into the pick: {:?}",
+        last.rows
     );
     assert_eq!(&view.snapshot(), last, "the stream ends on the view state");
     // The pick and its failover each carry the install that listed them.
@@ -203,12 +205,15 @@ async fn installs_sharing_a_manifest_id_keep_their_own_name_rank_and_progress() 
     assert!(last.pending_addons.is_empty() && last.slow_addons.is_empty());
     assert_eq!(last.failed_addons, ["Broken"]);
     // Every candidate carries its own install's URL, name and rank.
-    let keys = last
+    // The pick is listed in the rows too, so its key is asked once.
+    let mut keys: Vec<String> = last
         .recommended
         .iter()
         .chain(&last.rows)
-        .map(|r| r.key.clone());
-    let candidates: Vec<_> = keys.flat_map(|k| view.candidates(&k)).collect();
+        .map(|r| r.key.clone())
+        .collect();
+    keys.dedup();
+    let candidates: Vec<_> = keys.iter().flat_map(|k| view.candidates(k)).collect();
     let mut by_install: Vec<(String, String, u16)> = candidates
         .iter()
         .map(|c| {
@@ -291,8 +296,12 @@ async fn a_frozen_pick_folded_into_another_row_still_plays() {
     let snap = view.snapshot();
     assert_eq!(snap.recommended.unwrap().key, key, "the pick stays");
     // Shown once, as the pick: the row the later answer leads holds it
-    // (code review 2026-10-20 r2 P3-2).
-    assert!(snap.rows.is_empty(), "no second row: {:?}", snap.rows);
+    // (code review 2026-10-20 r2 P3-2), and that row is marked as the pick.
+    assert!(
+        snap.rows.len() == 1 && snap.rows[0].pick,
+        "no second row: {:?}",
+        snap.rows
+    );
     let chain = view.candidates(&key);
     assert_eq!(chain.first().map(|c| c.key.clone()), Some(key.clone()));
     assert_eq!(chain.len(), 2, "its own source, then the row's");

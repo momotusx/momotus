@@ -171,7 +171,8 @@ test("desktop: the core's start fills the logo under the pick's words; the pictu
   await expect.poll(() => starts.length, { timeout: 5_000 }).toBeGreaterThan(0);
   const last = starts.at(-1) as Start;
   expect(last.stage).toBe("opening");
-  expect(last.progress).toBeGreaterThan(0);
+  // A link counts no bytes, so the core adds no head start of its own: the fill is true to what arrived.
+  expect(last.progress).toBeGreaterThanOrEqual(0);
   await expect.poll(() => fillOf(page)).toBe(String(last.progress));
   // The pick's line names no addon (plans/versions-web-spec.md 2).
   await expect(layer.locator(".ld-cap span")).toHaveText([/^Starting [^,]+(, [\d.]+ [KMG]B)?$/, ...(last.caption ? [last.caption] : [])]);

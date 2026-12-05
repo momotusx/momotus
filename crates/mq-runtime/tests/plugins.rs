@@ -259,9 +259,10 @@ async fn a_repository_s_provider_lists_rows_from_plugins() {
     assert_eq!(row.source_name.as_deref(), Some("Test film"));
     assert_eq!(row.host.as_deref(), Some(HOST));
     assert!(row.key.starts_with(mq_runtime::plugins::KEY_PREFIX));
-    // No addon: the plugin's row is the pick, listed once, and the page is
-    // not empty.
-    assert!(s.plugins.rows.is_empty() && s.rows.is_empty());
+    // No addon: the plugin's row is the pick, listed once under plugins and
+    // marked as the pick, and the page is not empty.
+    assert!(s.rows.is_empty());
+    assert!(s.plugins.rows.len() == 1 && s.plugins.rows[0].pick);
     assert!(s.empty.is_none());
     let pick = view.pick(&row.key);
     assert!(pick.handle.recommended());
