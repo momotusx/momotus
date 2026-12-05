@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.0](https://github.com/momotusx/momotus/compare/v0.8.0...v0.9.0) (2026-12-05)
+
+
+### Features
+
+* **playback:** honest start progress with live MB and speed ([309e8db](https://github.com/momotusx/momotus/commit/309e8db4414fbf49bd9ed918f40c17a5415319a1))
+* **reports:** report every playback drop with its cause ([208b95e](https://github.com/momotusx/momotus/commit/208b95e912c76d5b116785811714dd470b38696b))
+* **versions:** mark the best pick in the list and list every source ([2e812ef](https://github.com/momotusx/momotus/commit/2e812ef99ead2f98487b55fe056735e0f21e9504))
+
+
+### Bug Fixes
+
+* **reports:** Android build fixes for the drop reports ([532545a](https://github.com/momotusx/momotus/commit/532545af91105cbe01eef432a9ff3e619fa0a19e))
+* **tv:** the title actions wrap instead of squeezing Versions out beside Resume ([389de7a](https://github.com/momotusx/momotus/commit/389de7aac69e520e193e221bfcb07a73dc5fc160))
+* **versions:** the best-pick chip no longer shares the card's class ([c392695](https://github.com/momotusx/momotus/commit/c392695bcbcfe8a708899844ce97d54f3412b034))
+
 ## [0.8.0](https://github.com/momotusx/momotus/compare/v0.7.0...v0.8.0) (2026-12-03)
 
 
