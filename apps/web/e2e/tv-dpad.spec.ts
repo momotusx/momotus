@@ -245,17 +245,25 @@ test("TV W8: Down at a column's end stays there (a title's Add to Library, a Set
   expect(await focused(page)).toBe("title:library");
 
   // A section page: its rows on the right, the sections menu on the left running further down.
-  await page.goto("/settings/playback?form=tv");
+  // The first section whose last row sits above the menu's foot (Playback grew past it with the Sound rows).
   const rows = page.locator(".set-list [data-f]");
-  await expect(rows.first()).toBeVisible({ timeout: 30_000 });
-  const last = rows.last();
-  const key = await last.getAttribute("data-f");
-  // The menu reaches below the section's last row: Down had somewhere to go there, and took the menu.
-  const below = await page.evaluate((k) => {
-    const row = document.querySelector(`[data-f="${k}"]`)!.getBoundingClientRect();
-    return [...document.querySelectorAll(".set-menu [data-f]")].some((m) => m.getBoundingClientRect().top >= row.bottom);
-  }, key);
-  expect(below).toBe(true);
+  let key: string | null = null;
+  for (const section of ["playback", "subtitles", "home", "device"]) {
+    await page.goto(`/settings/${section}?form=tv`);
+    await expect(rows.first()).toBeVisible({ timeout: 30_000 });
+    const candidate = await rows.last().getAttribute("data-f");
+    // The menu reaches below the section's last row: Down had somewhere to go there, and took the menu.
+    const below = await page.evaluate((k) => {
+      const row = document.querySelector(`[data-f="${k}"]`)!.getBoundingClientRect();
+      return [...document.querySelectorAll(".set-menu [data-f]")].some((m) => m.getBoundingClientRect().top >= row.bottom);
+    }, candidate);
+    if (below) {
+      key = candidate;
+      break;
+    }
+  }
+  expect(key).not.toBeNull();
+  const last = page.locator(`[data-f="${key}"]`);
   await last.focus();
   await page.keyboard.press("ArrowDown");
   expect(await focused(page)).toBe(key);

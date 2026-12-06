@@ -288,9 +288,12 @@ for (const form of ["tv", "desktop", "phone"] as const) {
   test(`${form}: groups in one section keep their gap`, async ({ browser }) => {
     const { context, page } = await open(browser, form);
     await page.goto(`/settings/playback?form=${form}`);
-    await expect(page.locator("#set-playback .sgroup")).toHaveCount(2, { timeout: 30_000 });
-    const gap = await page.locator("#set-playback .sgroup").evaluateAll((g) => g[1]!.getBoundingClientRect().top - g[0]!.getBoundingClientRect().bottom);
-    expect(gap).toBeGreaterThanOrEqual(8);
+    // Two groups, or three where the browser can apply the Sound choices: every neighbouring pair keeps its gap.
+    await expect.poll(() => page.locator("#set-playback .sgroup").count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+    const gaps = await page
+      .locator("#set-playback .sgroup")
+      .evaluateAll((g) => g.slice(1).map((el, i) => el.getBoundingClientRect().top - g[i]!.getBoundingClientRect().bottom));
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(8);
     await context.close();
   });
 }
