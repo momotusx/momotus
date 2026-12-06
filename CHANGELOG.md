@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/momotusx/momotus/compare/v0.11.0...v0.11.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **plugins:** defaults move to mhr-1453 and Justelemir ([e45d79c](https://github.com/momotusx/momotus/commit/e45d79c49baaeed4c2c5d886ac0337fa1cbcf966))
+
 ## [0.11.0](https://github.com/momotusx/momotus/compare/v0.10.0...v0.11.0) (2026-12-06)
 
 
