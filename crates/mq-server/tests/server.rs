@@ -3562,19 +3562,26 @@ async fn a_second_play_reads_the_block_store_not_the_origin() {
     for at in (0..32u64 << 20).step_by(1 << 20) {
         let got = range(&http, &first.url, at, 1 << 20).await;
         assert_eq!(got, data[at as usize..at as usize + (1 << 20)]);
-        // A player reads at the video's pace, not the memory's.
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        // A player reads at the video's pace, not the memory's (an unoptimized
+        // test build also hashes slowly: a faster read would drop blocks).
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
     drop(first);
-    // The writer is a thread behind a queue: it has all of it once the store
-    // holds what was read (blocks are 64 KiB, with a small header each).
-    for _ in 0..500 {
-        if store.used() >= 32 << 20 {
+    // The writer is a thread behind a queue: wait until it has written all it
+    // was given, and that it was given all (blocks are 64 KiB, with a small
+    // header each).
+    for _ in 0..1000 {
+        if store.pending() == 0 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(store.pending(), 0, "the writer did not finish");
+    assert!(
+        store.used() >= 32 << 20,
+        "blocks were dropped: {}",
+        store.used()
+    );
     let before = seen.ranges().len();
     // The second play: the head, then the far end, then the middle, each
     // from disk; only the start-up read of the head asks the origin.

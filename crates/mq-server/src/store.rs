@@ -42,6 +42,8 @@ pub struct DiskStore {
     dir: PathBuf,
     budget: u64,
     used: AtomicU64,
+    /// Blocks accepted and not yet on disk.
+    pending: AtomicU64,
     /// When the store was last trimmed (ms), so a full store does not rescan
     /// its folder for every block it drops.
     trimmed: AtomicU64,
@@ -63,6 +65,7 @@ impl DiskStore {
             used: AtomicU64::new(scan(&dir).iter().map(|f| f.size).sum()),
             dir,
             budget,
+            pending: AtomicU64::new(0),
             trimmed: AtomicU64::new(0),
             tx,
         });
@@ -127,6 +130,11 @@ impl DiskStore {
         self.used.store(0, Ordering::Relaxed);
     }
 
+    /// Blocks handed to the writer and not yet written (tests wait on it).
+    pub fn pending(&self) -> u64 {
+        self.pending.load(Ordering::Relaxed)
+    }
+
     /// Bytes on disk now, as the last scan and the writes since counted.
     pub fn used(&self) -> u64 {
         self.used.load(Ordering::Relaxed)
@@ -181,8 +189,12 @@ impl Entry {
             let _ = self.store.tx.try_send(job);
             return;
         }
+        // Counted before it is sent: the writer may finish it first.
+        self.store.pending.fetch_add(1, Ordering::Relaxed);
         if self.store.tx.try_send(job).is_ok() {
             self.store.used.fetch_add(SLOT, Ordering::Relaxed);
+        } else {
+            self.store.pending.fetch_sub(1, Ordering::Relaxed);
         }
     }
 }
@@ -243,10 +255,11 @@ fn write_loop(store: &std::sync::Weak<DiskStore>, rx: &Receiver<Job>) {
         let Some(store) = store.upgrade() else { return };
         let mut job = Some(job);
         while let Some(j) = job.take() {
-            if !j.data.is_empty()
-                && let Err(e) = write_block(&mut open, &j)
-            {
-                tracing::debug!("stream store write failed: {e}");
+            if !j.data.is_empty() {
+                if let Err(e) = write_block(&mut open, &j) {
+                    tracing::debug!("stream store write failed: {e}");
+                }
+                store.pending.fetch_sub(1, Ordering::Relaxed);
             }
             job = rx.try_recv().ok();
         }
