@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/momotusx/momotus/compare/v0.10.0...v0.11.0) (2026-12-06)
+
+
+### Features
+
+* per-device sound leveling and speaker layout ([69106c5](https://github.com/momotusx/momotus/commit/69106c5e38ca5303f21268943418c9c570578a8e))
+
 ## [0.10.0](https://github.com/momotusx/momotus/compare/v0.9.0...v0.10.0) (2026-12-06)
 
 
