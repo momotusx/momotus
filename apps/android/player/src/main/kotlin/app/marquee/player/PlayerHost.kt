@@ -4,13 +4,18 @@ import android.content.Context
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.session.MediaSession
+import app.marquee.design.Sound
+import app.marquee.design.SoundPrefs
 
 /**
  * One ExoPlayer and its media session, alive while the Player route is on the back stack.
@@ -40,7 +45,11 @@ class PlayerHost(
     private val walkLog: WalkLog?
 
     init {
-        val renderers = MarqueeRenderers(context, subtitleDelay).apply { setEnableDecoderFallback(true) }
+        // The viewer's Sound choices (Settings > Playback), read once per film: a change plays from the next one.
+        val renderers =
+            MarqueeRenderers(context, subtitleDelay, SoundPrefs.read(context)).apply {
+                setEnableDecoderFallback(true)
+            }
         val selector =
             DefaultTrackSelector(context).apply {
                 setParameters(
@@ -118,12 +127,33 @@ class PlayerHost(
 
 /** Media3's renderers, with the file's own subtitles drawn by [DelayedTextRenderer] (Media3's still takes captions). */
 internal class MarqueeRenderers(
-    context: Context,
+    private val appContext: Context,
     private val delay: SubtitleDelay,
-) : DefaultRenderersFactory(context) {
+    private val sound: Sound = Sound(),
+) : DefaultRenderersFactory(appContext) {
     /** The renderer it built, which a delay change wakes ([DelayedTextRenderer.MSG_REDRAW]). */
     var text: DelayedTextRenderer? = null
         private set
+
+    /**
+     * The default sink plus the [LevelingAudioProcessor] (inactive while the channels fit and Leveling is Off), and, when
+     * the viewer asked for Stereo, Mono or Leveling, [DecodeAc3Sink] so AC3 reaches the processor as PCM.
+     */
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean,
+    ): AudioSink {
+        val processor = LevelingAudioProcessor(sound) { OutputLayout.pcmChannels(appContext) }
+        val base =
+            DefaultAudioSink
+                .Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                .setAudioProcessors(arrayOf<AudioProcessor>(processor))
+                .build()
+        return if (sound.processes) DecodeAc3Sink(base) else base
+    }
 
     override fun buildTextRenderers(
         context: Context,

@@ -1069,6 +1069,7 @@ private fun Playback(
                     }
                 }
             }
+            SoundRows()
         }
     }
 }

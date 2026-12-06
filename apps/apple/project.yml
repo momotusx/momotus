@@ -308,6 +308,8 @@ targets:
       - path: Marquee/Player/NextHold.swift
       - path: Marquee/Player/SwipeRules.swift
       - path: Marquee/Player/PlayerVolume.swift
+      # The sound leveler against the shared golden vectors (Tests/LevelerTests.swift).
+      - path: Marquee/Player/Leveler.swift
       # The second engine's switch and routing (Tests/EngineChoiceTests.swift).
       - path: Marquee/Player/EngineChoice.swift
       - path: Marquee/Player/DeviceCaps.swift
