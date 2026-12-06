@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.0](https://github.com/momotusx/momotus/compare/v0.9.0...v0.10.0) (2026-12-06)
+
+
+### Features
+
+* **playback:** block store on, live MB and speed for links ([a73a7b3](https://github.com/momotusx/momotus/commit/a73a7b3c97fa13d12d506ebdbaf61270dc607ed6))
+* **server:** keep what a link playback read on disk ([8d5b54d](https://github.com/momotusx/momotus/commit/8d5b54d8c2da4eb1cfe0f74983b61ccb0adefcf9))
+
+
+### Bug Fixes
+
+* **apple:** keep the stream cache folder out of backups ([fc0702b](https://github.com/momotusx/momotus/commit/fc0702bd26a4d1c62fc96be3ea5084fb69b5e3a9))
+* **server:** the store test waits for the writer, not a guess ([345f932](https://github.com/momotusx/momotus/commit/345f93257448b927ec543bb5e6a337498dfc0f4b))
+* **webos:** the block store and open_kept are native only ([0db8f2e](https://github.com/momotusx/momotus/commit/0db8f2ee4c292a70f75144a5821bce7265f4ae13))
+
 ## [0.9.0](https://github.com/momotusx/momotus/compare/v0.8.0...v0.9.0) (2026-12-05)
 
 
