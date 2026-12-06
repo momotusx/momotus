@@ -43,60 +43,84 @@ pub struct PluginDefault {
     /// providers starting off; none means every provider (a provider its
     /// repository lists as `enabled: false` stays off either way).
     pub providers: Option<Vec<String>>,
-    /// A repository this one replaces: when the profile first gets this
-    /// default, that repository goes if the profile never touched it.
-    pub replaces: Option<String>,
+    /// The repositories this one replaces: when the profile first gets this
+    /// default, each goes if the profile never touched it.
+    pub replaces: Vec<Former>,
+}
+
+/// A repository that was a default, with the providers it switched on.
+#[derive(Debug, Clone)]
+pub struct Former {
+    pub url: String,
+    /// As `PluginDefault::providers`: none means every provider.
+    pub providers: Option<&'static [&'static str]>,
+}
+
+impl Former {
+    fn all(url: String) -> Self {
+        Self {
+            url,
+            providers: None,
+        }
+    }
+
+    /// Still as the default left it: on, and no provider switched by hand.
+    /// A default with a provider list switched its others off itself, so
+    /// only a hand switch counts: one turned on (`+id`) or a listed one off.
+    fn untouched(&self, row: &PluginRepoRow) -> bool {
+        row.enabled
+            && match self.providers {
+                None => row.off.is_empty(),
+                Some(kept) => {
+                    (row.off.iter()).all(|id| !id.starts_with('+') && !kept.contains(&id.as_str()))
+                }
+            }
+    }
 }
 
 /// The defaults, Nuvio repositories picked from the measurement of
-/// 2026-11-02 (plans/plugin-defaults-research.md): Turkish streams, and one
-/// provider of a global repository.
+/// 2026-12-06 (plans/plugin-defaults-2026-12-06.md): together they played
+/// 14 of the 14 test titles, Turkish and global, each the title asked for.
 fn builtin_defaults() -> Vec<PluginDefault> {
-    let one = |key: &str, url: &str, name: &str, line: &str| PluginDefault {
-        key: key.into(),
-        url: url.into(),
-        name: name.into(),
-        line: line.into(),
-        providers: None,
-        replaces: None,
-    };
+    let raw = |path: &str| format!("https://raw.githubusercontent.com/{path}/manifest.json");
     vec![
-        one(
-            "nuvio-tr",
-            "https://raw.githubusercontent.com/manitux-app/nuvio-test-plugins/refs/heads/main/manifest.json",
-            "Manitux",
-            "Direct links to Turkish films and series from Turkish sites.",
-        ),
-        // Four of its five providers (filmmakinesi, hdfilmcehennemi, dizibox,
-        // diziyou) scrape the same sites as Manitux's; the pass fits with all
-        // five on (7 s median), so they stay on for now.
+        // Turkish films, series and anime, 13 providers, all on.
         PluginDefault {
-            replaces: Some(YORU.into()),
-            ..one(
-                "nuvio-tr-pro",
-                "https://raw.githubusercontent.com/ttuloglu/nuvio-tr-plugins/main/manifest.json",
-                "Nuvio TR Pro",
-                "More direct links to Turkish films and series.",
-            )
+            key: "nuvio-mhr".into(),
+            url: raw("mhr-1453/nuvio-mhr-1453/main"),
+            name: "mhr-1453".into(),
+            line: "Direct links to Turkish films, series and anime from Turkish sites.".into(),
+            providers: None,
+            replaces: vec![
+                // Its film sites went behind a browser check: 0 of 9 films.
+                Former::all(raw("manitux-app/nuvio-test-plugins/refs/heads/main")),
+                // SineVix's site search ignores the query: the wrong film.
+                Former::all(raw("ttuloglu/nuvio-tr-plugins/main")),
+                // The global default of 2026-10-30, stale since 2026-06-07.
+                Former::all(raw("yoruix/nuvio-providers/refs/heads/main")),
+            ],
         },
-        // 41 providers, one of which answered in the measurement; all of
-        // them on would stretch the pass from 7 s to 21 s.
+        // Four of its 27 providers: the ones that played what mhr-1453 had
+        // not; all 25 on by default stretch the pass to a 37 s median, and
+        // Animexe gave the wrong film.
         PluginDefault {
-            providers: Some(vec!["PLAYIMDB".into()]),
-            ..one(
-                "nuvio-niakvio",
-                "https://raw.githubusercontent.com/niakw/NiakVIO/main/manifest.json",
-                "NiakVIO",
-                "Direct links to films and series from a site abroad.",
-            )
+            key: "nuvio-dexter".into(),
+            url: raw("justemir84/nuvio-dexter-plugin/main"),
+            name: "Justelemir".into(),
+            line: "Direct links to films and series from Turkish and international sites.".into(),
+            providers: Some(
+                ["dexterpw", "vidcloud", "aoneroom", "framextv"]
+                    .map(String::from)
+                    .to_vec(),
+            ),
+            replaces: vec![Former {
+                // Its author switched PlayIMDb off; nothing else answered.
+                url: raw("niakw/NiakVIO/main"),
+                providers: Some(&["PLAYIMDB"]),
+            }],
         },
     ]
 }
-
-/// The global default of 2026-10-30, no longer one (stale since 2026-06-07,
-/// 34 s passes); `nuvio-tr-pro` replaces it.
-const YORU: &str =
-    "https://raw.githubusercontent.com/yoruix/nuvio-providers/refs/heads/main/manifest.json";
 
 /// A manifest is read again once this old (7.6).
 const STALE_MS: i64 = 6 * 3_600_000;
@@ -179,7 +203,7 @@ fn dev_defaults() -> Option<Vec<PluginDefault>> {
                     name: "Test plugins".into(),
                     line: "Direct links from the test repository.".into(),
                     providers: None,
-                    replaces: None,
+                    replaces: Vec::new(),
                 })
                 .collect(),
         )
@@ -713,13 +737,13 @@ impl Core {
             if lib.plugin_repo_known(profile, &d.url)? {
                 continue;
             }
-            // The repository this one replaces goes with it when the
-            // profile never touched it: still on, no provider switch moved.
-            let untouched = |r: &PluginRepoRow| r.enabled && r.off.is_empty();
-            if let Some(old) = &d.replaces
-                && (lib.plugin_repos(profile)?.iter()).any(|r| &r.url == old && untouched(r))
-            {
-                lib.remove_plugin_repo(profile, old)?;
+            // The repositories this one replaces go with it when the
+            // profile never touched them.
+            let rows = lib.plugin_repos(profile)?;
+            for old in &d.replaces {
+                if rows.iter().any(|r| r.url == old.url && old.untouched(r)) {
+                    lib.remove_plugin_repo(profile, &old.url)?;
+                }
             }
             lib.put_plugin_repo(profile, &d.url, true)?;
         }
@@ -1369,6 +1393,11 @@ mod tests {
     /// `NEW`, which replaces it: its repositories after the update.
     #[cfg(feature = "plugins")]
     fn update_with(touch: impl Fn(&Core)) -> (Core, Vec<String>) {
+        replace(Former::all(OLD.into()), touch)
+    }
+
+    #[cfg(feature = "plugins")]
+    fn replace(old: Former, touch: impl Fn(&Core)) -> (Core, Vec<String>) {
         let core = Core::temporary(mq_library::OWNER).unwrap();
         core.use_plugin_defaults(vec![PluginDefault {
             key: "new".into(),
@@ -1376,7 +1405,7 @@ mod tests {
             name: "New".into(),
             line: String::new(),
             providers: None,
-            replaces: Some(OLD.into()),
+            replaces: vec![old],
         }]);
         let lib = core.library();
         lib.put_plugin_repo(core.profile(), OLD, true).unwrap();
@@ -1409,6 +1438,32 @@ mod tests {
         assert_eq!(kept, ["old", "new"]);
         let (_, kept) = update_with(|c| c.set_plugin_repo_enabled(OLD, false).unwrap());
         assert_eq!(kept, ["old", "new"]);
+    }
+
+    /// A former default with a provider list switched its others off
+    /// itself: it still goes, unless the user turned one on or a listed one
+    /// off.
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn a_replaced_default_with_a_provider_list_goes_when_only_it_switched() {
+        let old = || Former {
+            url: OLD.into(),
+            providers: Some(&["keep"]),
+        };
+        let its_own = |c: &Core| {
+            (c.library().set_plugin_off(c.profile(), OLD, "other", true)).unwrap();
+        };
+        assert_eq!(replace(old(), its_own).1, ["new"]);
+        let turned_on = |c: &Core| {
+            its_own(c);
+            c.set_plugin_enabled(OLD, "other", true).unwrap();
+        };
+        assert_eq!(replace(old(), turned_on).1, ["old", "new"]);
+        let kept_off = |c: &Core| {
+            its_own(c);
+            c.set_plugin_enabled(OLD, "keep", false).unwrap();
+        };
+        assert_eq!(replace(old(), kept_off).1, ["old", "new"]);
     }
 
     #[cfg(feature = "plugins")]

@@ -732,7 +732,7 @@ async fn a_default_s_provider_list_switches_the_others_off_once() {
         name: "Two".into(),
         line: String::new(),
         providers,
-        replaces: None,
+        replaces: Vec::new(),
     };
     core.use_plugin_defaults(vec![default("two", Some(vec!["test-film".into()]))]);
     let on = |core: &Core| {
@@ -792,7 +792,7 @@ async fn a_bad_repository_writes_nothing() {
     assert!(core.plugin_repos().await.unwrap().repos.is_empty());
 }
 
-/// R7: the three repositories come on for a profile with addons, once; one the
+/// R7: the two repositories come on for a profile with addons, once; one the
 /// user removes stays removed; the onboarding list carries them with a
 /// switch; a kids profile gets none and runs none. Nothing is fetched to
 /// give them.
@@ -814,23 +814,21 @@ async fn the_default_repositories_come_on_once() {
     assert_eq!(
         state(&core).await,
         [
-            ("nuvio-tr".to_owned(), DefaultInstalled::Absent),
-            ("nuvio-tr-pro".to_owned(), DefaultInstalled::Absent),
-            ("nuvio-niakvio".to_owned(), DefaultInstalled::Absent)
+            ("nuvio-mhr".to_owned(), DefaultInstalled::Absent),
+            ("nuvio-dexter".to_owned(), DefaultInstalled::Absent)
         ]
     );
     let choice = |key: &str, on| DefaultChoice {
         key: key.into(),
         on,
     };
-    core.install_defaults(&[choice("cinemeta", true), choice("nuvio-tr", false)])
+    core.install_defaults(&[choice("cinemeta", true), choice("nuvio-mhr", false)])
         .unwrap();
     assert_eq!(
         state(&core).await,
         [
-            ("nuvio-tr".to_owned(), DefaultInstalled::Off),
-            ("nuvio-tr-pro".to_owned(), DefaultInstalled::Absent),
-            ("nuvio-niakvio".to_owned(), DefaultInstalled::Absent)
+            ("nuvio-mhr".to_owned(), DefaultInstalled::Off),
+            ("nuvio-dexter".to_owned(), DefaultInstalled::Absent)
         ]
     );
     // The next start gives the one never answered, on; the one turned off
@@ -840,24 +838,23 @@ async fn the_default_repositories_come_on_once() {
     assert_eq!(
         state(&core).await,
         [
-            ("nuvio-tr".to_owned(), DefaultInstalled::Off),
-            ("nuvio-tr-pro".to_owned(), DefaultInstalled::On),
-            ("nuvio-niakvio".to_owned(), DefaultInstalled::On)
+            ("nuvio-mhr".to_owned(), DefaultInstalled::Off),
+            ("nuvio-dexter".to_owned(), DefaultInstalled::On)
         ]
     );
-    let pro = core.plugin_defaults()[1].url.clone();
-    core.remove_plugin_repo(&pro).unwrap();
+    let dexter = core.plugin_defaults()[1].url.clone();
+    core.remove_plugin_repo(&dexter).unwrap();
     drop(core);
     let core = start();
+    assert_eq!(state(&core).await[0].1, DefaultInstalled::Off);
     assert_eq!(state(&core).await[1].1, DefaultInstalled::Absent);
-    assert_eq!(state(&core).await[2].1, DefaultInstalled::On);
     // A kids profile: none listed, none given, every change refused.
     core.set_pin(OWNER, Some("1357"), None).await.unwrap();
     let kid = core.for_profile(&core.create_kids_profile("Kid", "owl").unwrap());
     assert!(kid.plugin_repos().await.unwrap().repos.is_empty());
     assert!(!kid.plugin_repos().await.unwrap().available);
     assert!(kid.add_plugin_repo("https://example.com/").await.is_err());
-    assert!(kid.install_defaults(&[choice("nuvio-tr", true)]).is_err());
+    assert!(kid.install_defaults(&[choice("nuvio-mhr", true)]).is_err());
     drop((core, kid));
     let _ = std::fs::remove_dir_all(&dir);
 }
