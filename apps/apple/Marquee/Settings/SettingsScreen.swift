@@ -31,6 +31,8 @@ struct SettingsScreen: View {
     /// Nuvio plugin repositories (R7): the row shows only where plugins run (full builds, not kids).
     @State private var plugins: PluginsAnswer?
     @Environment(\.metrics) private var metrics
+    @AppStorage(LevelingTap.speakersKey) private var speakers = Speakers.auto.rawValue
+    @AppStorage(LevelingTap.levelingKey) private var leveling = Leveling.off.rawValue
     #if !os(tvOS)
     @AppStorage(HeroTrailers.previewsKey) private var previewsOn = true
     #endif
@@ -473,6 +475,7 @@ struct SettingsScreen: View {
                     if let p = prefs.snapshot {
                         panel { upNext(p) }
                     }
+                    if LevelingTap.supported { panel { sound } }
                 }
             }
             section(.subtitles) {
@@ -699,6 +702,22 @@ struct SettingsScreen: View {
         let chips = [Chip(id: true, title: "Starts on its own"), Chip(id: false, title: "Wait for me")]
         return ChipRow(label: "Up next", chips: chips, isSelected: { $0 == p.autoplayNext }) { value in
             set(["autoplayNext": value])
+        }
+    }
+
+    /// This device's two sound choices, never synced (a phone's headphones and a TV's soundbar differ); they apply from the
+    /// next film (plans/audio-leveling.md 2). The rows show only where the tap can run.
+    private var sound: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ChipRow(label: "Speakers",
+                    chips: [Chip(id: "auto", title: "Auto"), Chip(id: "stereo", title: "Stereo"), Chip(id: "mono", title: "Mono")],
+                    isSelected: { $0 == speakers }) { speakers = $0 }
+            Text("Auto follows what this device plays. Mono plays both sides the same.").modifier(Note())
+            ChipRow(label: "Sound leveling",
+                    chips: [Chip(id: "off", title: "Off"), Chip(id: "balanced", title: "Balanced"), Chip(id: "night", title: "Night")],
+                    isSelected: { $0 == leveling }) { leveling = $0 }
+            Text("Balanced and Night make speech easier to hear and loud scenes softer. Night is the strongest. Applies from the next film.")
+                .modifier(Note())
         }
     }
 

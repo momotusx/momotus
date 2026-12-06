@@ -1063,6 +1063,7 @@ private fun Playback(
                     }
                 }
             }
+            SoundRows()
         }
     }
 }
