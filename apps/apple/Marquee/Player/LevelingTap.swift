@@ -1,0 +1,99 @@
+import AVFoundation
+import MediaToolbox
+
+/// The viewer's Sound choices on AVPlayer (plans/audio-leveling.md 1, Phase 3 tap experiment): an `MTAudioProcessingTap`
+/// on the item's mix, which HLS accepts from OS 27. The tap gets what the system hands it, which on a stereo output is
+/// the system's own downmix (measured), so it levels that and does not mix. Mono is a last step: (L + R) / 2 into both.
+/// The player's volume is applied before the tap, so it is divided out here and put back after, or the detector would
+/// follow the volume slider. Off with Auto speakers attaches nothing.
+enum LevelingTap {
+    static let speakersKey = "mq.soundSpeakers"
+    static let levelingKey = "mq.soundLeveling"
+
+    /// The device's two choices, read when an item starts.
+    static func choice(_ defaults: UserDefaults = .standard) -> (speakers: Speakers, leveling: Leveling) {
+        (Speakers(rawValue: defaults.string(forKey: speakersKey) ?? "") ?? .auto,
+         Leveling(rawValue: defaults.string(forKey: levelingKey) ?? "") ?? .off)
+    }
+
+    /// Where the tap runs: HLS from OS 27 (earlier systems ignore an audio mix on HLS, so no row is shown there).
+    static var supported: Bool {
+        if #available(iOS 27, macOS 27, tvOS 27, *) { return true }
+        return false
+    }
+
+    /// The mix for an item, or nil when there is nothing to do or this system cannot.
+    static func mix(_ state: State) -> AVAudioMix? {
+        guard supported, state.speakers != .surround, state.speakers != .auto || state.leveling != .off else { return nil }
+        guard #available(iOS 27, macOS 27, tvOS 27, *) else { return nil }
+        var callbacks = MTAudioProcessingTapCallbacks(
+            version: kMTAudioProcessingTapCallbacksVersion_0,
+            clientInfo: Unmanaged.passRetained(state).toOpaque(),
+            init: { _, info, out in out.pointee = info },
+            finalize: { tap in Unmanaged<State>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release() },
+            prepare: { tap, _, format in
+                let state = Unmanaged<State>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+                state.prepare(rate: Int(format.pointee.mSampleRate), channels: Int(format.pointee.mChannelsPerFrame))
+            },
+            unprepare: { _ in },
+            process: { tap, frames, _, list, framesOut, flagsOut in
+                guard MTAudioProcessingTapGetSourceAudio(tap, frames, list, flagsOut, nil, framesOut) == noErr else { return }
+                let state = Unmanaged<State>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+                state.process(UnsafeMutableAudioBufferListPointer(list), frames: framesOut.pointee)
+            })
+        var tap: MTAudioProcessingTap?
+        guard MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
+            == noErr, let tap else {
+            Unmanaged<State>.passUnretained(state).release()
+            return nil
+        }
+        let parameters = AVMutableAudioMixInputParameters()
+        parameters.audioTapProcessor = tap
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [parameters]
+        return mix
+    }
+
+    /// One item's tap: the choices, the player's volume (written on the main actor, read on the audio thread: one aligned
+    /// Float, so a stale read is a one-block lag and nothing worse), and the leveler made when the format is known.
+    final class State: @unchecked Sendable {
+        let speakers: Speakers
+        let leveling: Leveling
+        var volume: Float = 1
+        private var leveler: Leveler?
+        private var input: [Double] = []
+        private var output: [Double] = []
+
+        init(speakers: Speakers, leveling: Leveling) {
+            self.speakers = speakers
+            self.leveling = leveling
+        }
+
+        func prepare(rate: Int, channels: Int) {
+            // The system's mix is already what the output plays: keep its channels, level them (no mixing here).
+            leveler = Leveler(sampleRate: rate, inChannels: channels, wanted: channels, leveling: leveling)
+            input = [Double](repeating: 0, count: channels)
+            output = [Double](repeating: 0, count: channels)
+        }
+
+        /// In place. The limiter's 5 ms delay stays: the sound is that much later and no shorter, far inside lip sync.
+        func process(_ buffers: UnsafeMutableAudioBufferListPointer, frames: CMItemCount) {
+            guard let leveler, buffers.count == input.count, frames > 0 else { return }
+            let volume = Double(max(self.volume, 0))
+            guard volume > 0.001 else { return } // muted or silent: nothing to level, and nothing to divide by
+            let pointers = buffers.map { $0.mData?.assumingMemoryBound(to: Float.self) }
+            guard !pointers.contains(where: { $0 == nil }) else { return }
+            let mono = speakers == .mono && pointers.count >= 2
+            for n in 0..<frames {
+                for c in 0..<input.count { input[c] = Double(pointers[c]![n]) / volume }
+                leveler.frame(input, &output)
+                if mono {
+                    let mid = 0.5 * (output[0] + output[1])
+                    output[0] = mid
+                    output[1] = mid
+                }
+                for c in 0..<output.count { pointers[c]![n] = Float(output[c] * volume) }
+            }
+        }
+    }
+}

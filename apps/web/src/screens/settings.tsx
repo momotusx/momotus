@@ -23,6 +23,7 @@ import LogIn from "lucide-solid/icons/log-in";
 import Monitor from "lucide-solid/icons/monitor";
 import User from "lucide-solid/icons/user";
 import Wrench from "lucide-solid/icons/wrench";
+import type { Leveling, Speakers } from "../audio/leveler";
 import { createEffect, createResource, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
 import { relayProviders, signInServer } from "../core/sign-in";
 import { mayDeleteAccount } from "../lib/sync";
@@ -42,6 +43,7 @@ import type { Prefs } from "../core/generated/Prefs";
 import type { SubtitleLayout } from "../core/generated/SubtitleLayout";
 import type { SubtitleSize } from "../core/generated/SubtitleSize";
 import { chooseForm, type Form, form, pinned } from "../form";
+import { levelingChoice, setLeveling, setSpeakers, SOUND_WORDS, soundSupported, speakersChoice } from "../lib/sound";
 import { headerOnTvNow, previewsOn, setPreviewsOn } from "../lib/trailers";
 import { defaultsWords } from "../lib/defaults";
 import { audioTrackList, isWebOS, wasmCore } from "../lib/webos";
@@ -360,6 +362,8 @@ export default function SettingsScreen() {
   const shows = (id: string) => !hidden(id) && (form() !== "phone" ? id === chosen() : open() ? id === open() : id === "profiles");
   const leaving = useLeave();
   const [previews, setPreviews] = createSignal(previewsOn());
+  const [speakers, setSpeakersSignal] = createSignal(speakersChoice());
+  const [leveling, setLevelingSignal] = createSignal(levelingChoice());
   const prefs = prefsView();
   const addons = liveView<AddonsSnapshot>("addons");
   // Nuvio plugin repositories (R7): the row shows only where plugins run (full builds, not kids).
@@ -704,6 +708,44 @@ export default function SettingsScreen() {
                     </Show>
                     <Show when={form() !== "tv" || headerOnTvNow()}>
                       <p class="note small">Trailers play muted on {form() === "tv" ? "title pages" : "Home and title pages"}, from YouTube, when the connection is not metered.</p>
+                    </Show>
+                    {/* This device only, never synced (plans/audio-leveling.md 2); only where the browser can apply it. */}
+                    <Show when={soundSupported()}>
+                      <div class="sgroup filters">
+                        <Choice<Speakers>
+                          label={SOUND_WORDS.speakers}
+                          group="pref-speakers"
+                          items={[
+                            { value: "auto", label: "Auto" },
+                            { value: "stereo", label: "Stereo" },
+                            { value: "mono", label: "Mono" },
+                            { value: "surround", label: "Surround" },
+                          ]}
+                          isOn={(v) => speakers() === v}
+                          onPick={(v) => {
+                            setSpeakers(v);
+                            setSpeakersSignal(v);
+                          }}
+                        />
+                        <Choice<Leveling>
+                          label={SOUND_WORDS.leveling}
+                          group="pref-leveling"
+                          items={[
+                            { value: "off", label: "Off" },
+                            { value: "balanced", label: "Balanced" },
+                            { value: "night", label: "Night" },
+                          ]}
+                          isOn={(v) => leveling() === v}
+                          onPick={(v) => {
+                            setLeveling(v);
+                            setLevelingSignal(v);
+                          }}
+                        />
+                      </div>
+                      <p class="note small">{SOUND_WORDS.speakersHelp}</p>
+                      <p class="note small">
+                        {SOUND_WORDS.levelingHelp} {SOUND_WORDS.note}
+                      </p>
                     </Show>
                   </>
                 )}

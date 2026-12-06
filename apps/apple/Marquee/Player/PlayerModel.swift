@@ -22,6 +22,7 @@ final class PlayerModel {
     var volume = PlayerVolume() {
         didSet {
             player.volume = volume.level
+            levelingTap?.volume = volume.level
             player.isMuted = silent
             aether?.engine.volume = heard
         }
@@ -172,6 +173,8 @@ final class PlayerModel {
     @ObservationIgnored private var legibleLog = LegibleLog()
     /// The output's delegate, held here: the output holds it weakly.
     @ObservationIgnored private var legibleSink: LegibleSink?
+    /// The current item's leveling tap, if the viewer's Sound choices ask for one (LevelingTap.swift).
+    @ObservationIgnored private var levelingTap: LevelingTap.State?
     /// Bumped when the log changes, so the overlay reads it again.
     private(set) var legibleLines = 0
     @ObservationIgnored private var edgesQueued = false
@@ -1340,6 +1343,11 @@ final class PlayerModel {
         player.allowsExternalPlayback = airPlayable
         let item = AVPlayerItem(url: address)
         textSize(item)
+        let sound = LevelingTap.choice()
+        let tapState = LevelingTap.State(speakers: sound.speakers, leveling: sound.leveling)
+        tapState.volume = volume.level
+        item.audioMix = LevelingTap.mix(tapState)
+        levelingTap = item.audioMix == nil ? nil : tapState
         // Made with the item and never removed: an output added later gets no delivery, and any legible output stops
         // the player drawing the track (bench AFS2, AFS3), so the app draws the item's legible text itself.
         let sink = LegibleSink { [weak self] cues, time in

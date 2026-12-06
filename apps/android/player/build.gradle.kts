@@ -26,6 +26,8 @@ android {
             it.jvmArgs("--add-opens=java.base/jdk.internal.access=ALL-UNNAMED")
             // ManifestCorpusTest reads the core's golden playlists: a change reruns it.
             it.inputs.dir("../../../crates/mq-server/tests/corpus")
+            // LevelerTest reads the leveling reference vectors: a change reruns it.
+            it.inputs.file("../../shared/audio-leveling-vectors.json")
         }
     }
 }

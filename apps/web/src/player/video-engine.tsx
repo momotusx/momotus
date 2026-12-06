@@ -9,7 +9,8 @@
  * hls.js out. */
 
 import type Hls from "hls.js";
-import { createSignal, onCleanup, Show } from "solid-js";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { attachSound } from "../audio/web-audio";
 import { earlyFailure, hlsFailure, mediaFailure, pendingStart } from "../lib/failover";
 import { isWebOS, wasmCore } from "../lib/webos";
 import { startAudio } from "../lib/words";
@@ -29,6 +30,8 @@ export function createVideoEngine(events: EngineEvents): Engine {
     hls = null;
   };
   onCleanup(dropHls);
+  // The viewer's Sound choices (Settings > Playback): a graph only when they ask for one (audio/web-audio.ts).
+  onMount(() => void attachSound(video));
   const [time, setTime] = createSignal(0);
   const [duration, setDuration] = createSignal(0);
   const [paused, setPaused] = createSignal(true);
