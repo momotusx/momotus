@@ -64,12 +64,12 @@ pub enum DeviceClass {
 }
 
 impl DeviceClass {
-    /// `LowRam` for a device under 1.75 GiB in total (1 and 1.5 GB sticks
-    /// report 0.8 to 1.4 GiB, 2 GB ones 1.7 GiB or more); `Standard`
-    /// otherwise. `None` (unknown) is `Standard`.
+    /// `LowRam` for a device under 1.5 GiB in total (a 1 GB stick reports
+    /// about 0.8 GiB, a Fire TV Stick 4K 1.26 GiB); `Standard` otherwise,
+    /// a 2 GB device included. `None` (unknown) is `Standard`.
     pub fn for_total_ram(total: Option<u64>) -> Self {
         match total {
-            Some(t) if t < 1792 << 20 => Self::LowRam,
+            Some(t) if t < 1536 << 20 => Self::LowRam,
             _ => Self::Standard,
         }
     }
@@ -564,25 +564,22 @@ pub(crate) struct Torrent {
 
 impl Torrent {
     /// Notes the peers connected now, so the next start from a pause or a
-    /// delete dials them first. Keeps the earlier list when none is
-    /// connected (a torrent already paused or still starting).
+    /// delete dials them first: the connected ones ahead, the earlier list
+    /// behind them (a torrent paused just after it started keeps what it
+    /// knew), at most `WARM_PEERS`. Memory only, never written to disk.
     fn remember_peers(&self, managed: &ManagedTorrent) {
         let Some(live) = managed.live() else {
             return;
         };
-        let filter = librqbit::PeerStatsFilter {
-            state: librqbit::PeerStatsFilterState::Live,
-        };
-        let now: Vec<SocketAddr> = live
-            .per_peer_stats_snapshot(filter)
-            .peers
-            .keys()
-            .filter_map(|addr| addr.parse().ok())
-            .take(WARM_PEERS)
-            .collect();
-        if !now.is_empty() {
-            *lock(&self.warm_peers) = now;
+        let mut kept = live.dialable_live_peers();
+        let mut warm = lock(&self.warm_peers);
+        for old in warm.iter() {
+            if !kept.contains(old) {
+                kept.push(*old);
+            }
         }
+        kept.truncate(WARM_PEERS);
+        *warm = kept;
     }
 
     /// The peers to dial first on a start: the ones remembered, then the
@@ -2668,6 +2665,7 @@ impl DownloadHandle {
             let live = t.live.lock().await;
             if let Some(l) = live.as_ref().filter(|l| !l.managed.is_paused()) {
                 let _round = t.keeper.lock().await;
+                t.remember_peers(&l.managed);
                 if let Err(e) = engine.inner.session.pause(&l.managed).await {
                     tracing::warn!("pausing a finished download: {e:#}");
                 }
@@ -3283,8 +3281,10 @@ mod tests {
         for (total, want) in [
             (Some(900 * MIB), DeviceClass::LowRam),
             (Some(1400 * MIB), DeviceClass::LowRam),
-            (Some(1791 * MIB), DeviceClass::LowRam),
-            (Some(1792 * MIB), DeviceClass::Standard),
+            (Some(1316676 / 1024 * MIB), DeviceClass::LowRam),
+            (Some(1535 * MIB), DeviceClass::LowRam),
+            (Some(1536 * MIB), DeviceClass::Standard),
+            (Some(1750 * MIB), DeviceClass::Standard),
             (Some(3000 * MIB), DeviceClass::Standard),
             (None, DeviceClass::Standard),
         ] {
@@ -3391,7 +3391,10 @@ mod tests {
     #[test]
     fn connect_limits_reach_the_session_and_default_to_none() {
         let http = mq_http::HttpClient::new(mq_http::ClientConfig::default()).unwrap();
-        let base = EngineConfig::new("unused", http.torrent_scope(&[]));
+        let base = EngineConfig {
+            device_class: DeviceClass::Standard,
+            ..EngineConfig::new("unused", http.torrent_scope(&[]))
+        };
         let opts = session_options(&base, &Scopes::new(&base.policy));
         let c = opts.connect.as_ref().expect("connect options");
         assert_eq!(

@@ -413,7 +413,11 @@ impl Engine {
             if !now
                 && halted(&l.managed)
                 && t.claimed()
-                && let Err(e) = self.inner.session.unpause(&l.managed).await
+                && let Err(e) = self
+                    .inner
+                    .session
+                    .unpause_with_peers(&l.managed, t.dial_first())
+                    .await
             {
                 tracing::warn!("{}: fetching for space: {e:#}", t.info_hash);
                 return was;

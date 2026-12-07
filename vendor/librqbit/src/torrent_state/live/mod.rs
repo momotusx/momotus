@@ -755,6 +755,19 @@ impl TorrentStateLive {
         }
     }
 
+    /// The addresses of the peers connected now that can be dialed again:
+    /// the ones we dialed, and the ones that dialed us and told their
+    /// listening port. A peer that dialed us and sent no port is left out:
+    /// its address holds an ephemeral port nobody listens on.
+    pub fn dialable_live_peers(&self) -> Vec<SocketAddr> {
+        self.peers
+            .states
+            .iter()
+            .filter(|e| matches!(e.value().get_state(), PeerState::Live(_)))
+            .filter_map(|e| e.value().outgoing_address)
+            .collect()
+    }
+
     pub fn per_peer_stats_snapshot(&self, filter: PeerStatsFilter) -> PeerStatsSnapshot {
         PeerStatsSnapshot {
             peers: self

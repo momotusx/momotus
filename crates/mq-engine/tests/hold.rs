@@ -526,3 +526,49 @@ async fn an_idle_add_asks_no_peer() {
         .await
         .expect("finished in time");
 }
+
+/// A torrent that pauses and wakes dials the peers it had before, not only
+/// the ones its first add named: with no tracker, no DHT and no peer in its
+/// add, the swarm is found again from the memory alone. The memory is also
+/// filled by the pause itself, from the peers connected then.
+#[cfg(feature = "test-hooks")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_wake_dials_the_peers_the_pause_remembered() {
+    use mq_engine::test_hooks::{set_warm_peers, warm_peers};
+    let s = support::swarm(true).await;
+    let run = async {
+        let engine = &s.leecher;
+        let t = engine
+            .add_torrent_bytes(s.torrent.clone(), &[])
+            .await
+            .unwrap();
+        let file = engine
+            .select_file(t, KID, &FileHint::Name("movie.mkv".into()))
+            .await
+            .unwrap();
+        // Control: nothing names the seeder, so nothing arrives.
+        assert!(
+            tokio::time::timeout(Duration::from_secs(3), read(engine, t, KID, file))
+                .await
+                .is_err(),
+            "a torrent with no peer read bytes"
+        );
+
+        // The remembered seeder is dialed by the wake that follows a pause.
+        set_warm_peers(engine, t, vec![s.seeder_addr]);
+        assert!(engine.pause_now(t, KID, 1).await.unwrap());
+        assert!(engine.release_hold(t, KID, 2).await.unwrap());
+        assert_eq!(
+            read(engine, t, KID, file).await.unwrap(),
+            s.movie[..64 * 1024]
+        );
+
+        // A pause notes the peers connected at that moment.
+        set_warm_peers(engine, t, Vec::new());
+        assert!(engine.pause_now(t, KID, 3).await.unwrap());
+        assert_eq!(warm_peers(engine, t), vec![s.seeder_addr]);
+    };
+    tokio::time::timeout(Duration::from_secs(90), run)
+        .await
+        .expect("finished in time");
+}
