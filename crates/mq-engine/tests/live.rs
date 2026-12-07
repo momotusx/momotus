@@ -461,7 +461,7 @@ async fn a_slow_seeder_start() {
         .select_file(t, "default", &FileHint::Largest)
         .await
         .unwrap();
-    // A torrent with no open range pauses after its keep-warm minute, and a
+    // A torrent with no open range pauses after its keep-warm time, and a
     // paused seeder turns every later CLI away.
     let _open = seeder
         .open_reader(t, "default", file)

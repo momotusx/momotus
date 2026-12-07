@@ -41,6 +41,21 @@ pub async fn clear_empty(
     managed.clear_empty_pieces(pieces).await.ok()
 }
 
+/// The peers `h` dials first on its next start from a pause (`set` replaces
+/// them), for a test of the peer memory.
+pub fn warm_peers(engine: &Engine, h: crate::TorrentHandle) -> Vec<std::net::SocketAddr> {
+    engine
+        .torrent(h)
+        .map(|t| lock(&t.warm_peers).clone())
+        .unwrap_or_default()
+}
+
+pub fn set_warm_peers(engine: &Engine, h: crate::TorrentHandle, peers: Vec<std::net::SocketAddr>) {
+    if let Ok(t) = engine.torrent(h) {
+        *lock(&t.warm_peers) = peers;
+    }
+}
+
 /// The free space `engine` reads from now on (`None`: the volume's).
 pub fn set_free(engine: &Engine, free: Option<u64>) {
     *lock(&engine.inner.free) = free;
