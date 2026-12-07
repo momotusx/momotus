@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.2](https://github.com/momotusx/momotus/compare/v0.11.1...v0.11.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **engine:** dial remembered peers on re-entry, low-RAM class from MemTotal ([950c9af](https://github.com/momotusx/momotus/commit/950c9af2eb5ede6b6dba0955fa3c06dcd27deaff))
+* **engine:** remember only dialable peers, merge the list, 1.5 GiB low-RAM cut ([06c8bf0](https://github.com/momotusx/momotus/commit/06c8bf0fc419513fdb63b2cb75e3b43ce60cec68))
+
 ## [0.11.1](https://github.com/momotusx/momotus/compare/v0.11.0...v0.11.1) (2026-12-06)
 
 
