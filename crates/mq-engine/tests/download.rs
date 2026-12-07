@@ -430,7 +430,7 @@ async fn a_ring_never_takes_a_downloads_pieces() {
     .await;
 }
 
-/// A finished download that was played pauses after its keep-warm minute
+/// A finished download that was played pauses after its keep-warm time
 /// like any torrent: kept is no reason to stay connected (engine r2 P2-1).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_played_download_pauses_after_keep_warm() {
@@ -446,7 +446,7 @@ async fn a_played_download_pauses_after_keep_warm() {
         range.read_to_end(&mut Vec::new()).await.unwrap();
     }
     assert!(!e.stats(t).await.unwrap().paused, "a read wakes it");
-    for _ in 0..80 {
+    for _ in 0..230 {
         if e.stats(t).await.unwrap().paused {
             return;
         }

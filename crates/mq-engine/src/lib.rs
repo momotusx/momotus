@@ -64,6 +64,16 @@ pub enum DeviceClass {
 }
 
 impl DeviceClass {
+    /// `LowRam` for a device under 1.75 GiB in total (1 and 1.5 GB sticks
+    /// report 0.8 to 1.4 GiB, 2 GB ones 1.7 GiB or more); `Standard`
+    /// otherwise. `None` (unknown) is `Standard`.
+    pub fn for_total_ram(total: Option<u64>) -> Self {
+        match total {
+            Some(t) if t < 1792 << 20 => Self::LowRam,
+            _ => Self::Standard,
+        }
+    }
+
     fn sched(self) -> SchedConfig {
         match self {
             Self::LowRam => SchedConfig::low_ram(),
@@ -126,7 +136,7 @@ impl EngineConfig {
             cache_budget_bytes: 4 << 30,
             listen_port: None,
             upload: true,
-            device_class: DeviceClass::Standard,
+            device_class: DeviceClass::for_total_ram(window::total_ram()),
             dwh: true,
             discovery: true,
             policy,
@@ -358,7 +368,7 @@ pub struct TorrentStats {
     pub start_need: u64,
     pub start_have: u64,
     pub start_index_pending: bool,
-    /// The torrent is paused (idle past its keep-warm minute, or held).
+    /// The torrent is paused (idle past its keep-warm time, or held).
     pub paused: bool,
     /// [`Engine::pause_now`] holds it for some profile: none of that
     /// profile's ranges or file choices wakes it.
@@ -398,7 +408,9 @@ pub struct Window {
     pub resume_at: Option<u64>,
 }
 
-const KEEP_WARM: Duration = Duration::from_secs(60);
+const KEEP_WARM: Duration = Duration::from_secs(180);
+/// Connected peers remembered across a pause or a leave.
+const WARM_PEERS: usize = 64;
 const MAINTENANCE_EVERY: Duration = Duration::from_secs(5);
 
 /// Public trackers added to every magnet while discovery is on. Addons such
@@ -498,6 +510,10 @@ pub(crate) struct Torrent {
     files: Vec<FileInfo>,
     piece_len: u32,
     peers: Vec<SocketAddr>,
+    /// Peers that were connected when the torrent was last paused or left
+    /// (`remember_peers`): a start from a pause or a re-add dials them first,
+    /// before DHT and trackers find any.
+    warm_peers: Mutex<Vec<SocketAddr>>,
     metadata_ms: u64,
     dir: PathBuf,
     /// Also the torrent's lock for holds: pausing, releasing and waking
@@ -547,6 +563,40 @@ pub(crate) struct Torrent {
 }
 
 impl Torrent {
+    /// Notes the peers connected now, so the next start from a pause or a
+    /// delete dials them first. Keeps the earlier list when none is
+    /// connected (a torrent already paused or still starting).
+    fn remember_peers(&self, managed: &ManagedTorrent) {
+        let Some(live) = managed.live() else {
+            return;
+        };
+        let filter = librqbit::PeerStatsFilter {
+            state: librqbit::PeerStatsFilterState::Live,
+        };
+        let now: Vec<SocketAddr> = live
+            .per_peer_stats_snapshot(filter)
+            .peers
+            .keys()
+            .filter_map(|addr| addr.parse().ok())
+            .take(WARM_PEERS)
+            .collect();
+        if !now.is_empty() {
+            *lock(&self.warm_peers) = now;
+        }
+    }
+
+    /// The peers to dial first on a start: the ones remembered, then the
+    /// first add's.
+    fn dial_first(&self) -> Vec<SocketAddr> {
+        let mut peers = lock(&self.warm_peers).clone();
+        for known in &self.peers {
+            if !peers.contains(known) {
+                peers.push(*known);
+            }
+        }
+        peers
+    }
+
     /// A download of one of its files runs.
     fn downloading(&self) -> bool {
         !lock(&self.downloading).is_empty()
@@ -924,6 +974,7 @@ impl Engine {
             files,
             piece_len: list.info.lengths().default_piece_length(),
             peers,
+            warm_peers: Mutex::default(),
             metadata_ms,
             live: tokio::sync::Mutex::new(None),
             hold: Mutex::default(),
@@ -1113,7 +1164,7 @@ impl Engine {
             only_files: Some(vec![idx]),
             overwrite: true,
             output_folder: Some(t.dir.to_string_lossy().into_owned()),
-            initial_peers: Some(t.peers.clone()),
+            initial_peers: Some(t.dial_first()),
             trackers: (!t.trackers.is_empty()).then(|| t.trackers.clone()),
             ext_sched: Some(ExtSched {
                 tx: ext_tx,
@@ -1410,6 +1461,7 @@ impl Engine {
         }
         if let Some(l) = live.as_ref().filter(|l| !l.managed.is_paused()) {
             let _round = t.keeper.lock().await;
+            t.remember_peers(&l.managed);
             self.inner.session.pause(&l.managed).await?;
             let _ = l.msgs.send(adapter::Msg::Stopped);
         }
@@ -1428,6 +1480,7 @@ impl Engine {
         }
         if let Some(l) = live.as_ref().filter(|l| !l.managed.is_paused()) {
             let _round = t.keeper.lock().await;
+            t.remember_peers(&l.managed);
             self.inner.session.pause(&l.managed).await?;
             let _ = l.msgs.send(adapter::Msg::Stopped);
         }
@@ -1960,14 +2013,16 @@ impl Engine {
             if !t.claimed() {
                 let _round = t.keeper.lock().await;
                 t.memory.store(false, Ordering::Relaxed);
-                if let Some(l) = live.take()
-                    && let Err(e) = self
+                if let Some(l) = live.take() {
+                    t.remember_peers(&l.managed);
+                    if let Err(e) = self
                         .inner
                         .session
                         .delete(l.managed.id().into(), false)
                         .await
-                {
-                    tracing::warn!("unloading {}: {e:#}", t.info_hash);
+                    {
+                        tracing::warn!("unloading {}: {e:#}", t.info_hash);
+                    }
                 }
             }
             drop(live);
@@ -2085,7 +2140,10 @@ impl Engine {
             t.space_stopped.store(true, Ordering::Relaxed);
         } else if !full && (halted || was) {
             if halted {
-                self.inner.session.unpause(&l.managed).await?;
+                self.inner
+                    .session
+                    .unpause_with_peers(&l.managed, t.dial_first())
+                    .await?;
             }
             // The scheduler outlives the pause: it is released too.
             let _ = l.msgs.send(adapter::Msg::Halt(false));
@@ -2342,7 +2400,10 @@ impl Engine {
             let live = t.live.lock().await;
             if let Some(l) = live.as_ref() {
                 if l.managed.is_paused() {
-                    self.inner.session.unpause(&l.managed).await?;
+                    self.inner
+                        .session
+                        .unpause_with_peers(&l.managed, t.dial_first())
+                        .await?;
                 }
                 let _ = l.msgs.send(adapter::Msg::Bulk { file, on: true });
             }
@@ -3024,6 +3085,7 @@ async fn maintenance(inner: std::sync::Weak<Inner>) {
             let live = t.live.lock().await;
             if let Some(l) = live.as_ref().filter(|l| !l.managed.is_paused()) {
                 let _round = t.keeper.lock().await;
+                t.remember_peers(&l.managed);
                 if let Err(e) = engine.inner.session.pause(&l.managed).await {
                     tracing::warn!("pausing idle torrent: {e:#}");
                 }
@@ -3213,6 +3275,23 @@ fn percent_encode(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::DeviceClass;
+
+    #[test]
+    fn a_small_device_is_low_ram_and_the_rest_standard() {
+        const MIB: u64 = 1 << 20;
+        for (total, want) in [
+            (Some(900 * MIB), DeviceClass::LowRam),
+            (Some(1400 * MIB), DeviceClass::LowRam),
+            (Some(1791 * MIB), DeviceClass::LowRam),
+            (Some(1792 * MIB), DeviceClass::Standard),
+            (Some(3000 * MIB), DeviceClass::Standard),
+            (None, DeviceClass::Standard),
+        ] {
+            assert_eq!(DeviceClass::for_total_ram(total), want, "{total:?}");
+        }
+    }
+
     #[test]
     fn windows_names_stay_inside_the_folder() {
         for (raw, want) in [
