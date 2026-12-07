@@ -1743,6 +1743,35 @@ impl Session {
         Ok(())
     }
 
+    /// `unpause`, dialing `peers` first: ones that were connected before the
+    /// pause, so a torrent entered again does not wait for DHT and trackers
+    /// to find them again.
+    pub async fn unpause_with_peers(
+        self: &Arc<Self>,
+        handle: &ManagedTorrentHandle,
+        mut peers: Vec<SocketAddr>,
+    ) -> anyhow::Result<()> {
+        let is_private = handle
+            .with_metadata(|m| m.info.info().private)
+            .unwrap_or(false);
+        for known in handle.shared().options.initial_peers.clone() {
+            if !peers.contains(&known) {
+                peers.push(known);
+            }
+        }
+        let peer_rx = self.make_peer_rx(
+            handle.info_hash(),
+            handle.shared().trackers.iter().cloned().collect(),
+            true,
+            handle.shared().options.force_tracker_interval,
+            peers,
+            is_private,
+        );
+        handle.start(peer_rx, false)?;
+        self.try_update_persistence_metadata(handle).await;
+        Ok(())
+    }
+
     pub async fn update_only_files(
         self: &Arc<Self>,
         handle: &ManagedTorrentHandle,

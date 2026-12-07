@@ -93,6 +93,22 @@ pub fn available_ram() -> Option<u64> {
     }
 }
 
+/// The device's total memory (`MemTotal`) on Linux and Android; none
+/// elsewhere, where the default class holds.
+pub fn total_ram() -> Option<u64> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let line = info.lines().find(|l| l.starts_with("MemTotal:"))?;
+        let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+        Some(kib * 1024)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        None
+    }
+}
+
 /// A torrent librqbit holds still: paused, or stopped by a fatal error (a
 /// full disk).
 pub(crate) fn halted(managed: &librqbit::ManagedTorrent) -> bool {
