@@ -1,0 +1,46 @@
+[
+  {
+    "delayMs": 1950,
+    "fits": false,
+    "forced": false,
+    "hashMatch": false,
+    "hearingImpaired": false,
+    "label": "/early.srt",
+    "lang": "eng",
+    "language": "en",
+    "languageName": "English",
+    "madeForFps": null,
+    "name": "English 1",
+    "nativeName": "English",
+    "ratio": 1.0,
+    "release": null,
+    "source": "Subs",
+    "timing": {
+      "offsetMs": 1950,
+      "ratio": 1.0
+    },
+    "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/0/eng.vtt"
+  },
+  {
+    "delayMs": 500,
+    "fits": false,
+    "forced": false,
+    "hashMatch": false,
+    "hearingImpaired": false,
+    "label": "/pal.srt",
+    "lang": "eng",
+    "language": "en",
+    "languageName": "English",
+    "madeForFps": null,
+    "name": "English 2",
+    "nativeName": "English",
+    "ratio": 1.0427083333333333,
+    "release": null,
+    "source": "Subs",
+    "timing": {
+      "offsetMs": 500,
+      "ratio": 1.0427083333333333
+    },
+    "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/1/eng.vtt"
+  }
+]

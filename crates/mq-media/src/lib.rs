@@ -198,6 +198,9 @@ pub struct AudioTrack {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SubtitleTrack {
+    /// The container's track number (MKV `TrackNumber`), which its Cues
+    /// name.
+    pub number: Option<u64>,
     pub codec: Field<SubtitleCodec>,
     pub language: Field<String>,
     pub title: Field<String>,
@@ -244,6 +247,8 @@ pub struct StreamProbe {
     pub attachments: Vec<Attachment>,
     /// MKV `Cues` or MP4 `moov`: the region a player reads to seek.
     pub seek_index: Field<ByteSpan>,
+    /// MKV `TimestampScale`: nanoseconds per tick of a Cues time.
+    pub timestamp_scale_ns: Option<u64>,
     /// Every video track's `hev1` and `dvhe` sample entries (MP4 and MOV
     /// only).
     pub hev1: Vec<Hev1Entry>,
@@ -306,6 +311,91 @@ pub async fn hev1_entries(
         mp4::probe(&mut src, &mut out).await;
     }
     out.hev1
+}
+
+/// How much the reference read may take: the Cues of a two-hour film with
+/// thirty subtitle tracks are about 1 MiB.
+const REFERENCE_BUDGET: ProbeBudget = ProbeBudget {
+    max_bytes: 8 * 1024 * 1024,
+    max_time: Duration::from_secs(6),
+};
+
+/// The fewest cue starts a reference track needs.
+const REFERENCE_MIN_STARTS: usize = 20;
+
+/// Starts closer than this are one line (ASS layers, a line split in two).
+const SAME_LINE_MS: u32 = 100;
+
+/// When the file's own subtitle lines start, in ms, from the index alone
+/// (MKV Cues; no text is read): the text track a timing reference is best
+/// taken from. Not forced, not commentary or signs, plain before hearing
+/// impaired, a plain text track before an ASS one, then the most lines;
+/// else why not, in a few words for the log (not Matroska, no index, no
+/// text track, the index not read within its budget, too few lines).
+pub async fn subtitle_reference(
+    reader: &dyn RangeReader,
+    probe: &StreamProbe,
+    cancel: &CancellationToken,
+) -> Result<Vec<u32>, &'static str> {
+    if !matches!(
+        probe.container.value,
+        Some(Container::Matroska | Container::WebM)
+    ) {
+        return Err("not matroska");
+    }
+    let span = probe.seek_index.value.ok_or("no index")?;
+    let text: Vec<&SubtitleTrack> = probe
+        .subtitles
+        .iter()
+        .filter(|t| text_reference(t))
+        .collect();
+    let numbers: Vec<u64> = text.iter().filter_map(|t| t.number).collect();
+    if numbers.is_empty() {
+        return Err("no text track");
+    }
+    let mut src = io::Src::new(reader, REFERENCE_BUDGET, cancel);
+    src.load_len().await;
+    let cues = mkv::element(&mut src, span.offset, mkv::CUES)
+        .await
+        .ok_or("index unread")?;
+    let scale = probe.timestamp_scale_ns.unwrap_or(1_000_000);
+    mkv::cue_starts(&cues, scale, &numbers)
+        .into_iter()
+        .map(|(number, starts)| {
+            let track = text.iter().find(|t| t.number == Some(number));
+            let hearing = track.is_some_and(|t| t.hearing_impaired.value == Some(true));
+            // An ASS track may be typeset (signs, karaoke) with many more
+            // lines than speech: a plain one first.
+            let styled = track.is_some_and(|t| t.codec.value == Some(SubtitleCodec::Ass));
+            ((!hearing, !styled), one_per_line(starts))
+        })
+        .filter(|(_, starts)| starts.len() >= REFERENCE_MIN_STARTS)
+        .max_by_key(|(rank, starts)| (*rank, starts.len()))
+        .map(|(_, starts)| starts)
+        .ok_or("too few lines")
+}
+
+/// A text track that can stand for when lines are spoken.
+fn text_reference(t: &SubtitleTrack) -> bool {
+    let title = t.title.value.as_deref();
+    matches!(
+        t.codec.value,
+        Some(SubtitleCodec::Srt | SubtitleCodec::Ass | SubtitleCodec::WebVtt)
+    ) && t.forced.value != Some(true)
+        && !["commentary", "signs", "songs"]
+            .iter()
+            .any(|w| codec::name_has(title, w))
+}
+
+/// Sorted starts with those of one line merged.
+fn one_per_line(starts: Vec<u32>) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::with_capacity(starts.len());
+    for s in starts {
+        if out.last().is_none_or(|&last| s >= last + SAME_LINE_MS) {
+            out.push(s);
+        }
+    }
+    out
 }
 
 /// OpenSubtitles hash: file size plus the wrapping sum of the little-endian

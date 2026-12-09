@@ -1,8 +1,11 @@
 package app.marquee.player
 
 import app.marquee.core.model.SubtitleSize
+import app.marquee.core.model.SubtitleTiming
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The subtitle delay's steps and words, and the profile's subtitle size (journey reviews 2026-10-20). */
@@ -65,11 +68,75 @@ class SubtitleTimingTest {
         assertEquals("Subtitles 0.25 seconds later", shiftSaid(250))
         assertEquals("Subtitles 1.0 seconds earlier", shiftSaid(-1_000))
         assertEquals("Subtitles in sync", shiftSaid(0))
-        assertEquals("+0.25 s, subtitles later, press to reset", shiftName(250, tv = false))
-        assertEquals("\u22120.5 s, subtitles earlier, press to reset", shiftName(-500, tv = false))
+        assertEquals("+0.25 s, subtitles later, press to reset", shiftName(LineTiming(250), tv = false))
+        assertEquals("\u22120.5 s, subtitles earlier, press to reset", shiftName(LineTiming(-500), tv = false))
         // At 0 a press does nothing, so it is not offered; a remote's OK always adjusts.
-        assertEquals("0.0 s, subtitles in sync", shiftName(0, tv = false))
-        assertEquals("0.0 s, subtitles in sync, press OK to adjust", shiftName(0, tv = true))
+        assertEquals("0.0 s, subtitles in sync", shiftName(LineTiming(0), tv = false))
+        assertEquals("0.0 s, subtitles in sync, press OK to adjust", shiftName(LineTiming(0), tv = true))
+        // With an automatic timing the rest is that timing: there a press does nothing, at 0 it resets.
+        val auto = SubtitleTiming(ratio = 1f, offsetMs = 1_950)
+        assertEquals("+1.95 s, subtitles later", shiftName(LineTiming(1_950, auto = auto), tv = false))
+        assertEquals("0.0 s, subtitles in sync, press to reset", shiftName(LineTiming(0, auto = auto), tv = false))
+    }
+
+    /** The core's 25 fps conversion, as the shared fixture carries it (25 / 23.976, through a 32-bit float). */
+    private val pal = SubtitleTiming(ratio = (25.0 * 1001 / 24000).toFloat(), offsetMs = 500)
+
+    @Test
+    fun `the rest pair is the automatic timing, else 0 at ratio 1, and Reset says which`() {
+        val plain = LineTiming(0)
+        assertTrue(plain.atRest)
+        assertEquals("Resets to 0.0 seconds", resetHint(plain))
+        assertFalse(LineTiming(100).atRest)
+        val auto = LineTiming(500, pal.ratio, pal)
+        assertTrue(auto.atRest)
+        assertEquals(500L, auto.restMs)
+        assertEquals(pal.ratio, auto.restRatio)
+        assertEquals("Resets to the automatic timing", resetHint(auto))
+        // Moved by a press, or at original timing (0 at ratio 1): away from the rest.
+        assertFalse(LineTiming(600, pal.ratio, pal).atRest)
+        assertFalse(LineTiming(500, 1f, pal).atRest)
+        assertFalse(LineTiming(0, 1f, pal).atRest)
+    }
+
+    @Test
+    fun `a cue at t shows at t times the ratio plus the delay`() {
+        assertEquals(2_000_000L, LineTiming(0).cueTimeUs(2_000))
+        assertEquals(1_000_000L, LineTiming(1_000).cueTimeUs(2_000))
+        // 25 fps text on a 23.976 fps video: its 60 s line shows at 62.56 s, 500 ms later still.
+        val pal = LineTiming(500, this.pal.ratio, this.pal)
+        val shownAt = 60_000 * 25.0 * 1001 / 24000 + 500
+        assertEquals(60_000_000.0, pal.cueTimeUs(shownAt.toLong()).toDouble(), 1_000.0)
+    }
+
+    @Test
+    fun `the quiet line names the conversion by the subtitle's own frame rate`() {
+        assertEquals("25", convertedFrom(pal.ratio))
+        assertEquals("23.976", convertedFrom((24000.0 / 1001 / 25).toFloat()))
+        assertEquals("24", convertedFrom((24.0 * 1001 / 24000).toFloat()))
+        assertEquals("23.976", convertedFrom((24000.0 / 1001 / 24).toFloat()))
+        assertEquals("25", convertedFrom(25f / 24f))
+        assertEquals("24", convertedFrom(24f / 25f))
+        assertNull(convertedFrom(1f))
+        assertNull(convertedFrom(1.2f))
+        assertEquals("Converted from 25 fps", timingNote(LineTiming(500, pal.ratio, pal)))
+        assertEquals(
+            "Timing adjusted to this video",
+            timingNote(LineTiming(1_950, auto = SubtitleTiming(ratio = 1f, offsetMs = 1_950))),
+        )
+    }
+
+    @Test
+    fun `the quiet line shows only while the track is drawn at its automatic timing`() {
+        // No automatic timing (it fits, or was not checked): never.
+        assertNull(timingNote(LineTiming(0)))
+        assertNull(timingNote(LineTiming(1_950)))
+        // At the automatic pair: yes; moved by a press, or at original timing: no.
+        assertEquals("Converted from 25 fps", timingNote(LineTiming(500, pal.ratio, pal)))
+        assertNull(timingNote(LineTiming(550, pal.ratio, pal)))
+        assertNull(timingNote(LineTiming(0, 1f, pal)))
+        // A remembered pair at the automatic offset but another ratio is not the automatic timing.
+        assertNull(timingNote(LineTiming(500, 1f, pal)))
     }
 
     @Test

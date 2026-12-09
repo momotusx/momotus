@@ -422,6 +422,15 @@ async fn versions_then_playback_then_progress() {
             "command": {"type": "subtitleDelay", "url": "http://127.0.0.1:1/x.vtt", "ms": -1300}})))
         .await;
     assert_eq!(next(&mut rx).await["ok"], true);
+    // With the ratio it is drawn at (a 32-bit float from Kotlin), or one
+    // that is not a number (read as the track's own).
+    for (id, ratio) in [(47, json!(1.042_708_3)), (48, json!("fast"))] {
+        session
+            .handle_text(&request(json!({"id": id, "op": "command", "sub": playback,
+                "command": {"type": "subtitleDelay", "url": "http://127.0.0.1:1/x.vtt", "ms": 0, "ratio": ratio}})))
+            .await;
+        assert_eq!(next(&mut rx).await["ok"], true);
+    }
     // A failOver about a source already given up on leaves this one playing.
     let gone = ready["attempt"].as_u64().unwrap() - 1;
     session

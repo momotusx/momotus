@@ -823,6 +823,215 @@ async fn a_fetched_subtitle_is_served_and_says_only_what_its_source_cannot() {
     assert!(http.get(&url, &local()).await.is_err(), "released");
 }
 
+/// Line starts like dialogue, 2 to 6 s apart over 22 minutes.
+fn dialogue() -> Vec<u32> {
+    let (mut t, mut x, mut out) = (2_000u32, 7u32, Vec::new());
+    while t < 22 * 60_000 {
+        out.push(t);
+        x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        t += 2_000 + (x >> 8) % 4_000;
+    }
+    out
+}
+
+/// An SRT whose lines start at `starts`, each a second long.
+fn srt_at(starts: &[u32]) -> Vec<u8> {
+    let at = |ms: u32| {
+        let (h, m, s, f) = (
+            ms / 3_600_000,
+            ms / 60_000 % 60,
+            ms / 1_000 % 60,
+            ms % 1_000,
+        );
+        format!("{h:02}:{m:02}:{s:02},{f:03}")
+    };
+    starts
+        .iter()
+        .enumerate()
+        .map(|(i, &t)| {
+            format!(
+                "{}\r\n{} --> {}\r\nLine {i}\r\n\r\n",
+                i + 1,
+                at(t),
+                at(t + 1_000)
+            )
+        })
+        .collect::<String>()
+        .into_bytes()
+}
+
+type Timings = Arc<Mutex<Vec<(String, f64, i32)>>>;
+
+fn hear_timing(slot: &mq_server::SubtitleSlot) -> Timings {
+    let heard: Timings = Arc::default();
+    let log = heard.clone();
+    slot.on_timing(move |url, ratio, offset| {
+        log.lock().unwrap().push((url.to_owned(), ratio, offset))
+    });
+    heard
+}
+
+/// Waits up to 5 s for `heard` to hold `n` timings, then a little more so a
+/// second report would show.
+async fn timings(heard: &Timings, n: usize) -> Vec<(String, f64, i32)> {
+    for _ in 0..500 {
+        if heard.lock().unwrap().len() >= n {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    heard.lock().unwrap().clone()
+}
+
+/// What `heard` holds after 300 ms, for a check that nothing comes.
+async fn quiet(heard: &Timings) -> Vec<(String, f64, i32)> {
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    heard.lock().unwrap().clone()
+}
+
+/// A subtitle is served at once, before any reference exists; the reference
+/// that comes later times it, once, however many requests came first.
+#[tokio::test]
+async fn a_subtitle_is_served_at_once_and_timed_once_when_the_reference_comes() {
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
+    let slot = lease.subtitles();
+    let heard = hear_timing(&slot);
+    let served = tokio::spawn(slot.served());
+    let reference = dialogue();
+    // 1.9 s early throughout.
+    let early: Vec<u32> = reference.iter().map(|t| t - 1_900).skip(1).collect();
+    let body: &'static [u8] = srt_at(&early).leak();
+    let url = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(body.to_vec()) })),
+        )
+        .unwrap();
+
+    let (a, b) = tokio::time::timeout(
+        Duration::from_secs(5),
+        futures_util::future::join(http.get(&url, &local()), http.get(&url, &local())),
+    )
+    .await
+    .expect("a first serve never waits for a reference");
+    assert!(text(&a.unwrap()).contains("Line 0"));
+    assert!(text(&b.unwrap()).contains("Line 0"));
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), served)
+            .await
+            .unwrap()
+            .unwrap()
+    );
+    assert!(
+        quiet(&heard).await.is_empty(),
+        "nothing to time against yet"
+    );
+
+    slot.set_reference(Some(reference));
+    assert_eq!(timings(&heard, 1).await, vec![(url.clone(), 1.0, 1_900)]);
+    let _ = http.get(&url, &local()).await.unwrap();
+    assert_eq!(quiet(&heard).await.len(), 1, "timed once per playback");
+}
+
+/// A subtitle whose first fetch failed is timed by the first that succeeds;
+/// one that fits, or a playback with no reference, reports nothing.
+#[tokio::test]
+async fn timing_waits_for_cues_and_reports_only_a_change() {
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
+    let slot = lease.subtitles();
+    let heard = hear_timing(&slot);
+    let reference = dialogue();
+    slot.set_reference(Some(reference.clone()));
+    let late: &'static [u8] =
+        srt_at(&reference.iter().map(|t| t + 3_000).collect::<Vec<_>>()).leak();
+    let fits: &'static [u8] = srt_at(&reference).leak();
+    let calls = Arc::new(AtomicU64::new(0));
+    let count = calls.clone();
+    let flaky = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            // Nothing, then a file of sound marks only, then its lines.
+            Arc::new(move || {
+                let call = count.fetch_add(1, Ordering::SeqCst);
+                let marks = b"1\n00:00:05,000 --> 00:00:06,000\n[music]\n".to_vec();
+                Box::pin(async move {
+                    [None, Some(marks)]
+                        .get(call as usize)
+                        .cloned()
+                        .unwrap_or(Some(late.to_vec()))
+                })
+            }),
+        )
+        .unwrap();
+    let fitting = slot
+        .add_fetched(
+            "1:2",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(fits.to_vec()) })),
+        )
+        .unwrap();
+
+    assert_eq!(text_of(&http, &flaky).await, "WEBVTT\n\n");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), slot.served())
+            .await
+            .is_err(),
+        "a failed fetch is not served"
+    );
+    assert!(quiet(&heard).await.is_empty());
+    // Served, but with no line to time by: the next answer is timed.
+    assert!(text_of(&http, &flaky).await.contains("[music]"));
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), slot.served())
+            .await
+            .unwrap()
+    );
+    assert!(quiet(&heard).await.is_empty());
+    assert!(text_of(&http, &flaky).await.contains("Line 0"));
+    assert_eq!(timings(&heard, 1).await, vec![(flaky, 1.0, -3_000)]);
+    assert!(text_of(&http, &fitting).await.contains("Line 0"));
+    assert_eq!(quiet(&heard).await.len(), 1, "a subtitle that fits");
+    // A track read for a reference is neither timed nor reported.
+    let unpicked = slot
+        .add_fetched(
+            "1:3",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(late.to_vec()) })),
+        )
+        .unwrap();
+    let starts = slot.starts(&unpicked).await.unwrap();
+    assert_eq!(starts.len(), reference.len());
+    assert_eq!(starts[0], reference[0] + 3_000);
+    assert_eq!(quiet(&heard).await.len(), 1, "read, not timed");
+    assert_eq!(
+        slot.starts("http://127.0.0.1:1/sub/x/0/eng.vtt").await,
+        None
+    );
+    drop(lease);
+    assert!(!slot.served().await, "released");
+
+    let other = server.register(local_upstream(PLAYBACK.into()), "w.mkv");
+    let slot = other.subtitles();
+    let heard = hear_timing(&slot);
+    slot.set_reference(None);
+    let url = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(late.to_vec()) })),
+        )
+        .unwrap();
+    assert!(text_of(&http, &url).await.contains("Line 0"));
+    assert!(quiet(&heard).await.is_empty(), "no reference");
+}
+
 /// A fetch still running when its playback ends: the route answers 404 and
 /// the fetch is dropped.
 #[tokio::test]

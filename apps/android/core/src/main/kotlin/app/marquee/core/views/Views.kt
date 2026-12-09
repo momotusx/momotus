@@ -585,16 +585,20 @@ class PlaybackView(
     )
 
     /**
-     * The viewer's delay for a core track ([url]), in ms (positive shows the text later): the title remembers it
-     * for this version and video, and the track's `delayMs` starts there next time.
+     * The viewer's delay for a core track ([url]), in ms (positive shows the text later), and the [ratio] it is drawn
+     * with (left out: the track's current one): the title remembers the pair for this version and video, and the
+     * track's `delayMs` and `ratio` start there next time. The track's automatic pair (its `timing`, else 0 and 1)
+     * forgets it (plans/core-protocol.md, `subtitleDelay`).
      */
     fun subtitleDelay(
         url: String,
         ms: Long,
+        ratio: Float? = null,
     ) = post(
         command("subtitleDelay") {
             put("url", url)
             put("ms", ms)
+            if (ratio != null) put("ratio", ratio)
         },
     )
 

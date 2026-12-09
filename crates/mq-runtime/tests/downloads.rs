@@ -1491,7 +1491,7 @@ async fn subtitles_download_with_the_video_and_play_offline() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let url = first_english(&online.snapshot()).unwrap();
-    online.subtitle_delay(&url, 1500);
+    online.subtitle_delay(&url, 1500, None);
     drop(online);
     drop(view);
 

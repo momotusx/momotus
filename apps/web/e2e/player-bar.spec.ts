@@ -759,9 +759,14 @@ test.describe("TV", () => {
       // First focus: the playing file's card, one of English's three.
       await expect(strip.locator(".sscard")).toHaveCount(3);
       await expect(strip.locator('.sscard[aria-pressed="true"]')).toBeFocused();
-      // The subtitle line stands over the strip, 8 px clear.
-      const [lines, box] = [(await boxes(page, ".cues"))[0]!, (await boxes(page, ".sstrip"))[0]!];
-      expect(lines.bottom).toBeLessThanOrEqual(box.y - 8 + 0.5);
+      // The subtitle line stands over the strip, 8 px clear, once the strip's size observer has placed it.
+      await expect
+        .poll(async () => {
+          const [lines, strip] = [(await boxes(page, ".cues"))[0]!, (await boxes(page, ".sstrip"))[0]!];
+          return lines.bottom - (strip.y - 8 + 0.5);
+        })
+        .toBeLessThanOrEqual(0);
+      const box = (await boxes(page, ".sstrip"))[0]!;
       // One line of chips is about 28 percent of the screen; five languages with a long name wrap onto a second line.
       expect(box.h / 1080).toBeLessThanOrEqual(0.36);
       await shot(page, "tv-subtitle-strip");

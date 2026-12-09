@@ -49,7 +49,7 @@ import { hlsLease } from "../player/hls";
 import { createVideoEngine } from "../player/video-engine";
 import { loadedSource, probeGet, type Retry, sourceStart, TRYING_AGAIN_MS, tryingAgain } from "../lib/failover";
 import { bytes, clock, decoded, startsText, episodeLabel, groupFailures, playPath, playState, titlePath, versionsPath } from "../lib/format";
-import { DELAY_SETTLE_MS, nudge, QUICK_STEP } from "../lib/delay";
+import { atRest, autoNote, DELAY_SETTLE_MS, nudge, QUICK_STEP, restOf } from "../lib/delay";
 import { barWords, chipCap, desktopFit, type Fit, nextShown, phoneFit, positionStep, positionText, shiftSaid, shiftShown, stripLanguages } from "../lib/bar";
 import { cuePlace, cueSpot, cueTop, SAFE_LINE } from "../lib/cues";
 import { bufferShare, loadingLines, pickedListed, STALL_AHEAD_S, startFill } from "../lib/loading";
@@ -422,35 +422,87 @@ function PlayerPage(props: {
   // Subtitle timing per track (the size is the profile's, synced): a core
   // track starts at the delay the core keeps for it (`delayMs`), and a change
   // goes back to the core once the stepper settles and when the play closes.
+  // Only the offset is kept here: the ratio is always the snapshot's
+  // (plans/2026-12-08-subtitle-auto-timing.md section 6), and a track not
+  // pressed in this play follows the core's `delayMs` as it changes.
   const [delays, setDelays] = createSignal<Record<string, number>>({});
+  const trackAt = (url: string | undefined) => (url ? snap()?.subtitles.find((t) => t.url === url) : undefined);
   const delayOf = (url: string | undefined) => {
     if (!url) return 0;
-    return delays()[url] ?? (snap()?.subtitles.find((t) => t.url === url)?.delayMs ?? 0) / 1000;
+    return delays()[url] ?? (trackAt(url)?.delayMs ?? 0) / 1000;
   };
+  const ratioOf = (url: string | undefined) => trackAt(url)?.ratio ?? 1;
   const subDelay = () => delayOf(track()?.url);
   const secondDelay = () => delayOf(second()?.url);
-  createEffect(() => engine.setSubtitleDelay(subDelay()));
-  createEffect(() => engine.setSubtitleDelay(secondDelay(), 2));
+  createEffect(() => engine.setSubtitleDelay(subDelay(), 1, ratioOf(track()?.url)));
+  createEffect(() => engine.setSubtitleDelay(secondDelay(), 2, ratioOf(second()?.url)));
   // The core's start audio, applied again only when it changes (the engine keeps a track the viewer picked).
   const audioLanguages = createMemo(() => snap()?.audioLanguages ?? [], [], { equals: (a, b) => a.join() === b.join() });
   createEffect(() => engine.setAudioLanguages(audioLanguages()));
-  let unsent: { url: string; ms: number } | null = null;
+  // A press keeps no ratio: it is read when the press is sent, so a `timing` that lands inside the settle is kept.
+  let unsent: { url: string; ms: number; ratio?: number } | null = null;
   let settle: ReturnType<typeof setTimeout> | undefined;
   const sendDelay = () => {
     clearTimeout(settle);
-    if (unsent) void playback()?.command({ type: "subtitleDelay", ...unsent });
+    if (unsent) {
+      const { url, ms, ratio } = unsent;
+      void playback()?.command({ type: "subtitleDelay", url, ms, ratio: ratio ?? untrack(() => ratioOf(url)) });
+    }
     unsent = null;
+  };
+  // A Reset sends the rest pair, which the core forgets: once a snapshot shows the track at its rest (0, or a
+  // `timing` the page had not seen yet), the track follows the core again as one not pressed in this play.
+  const resets = new Set<string>();
+  const followResets = (tracks: SubtitleTrack[]) => {
+    for (const url of resets) {
+      const t = tracks.find((x) => x.url === url);
+      if (!t || !atRest(t, t.delayMs / 1000, t.ratio)) continue;
+      resets.delete(url);
+      const { [url]: _, ...rest } = untrack(delays);
+      setDelays(rest);
+    }
+  };
+  createEffect(() => followResets(snap()?.subtitles ?? []));
+  const resetDelay = (url: string | undefined) => {
+    if (!url) return;
+    const rest = restOf(untrack(() => trackAt(url)));
+    // Replacing a press not sent yet leaves the core where it was: at its rest no snapshot will change, so follow now.
+    // A press already sent is still shown by the snapshot held, so that one waits for the Reset's own.
+    const replacing = unsent?.url === url;
+    setDelayFor(url, rest.sec, rest.ratio);
+    resets.add(url);
+    if (replacing) followResets(untrack(snap)?.subtitles ?? []);
   };
   const setSubDelay = (sec: number) => setDelayFor(untrack(track)?.url, sec);
   const setSecondDelay = (sec: number) => setDelayFor(untrack(second)?.url, sec);
-  const setDelayFor = (url: string | undefined, sec: number) => {
+  /** A press waits for the stepper to settle and keeps the drawn ratio; a pair with its own `ratio` (Reset, Use
+   * original timing) goes at once. */
+  const setDelayFor = (url: string | undefined, sec: number, ratio?: number) => {
     if (!url) return;
     // Another track's change still waiting goes first.
     if (unsent && unsent.url !== url) sendDelay();
-    setDelays({ ...delays(), [url]: sec });
-    unsent = { url, ms: Math.round(sec * 1000) };
+    resets.delete(url);
+    setDelays({ ...untrack(delays), [url]: sec });
+    unsent = { url, ms: Math.round(sec * 1000), ratio };
     clearTimeout(settle);
-    settle = setTimeout(sendDelay, DELAY_SETTLE_MS);
+    if (ratio === undefined) settle = setTimeout(sendDelay, DELAY_SETTLE_MS);
+    else sendDelay();
+  };
+  /** The stepper's props for one line's track: its value, where Reset returns (the automatic timing, else 0), and the
+   * quiet line with Use original timing while the automatic timing is drawn. */
+  const timingFor = (url: string | undefined, value: number, set: (sec: number) => void) => {
+    if (!url) return null;
+    const t = trackAt(url);
+    const note = autoNote(t, value, ratioOf(url));
+    return {
+      value,
+      set,
+      track: url,
+      atRest: atRest(t, value, ratioOf(url)),
+      automatic: !!t?.timing,
+      reset: () => resetDelay(url),
+      note: note ? { text: note, original: () => setDelayFor(url, 0, 1) } : null,
+    };
   };
   // The bar's quick shift (plans/player-bar.md 5) drives the same per-track delay: shown only while a core track is
   // on (D4); each press restarts the hide timer; once it settles, one polite line says the value (D12), never one
@@ -478,7 +530,20 @@ function PlayerPage(props: {
     wake();
     if (!on) say();
   };
-  const shiftProps = () => ({ value: subDelay(), set: shiftTo, track: track()?.url ?? "" });
+  const shiftProps = () => {
+    const url = track()?.url;
+    return {
+      value: subDelay(),
+      set: shiftTo,
+      track: url ?? "",
+      atRest: atRest(trackAt(url), subDelay(), ratioOf(url)),
+      reset: () => {
+        resetDelay(url);
+        wake();
+        say();
+      },
+    };
+  };
   // No volume control, not even keys (D10); full screen stays through the next episode or version and ends with the
   // play (app.tsx).
   engine.setVolume(sound.muted ? 0 : sound.volume);
@@ -2218,7 +2283,7 @@ function PlayerPage(props: {
           onFile={track() ? null : (fileSubs().find((t) => t.selected)?.id ?? null)}
           pending={!!snap()?.subtitlesPending}
           notes={subtitleNoteLines(snap()?.subtitleNotes ?? [])}
-          timing={track() ? { value: subDelay(), set: setSubDelay, track: track()?.url ?? "" } : null}
+          timing={timingFor(track()?.url, subDelay(), setSubDelay)}
           style={styleOpen()}
           toggleStyle={() => {
             const open = !styleOpen();
@@ -2266,7 +2331,7 @@ function PlayerPage(props: {
           notes={subtitleNoteLines(snap()?.subtitleNotes ?? [])}
           open={subLanguage()}
           setOpen={setSubLanguage}
-          timing={track() ? { value: subDelay(), set: setSubDelay, track: track()?.url ?? "" } : null}
+          timing={timingFor(track()?.url, subDelay(), setSubDelay)}
           line={firstOn() ? subLine() : 1}
           setLine={setSubLine}
           firstOn={firstOn()}
@@ -2276,7 +2341,7 @@ function PlayerPage(props: {
             language: second() && firstOn() ? secondLanguage() : null,
             spoken: snap()?.spokenLanguage ?? null,
             spokenOn: spokenPick() ?? (!!second() && prefs.state.data?.secondSubtitle === "audio"),
-            timing: second() ? { value: secondDelay(), set: setSecondDelay, track: second()?.url ?? "" } : null,
+            timing: timingFor(second()?.url, secondDelay(), setSecondDelay),
             layout: layoutTune(),
             onPause: { on: onPause(), set: (on: boolean) => void op("setPrefs", { patch: { secondOnPause: on } }).catch(() => undefined) },
             pick: chooseSecond,

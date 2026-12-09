@@ -131,7 +131,7 @@ struct AppCommands: Commands {
             ForEach(groups.top, id: \.language) { group in
                 Menu(group.heading) {
                     ForEach(group.tracks) { track in
-                        Toggle(SubtitleMenu.title(track), isOn: Binding(get: { model.subtitle == track }, set: { _ in model.chooseSubtitle(track) }))
+                        Toggle(SubtitleMenu.title(track), isOn: Binding(get: { model.subtitle?.url == track.url }, set: { _ in model.chooseSubtitle(track) }))
                     }
                 }
             }

@@ -71,9 +71,10 @@ export interface Engine {
   /** One of the core's WebVTT tracks, or none, as subtitle line `line` (the first, the
    * subtitle; the second, plans/dual-subtitles.md). */
   setSubtitle(sub: { url: string; lang: string } | null, line?: 1 | 2): void;
-  /** Shows line `line`'s subtitle `sec` seconds later (earlier when negative), for
-   * this play and every track loaded after on that line. */
-  setSubtitleDelay(sec: number, line?: 1 | 2): void;
+  /** Shows line `line`'s subtitle at `t * ratio + sec` for a cue its file gives at `t` (`sec` later, earlier when
+   * negative; `ratio` 1 unless the core converts its frame rate), for this play and every track loaded after on
+   * that line. */
+  setSubtitleDelay(sec: number, line?: 1 | 2, ratio?: number): void;
   /** The hidden text track that holds line `line`'s cues, once it is in; null for none. */
   cueTrack(line: 1 | 2): TextTrack | null;
   /** The audio languages to start each file in (the core's `audioLanguages`): the first track in one of them turns

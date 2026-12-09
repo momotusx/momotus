@@ -2946,10 +2946,10 @@ async fn a_subtitle_delay_is_remembered_for_the_version_and_the_track() {
     let s = settled_list(&view).await;
     assert_eq!(delays(&s), at([("a", 0), ("b", 0)]));
     let b = s.subtitles[1].url.clone();
-    view.subtitle_delay(&b, 1_300);
+    view.subtitle_delay(&b, 1_300, None);
     assert_eq!(delays(&view.snapshot()), at([("a", 0), ("b", 1_300)]));
     // Not a core track (an in-file one): nothing changes.
-    view.subtitle_delay("http://127.0.0.1:1/sub/x/in-file.vtt", 500);
+    view.subtitle_delay("http://127.0.0.1:1/sub/x/in-file.vtt", 500, None);
     assert_eq!(delays(&view.snapshot()), at([("a", 0), ("b", 1_300)]));
     drop(view);
 
@@ -2965,7 +2965,7 @@ async fn a_subtitle_delay_is_remembered_for_the_version_and_the_track() {
     assert_eq!(delays(&s), at([("a", 0), ("b", 1_300)]));
     // The stepper stops at a minute either way; b keeps its own (a delay
     // per subtitle line, plans/dual-subtitles.md 3.3).
-    view.subtitle_delay(&s.subtitles[0].url, -90_000);
+    view.subtitle_delay(&s.subtitles[0].url, -90_000, None);
     assert_eq!(delays(&view.snapshot()), at([("a", -60_000), ("b", 1_300)]));
     drop(view);
     let view = play("v.mkv");
@@ -2982,14 +2982,14 @@ async fn a_subtitle_delay_is_remembered_for_the_version_and_the_track() {
 
     // 0 for another track (sent on close for the active one) forgets
     // nothing; 0 for the track itself forgets its delay.
-    view.subtitle_delay(&s.subtitles[0].url, 700);
-    view.subtitle_delay(&s.subtitles[1].url, 0);
+    view.subtitle_delay(&s.subtitles[0].url, 700, None);
+    view.subtitle_delay(&s.subtitles[1].url, 0, None);
     assert_eq!(delays(&view.snapshot()), at([("a", 700), ("b", 0)]));
     drop(view);
     let view = play("v.mkv");
     let s = settled_list(&view).await;
     assert_eq!(delays(&s), at([("a", 700), ("b", 0)]));
-    view.subtitle_delay(&s.subtitles[0].url, 0);
+    view.subtitle_delay(&s.subtitles[0].url, 0, None);
     drop(view);
     let s = settled_list(&play("v.mkv")).await;
     assert_eq!(delays(&s), at([("a", 0), ("b", 0)]));
@@ -3014,21 +3014,21 @@ async fn two_subtitle_lines_keep_their_own_delays() {
     let view = play();
     let s = settled_list(&view).await;
     let url = |i: usize| s.subtitles[i].url.clone();
-    view.subtitle_delay(&url(0), 500);
-    view.subtitle_delay(&url(1), 900);
+    view.subtitle_delay(&url(0), 500, None);
+    view.subtitle_delay(&url(1), 900, None);
     assert_eq!(delays(&view.snapshot()), [500, 900, 0]);
     // The same values again (the close resends them): nothing changes.
-    view.subtitle_delay(&url(1), 900);
+    view.subtitle_delay(&url(1), 900, None);
     assert_eq!(delays(&view.snapshot()), [500, 900, 0]);
     // A third track pushes out the older of the two.
-    view.subtitle_delay(&url(2), 300);
+    view.subtitle_delay(&url(2), 300, None);
     assert_eq!(delays(&view.snapshot()), [0, 900, 300]);
     drop(view);
     let view = play();
     let s = settled_list(&view).await;
     assert_eq!(delays(&s), [0, 900, 300], "both kept for the next play");
     // 0 forgets that track's only.
-    view.subtitle_delay(&s.subtitles[1].url, 0);
+    view.subtitle_delay(&s.subtitles[1].url, 0, None);
     assert_eq!(delays(&view.snapshot()), [0, 0, 300]);
     drop(view);
     let s = settled_list(&play()).await;
@@ -3055,7 +3055,7 @@ async fn two_subtitle_lines_keep_their_own_delays() {
     let view = play();
     let s = settled_list(&view).await;
     let written = |url: &str| -> serde_json::Value {
-        view.subtitle_delay(url, 1);
+        view.subtitle_delay(url, 1, None);
         let row = core
             .library()
             .stream_memory(core.profile(), &target().item_id)
@@ -3685,4 +3685,463 @@ async fn a_zaps_hold_counts_across_a_fail_over() {
             .unwrap()
             .is_some()
     );
+}
+
+/// When the lines of `tests/fixtures/subtitled.mkv`'s English SRT track
+/// start: 447 lines 2 to 6 s apart over 30 minutes. Made 2026-12-08 with
+/// `ffmpeg -f lavfi -i color=c=black:s=16x16:r=1:d=1800 -i ref.srt -c:v
+/// libx264 -preset ultrafast -g 10 -c:s srt`, whose Cues index every
+/// subtitle block; long enough to tell 25/23.976 from 25/24.
+fn fixture_lines() -> Vec<u32> {
+    let (mut t, mut x, mut out) = (2_000u32, 7u32, Vec::new());
+    while t < 1_790_000 {
+        out.push(t);
+        x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        t += 2_000 + (x >> 8) % 4_000;
+    }
+    out
+}
+
+/// An SRT whose lines start at `starts`.
+fn srt_at(starts: &[u32]) -> String {
+    let at = |ms: u32| {
+        let (h, m, s, f) = (
+            ms / 3_600_000,
+            ms / 60_000 % 60,
+            ms / 1_000 % 60,
+            ms % 1_000,
+        );
+        format!("{h:02}:{m:02}:{s:02},{f:03}")
+    };
+    starts
+        .iter()
+        .enumerate()
+        .map(|(i, &t)| format!("{}\n{} --> {}\nLine {i}\n\n", i + 1, at(t), at(t + 1_000)))
+        .collect()
+}
+
+/// An origin serving `video` with ranges, the SRT files `files` by path,
+/// and a subtitles answer listing `rows` (`[id, path, "h" or ""]`).
+async fn timing_origin(
+    video: Vec<u8>,
+    files: Vec<(&'static str, String)>,
+    rows: Vec<[&'static str; 3]>,
+) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let own = base.clone();
+    let video = Arc::new(video);
+    let files = Arc::new(files);
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let (base, video, files, rows) =
+                (own.clone(), video.clone(), files.clone(), rows.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let path = head
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_owned();
+                let ok = |body: Vec<u8>| {
+                    let mut r = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .into_bytes();
+                    r.extend(body);
+                    r
+                };
+                let reply = if path.starts_with("/subtitles/") {
+                    let list: Vec<_> = rows
+                        .iter()
+                        .map(|[id, file, m]| serde_json::json!({"id": id, "lang": "eng", "url": format!("{base}{file}"), "label": file, "m": m}))
+                        .collect();
+                    ok(serde_json::json!({ "subtitles": list })
+                        .to_string()
+                        .into_bytes())
+                } else if let Some((_, srt)) = files.iter().find(|(p, _)| *p == path) {
+                    ok(srt.clone().into_bytes())
+                } else {
+                    let range = head.lines().find_map(|l| {
+                        l.to_ascii_lowercase()
+                            .strip_prefix("range: bytes=")
+                            .map(str::to_owned)
+                    });
+                    let last = video.len() - 1;
+                    let (start, end) = range
+                        .and_then(|r| {
+                            let (a, b) = r.trim().split_once('-')?;
+                            Some((a.parse().ok()?, b.parse().unwrap_or(last).min(last)))
+                        })
+                        .unwrap_or((0, last));
+                    let mut r = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        video.len(),
+                        end - start + 1
+                    )
+                    .into_bytes();
+                    r.extend_from_slice(&video[start..=end]);
+                    r
+                };
+                let _ = socket.write_all(&reply).await;
+            });
+        }
+    });
+    base
+}
+
+/// Installs the origin's addon (`id`) for streams and subtitles and plays
+/// its video with `own` as the stream's own subtitle files.
+fn timing_play(core: &Core, base: &str, id: &str, own: &[&str]) -> PlaybackView {
+    let manifest = serde_json::json!({
+        "id": id, "version": "1.0.0", "name": "Subs",
+        "types": ["movie"], "resources": ["stream", "subtitles"], "catalogs": []
+    });
+    let addon = format!("{base}/manifest.json");
+    core.library()
+        .set_addons(
+            core.profile(),
+            &[AddonRow {
+                transport_url: addon.clone(),
+                manifest_json: manifest.to_string(),
+                position: 0,
+                enabled: true,
+                allow_private: true,
+            }],
+            &core.hlc(),
+        )
+        .unwrap();
+    let subs: Vec<_> = own
+        .iter()
+        .map(|file| serde_json::json!({"id": file, "lang": "eng", "url": format!("{base}{file}"), "label": file}))
+        .collect();
+    let streams = serde_json::json!({"streams": [{"url": format!("{base}/video.mkv"), "title": "Sintel.2010.1080p.WEB", "subtitles": subs}]});
+    PlaybackView::open(
+        core,
+        listed(&addon, id, "Subs", &streams.to_string()),
+        target(),
+    )
+}
+
+/// Shows the track `file` names as a player would (fetches it), plays on,
+/// and waits for its automatic timing.
+async fn shown_and_timed(view: &PlaybackView, file: &str) -> PlaybackSnapshot {
+    shown(view, file).await;
+    for at in [1_000, 2_000] {
+        view.report_progress(at, 1_800_000, false);
+    }
+    timed(view, file).await
+}
+
+/// Waits for the automatic timing of the track `file` names.
+async fn timed(view: &PlaybackView, file: &str) -> PlaybackSnapshot {
+    until(view, "the automatic timing", |s| {
+        s.subtitles
+            .iter()
+            .any(|t| t.label.as_deref() == Some(file) && t.timing.is_some())
+    })
+    .await
+}
+
+/// Fetches the track `file` names as a player would.
+async fn shown(view: &PlaybackView, file: &str) {
+    let s = until(view, "the track", |s| {
+        s.phase == PlaybackPhase::Ready
+            && s.subtitles.iter().any(|t| t.label.as_deref() == Some(file))
+    })
+    .await;
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let local = RequestOptions {
+        allow_private: true,
+        ..Default::default()
+    };
+    let vtt = http.get(&track_url(&s, file), &local).await.unwrap();
+    assert!(String::from_utf8_lossy(&vtt.body).contains("Line 0"));
+}
+
+fn track_url(s: &PlaybackSnapshot, file: &str) -> String {
+    s.subtitles
+        .iter()
+        .find(|t| t.label.as_deref() == Some(file))
+        .map(|t| t.url.clone())
+        .unwrap_or_else(|| panic!("no {file}: {:?}", s.subtitles))
+}
+
+/// The snapshot once the playback is ready with two tracks listed.
+async fn two_listed(view: &PlaybackView) -> PlaybackSnapshot {
+    until(view, "the tracks", |s| {
+        s.phase == PlaybackPhase::Ready && s.subtitles.len() == 2
+    })
+    .await
+}
+
+/// `(ratio, delayMs, timing)` of the track `file` names.
+fn timing_of(s: &PlaybackSnapshot, file: &str) -> (f64, i32, Option<(f64, i32)>) {
+    let url = track_url(s, file);
+    let t = s.subtitles.iter().find(|t| t.url == url).unwrap();
+    (
+        t.ratio,
+        t.delay_ms,
+        t.timing.map(|t| (t.ratio, t.offset_ms)),
+    )
+}
+
+/// Plans/2026-12-08-subtitle-auto-timing.md: the file's own subtitle
+/// index times addon tracks, a shift and a frame-rate conversion, once a
+/// subtitle is shown and the video plays. The viewer's pair wins over it
+/// and is kept, ratio included; the automatic pair sent back (Reset)
+/// forgets it; "original timing" (0, 1) is kept too.
+#[tokio::test]
+async fn the_files_own_subtitles_time_addon_tracks() {
+    let video = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/subtitled.mkv"
+    ))
+    .unwrap();
+    // 1.95 s early throughout.
+    let early: Vec<u32> = fixture_lines().iter().map(|t| t - 1_950).collect();
+    // Made for 25 fps against the file's 23.976, and 0.5 s late.
+    let pal_ratio = 25.0 / (24_000.0 / 1001.0);
+    let pal: Vec<u32> = fixture_lines()
+        .iter()
+        .map(|&t| ((f64::from(t) - 500.0) / pal_ratio) as u32)
+        .collect();
+    let files = vec![("/early.srt", srt_at(&early)), ("/pal.srt", srt_at(&pal))];
+    let base = timing_origin(video, files, vec![]).await;
+    let core = Core::temporary("p").unwrap();
+    let play = || timing_play(&core, &base, "subs", &["/early.srt", "/pal.srt"]);
+    let memory = || {
+        core.library()
+            .stream_memory(core.profile(), &target().item_id)
+            .unwrap()
+            .unwrap_or_default()
+    };
+
+    let view = play();
+    let s = two_listed(&view).await;
+    assert_eq!(timing_of(&s, "/early.srt"), (1.0, 0, None));
+    // Shown, but the video has not played yet: nothing is read.
+    shown(&view, "/early.srt").await;
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert_eq!(
+        timing_of(&view.snapshot(), "/early.srt"),
+        (1.0, 0, None),
+        "the reference waits for the video to play"
+    );
+    // A press before its timing came keeps its delay and takes the
+    // automatic ratio once it comes.
+    view.subtitle_delay(&track_url(&s, "/pal.srt"), 300, None);
+    for at in [1_000, 2_000] {
+        view.report_progress(at, 1_800_000, false);
+    }
+    let s = timed(&view, "/early.srt").await;
+    assert_eq!(
+        timing_of(&s, "/early.srt"),
+        (1.0, 1_950, Some((1.0, 1_950)))
+    );
+    shown(&view, "/pal.srt").await;
+    let s = timed(&view, "/pal.srt").await;
+    let (ratio, pressed, timing) = timing_of(&s, "/pal.srt");
+    assert!((ratio - pal_ratio).abs() < 1e-9, "{ratio}");
+    assert_eq!(pressed, 300);
+    let (_, delay) = timing.unwrap();
+    assert!((delay - 500).abs() <= 100, "{delay}");
+    // Reset with the ratio as a 32-bit float app sends it: the automatic
+    // pair, so nothing is kept.
+    let pal_url = track_url(&s, "/pal.srt");
+    view.subtitle_delay(&pal_url, i64::from(delay), Some(f64::from(ratio as f32)));
+    assert!(!memory().contains("subtitleDelay"), "{}", memory());
+    // What the apps decode (apps/shared/fixtures): a shift and a conversion.
+    golden::golden("playback-subtitle-timing", &view.snapshot().subtitles);
+    // A press keeps the pair, the ratio with it; the other line keeps its
+    // own.
+    view.subtitle_delay(&pal_url, i64::from(delay + 500), None);
+    view.subtitle_delay(&track_url(&s, "/early.srt"), 2_500, None);
+    drop(view);
+
+    // The viewer's pairs win on the next play, before and after the timing.
+    let view = play();
+    let s = two_listed(&view).await;
+    assert_eq!(timing_of(&s, "/early.srt"), (1.0, 2_500, None));
+    assert_eq!(timing_of(&s, "/pal.srt"), (ratio, delay + 500, None));
+    let s = shown_and_timed(&view, "/early.srt").await;
+    assert_eq!(
+        timing_of(&s, "/early.srt"),
+        (1.0, 2_500, Some((1.0, 1_950)))
+    );
+    // Reset sends the automatic pair: the entry is forgotten, the other
+    // line's stays.
+    view.subtitle_delay(&track_url(&s, "/early.srt"), 1_950, Some(1.0));
+    let row: serde_json::Value = serde_json::from_str(&memory()).unwrap();
+    let origins = ["subtitleDelay", "subtitleDelayBefore"].map(|k| row[k]["origin"].clone());
+    assert_eq!(
+        origins,
+        [serde_json::json!("subs:/pal.srt"), serde_json::Value::Null],
+        "{row}"
+    );
+    // "Use original timing" (offered once the track is timed), with a ratio
+    // that is none of the known ones (read as 1): (0, 1) is kept and drawn.
+    shown(&view, "/pal.srt").await;
+    let s = timed(&view, "/pal.srt").await;
+    assert_eq!(timing_of(&s, "/pal.srt").1, delay + 500);
+    view.subtitle_delay(&track_url(&s, "/pal.srt"), 0, Some(-3.0));
+    assert_eq!(timing_of(&view.snapshot(), "/pal.srt").0, 1.0);
+    drop(view);
+
+    let view = play();
+    let s = shown_and_timed(&view, "/early.srt").await;
+    assert_eq!(
+        timing_of(&s, "/early.srt"),
+        (1.0, 1_950, Some((1.0, 1_950)))
+    );
+    shown(&view, "/pal.srt").await;
+    let s = timed(&view, "/pal.srt").await;
+    let (ratio, delay, timing) = timing_of(&s, "/pal.srt");
+    assert_eq!((ratio, delay), (1.0, 0), "original timing kept");
+    let Some((auto_ratio, auto_delay)) = timing.filter(|(r, _)| *r != 1.0) else {
+        panic!("{timing:?}");
+    };
+    // A press from original timing keeps ratio 1, now and next time.
+    view.subtitle_delay(&track_url(&s, "/pal.srt"), 500, None);
+    assert_eq!(timing_of(&view.snapshot(), "/pal.srt").0, 1.0);
+    let key = s.key.clone().unwrap();
+    drop(view);
+    let view = play();
+    shown(&view, "/pal.srt").await;
+    for at in [1_000, 2_000] {
+        view.report_progress(at, 1_800_000, false);
+    }
+    let s = timed(&view, "/pal.srt").await;
+    assert_eq!(timing_of(&s, "/pal.srt").0, 1.0);
+    assert_eq!(timing_of(&s, "/pal.srt").1, 500);
+    drop(view);
+
+    // A press before this play's timing keeps an exact entry exact: a
+    // conversion the viewer kept stays on, and original timing pressed back
+    // to 0 is not taken for the placeholder pair (1, 0).
+    let remember = |ratio: f64, offset: i32| {
+        let entry = serde_json::json!({"key": key, "videoId": "tt1727587", "origin": "subs:/pal.srt", "ratio": ratio, "offsetMs": offset, "exact": true});
+        let row = serde_json::json!({"key": key, "subtitleDelay": entry});
+        core.library()
+            .set_stream_memory(
+                core.profile(),
+                &target().item_id,
+                None,
+                &row.to_string(),
+                core.clock(),
+            )
+            .unwrap();
+    };
+    for (kept, from, to) in [(auto_ratio, 300, 350), (1.0, 500, 0)] {
+        remember(kept, from);
+        let view = play();
+        let s = two_listed(&view).await;
+        assert_eq!(timing_of(&s, "/pal.srt"), (kept, from, None));
+        view.subtitle_delay(&track_url(&s, "/pal.srt"), i64::from(to), None);
+        assert_eq!(timing_of(&view.snapshot(), "/pal.srt"), (kept, to, None));
+        assert!(memory().contains("\"exact\":true"), "{}", memory());
+        shown(&view, "/pal.srt").await;
+        for at in [1_000, 2_000] {
+            view.report_progress(at, 1_800_000, false);
+        }
+        let s = timed(&view, "/pal.srt").await;
+        let (ratio, delay, _) = timing_of(&s, "/pal.srt");
+        assert_eq!(
+            (ratio, delay),
+            (kept, to),
+            "exact ({kept}, {from}) pressed to {to}"
+        );
+    }
+
+    // An entry as an older core writes it (ratio 1, no mark) keeps its
+    // offset and takes the automatic ratio; at 0 it says nothing.
+    for (offset, drawn) in [(700, (auto_ratio, 700)), (0, (auto_ratio, auto_delay))] {
+        let entry = serde_json::json!({"key": key, "videoId": "tt1727587", "origin": "subs:/pal.srt", "ratio": 1.0, "offsetMs": offset});
+        let row = serde_json::json!({"key": key, "subtitleDelay": entry});
+        core.library()
+            .set_stream_memory(
+                core.profile(),
+                &target().item_id,
+                None,
+                &row.to_string(),
+                core.clock(),
+            )
+            .unwrap();
+        let view = play();
+        shown(&view, "/pal.srt").await;
+        for at in [1_000, 2_000] {
+            view.report_progress(at, 1_800_000, false);
+        }
+        let s = timed(&view, "/pal.srt").await;
+        let (ratio, delay, _) = timing_of(&s, "/pal.srt");
+        assert_eq!((ratio, delay), drawn, "older entry at {offset}");
+    }
+}
+
+/// Without a text track in the file, two rows OpenSubtitles made for this
+/// very file, which agree, are the reference for the others.
+#[tokio::test]
+async fn two_agreeing_hash_rows_time_the_other_tracks() {
+    let lines = fixture_lines();
+    let early: Vec<u32> = lines.iter().skip(2).map(|t| t - 3_000).collect();
+    let mut other: Vec<u32> = lines.iter().map(|t| t + 40).collect();
+    other.remove(5);
+    let files = vec![
+        ("/h1.srt", srt_at(&lines)),
+        ("/h2.srt", srt_at(&other)),
+        ("/early.srt", srt_at(&early)),
+    ];
+    let rows = vec![["1", "/h1.srt", "h"], ["2", "/h2.srt", "h"]];
+    let base = timing_origin(video(), files, rows).await;
+    let core = Core::temporary("p").unwrap();
+    let view = timing_play(&core, &base, "org.stremio.opensubtitlesv3", &["/early.srt"]);
+    until(&view, "the hash rows", |s| {
+        s.subtitles.iter().filter(|t| t.hash_match).count() == 2
+    })
+    .await;
+    let s = shown_and_timed(&view, "/early.srt").await;
+    assert_eq!(
+        timing_of(&s, "/early.srt"),
+        (1.0, 3_000, Some((1.0, 3_000)))
+    );
+}
+
+/// Two hash rows that do not agree (one of them is for another cut), or a
+/// single one, make no reference: nothing is timed.
+#[tokio::test]
+async fn hash_rows_that_disagree_or_stand_alone_time_nothing() {
+    let lines = fixture_lines();
+    let early: Vec<u32> = lines.iter().skip(2).map(|t| t - 3_000).collect();
+    let cut: Vec<u32> = lines
+        .iter()
+        .map(|&t| if t < 600_000 { t } else { t + 45_000 })
+        .collect();
+    let disagree = vec![["1", "/h1.srt", "h"], ["2", "/h2.srt", "h"]];
+    let alone = vec![["1", "/h1.srt", "h"], ["2", "/h2.srt", ""]];
+    for (rows, hashed) in [(disagree, 2), (alone, 1)] {
+        let files = vec![
+            ("/h1.srt", srt_at(&lines)),
+            ("/h2.srt", srt_at(&cut)),
+            ("/early.srt", srt_at(&early)),
+        ];
+        let base = timing_origin(video(), files, rows).await;
+        let core = Core::temporary("p").unwrap();
+        let view = timing_play(&core, &base, "org.stremio.opensubtitlesv3", &["/early.srt"]);
+        until(&view, "the rows", |s| {
+            s.subtitles.iter().filter(|t| t.hash_match).count() == hashed
+                && s.subtitles.len() == 3
+                && !s.subtitles_pending
+        })
+        .await;
+        shown(&view, "/early.srt").await;
+        for at in [1_000, 2_000] {
+            view.report_progress(at, 1_800_000, false);
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let drawn = timing_of(&view.snapshot(), "/early.srt");
+        assert_eq!(drawn, (1.0, 0, None), "{hashed} hash rows");
+    }
 }

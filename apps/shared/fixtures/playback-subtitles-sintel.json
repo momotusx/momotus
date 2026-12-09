@@ -12,8 +12,10 @@
     "madeForFps": null,
     "name": "English 1",
     "nativeName": "English",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/0/eng.vtt"
   },
   {
@@ -29,8 +31,10 @@
     "madeForFps": null,
     "name": "English 2",
     "nativeName": "English",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/1/eng.vtt"
   },
   {
@@ -46,8 +50,10 @@
     "madeForFps": null,
     "name": "English 3",
     "nativeName": "English",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/2/eng.vtt"
   },
   {
@@ -63,8 +69,10 @@
     "madeForFps": null,
     "name": "English 4",
     "nativeName": "English",
+    "ratio": 1.0,
     "release": null,
     "source": "SubSense",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/3/eng.vtt"
   },
   {
@@ -80,8 +88,10 @@
     "madeForFps": null,
     "name": "English 5",
     "nativeName": "English",
+    "ratio": 1.0,
     "release": null,
     "source": "SubSense",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/4/eng.vtt"
   },
   {
@@ -97,8 +107,10 @@
     "madeForFps": null,
     "name": "English 6",
     "nativeName": "English",
+    "ratio": 1.0,
     "release": null,
     "source": "SubSense",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/5/eng.vtt"
   },
   {
@@ -114,8 +126,10 @@
     "madeForFps": null,
     "name": "Hebrew 1",
     "nativeName": "עברית",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/6/eng.vtt"
   },
   {
@@ -131,8 +145,10 @@
     "madeForFps": null,
     "name": "Hebrew 2",
     "nativeName": "עברית",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/7/heb.vtt"
   },
   {
@@ -148,8 +164,10 @@
     "madeForFps": null,
     "name": "Hebrew 3",
     "nativeName": "עברית",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/8/heb.vtt"
   },
   {
@@ -165,8 +183,10 @@
     "madeForFps": null,
     "name": "HDxT, 720p",
     "nativeName": "עברית",
+    "ratio": 1.0,
     "release": "Sintel.2010.720p.DM.X264-HDxT",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/9/heb.vtt"
   },
   {
@@ -182,8 +202,10 @@
     "madeForFps": null,
     "name": "Hebrew 4",
     "nativeName": "עברית",
+    "ratio": 1.0,
     "release": null,
     "source": "SubSense",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/10/eng.vtt"
   },
   {
@@ -199,8 +221,10 @@
     "madeForFps": null,
     "name": "QS, WEBRip",
     "nativeName": "العربية",
+    "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-QS",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/11/ara.vtt"
   },
   {
@@ -216,8 +240,10 @@
     "madeForFps": null,
     "name": "Arabic",
     "nativeName": "العربية",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/12/ara.vtt"
   },
   {
@@ -233,8 +259,10 @@
     "madeForFps": null,
     "name": "Basque",
     "nativeName": "Euskara",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/13/baq.vtt"
   },
   {
@@ -250,8 +278,10 @@
     "madeForFps": null,
     "name": "Bengali",
     "nativeName": "বাংলা",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/14/ben.vtt"
   },
   {
@@ -267,8 +297,10 @@
     "madeForFps": null,
     "name": "ViSiON, WEBRip",
     "nativeName": "Bosanski",
+    "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/15/bos.vtt"
   },
   {
@@ -284,8 +316,10 @@
     "madeForFps": null,
     "name": "vsenc, BluRay 720p",
     "nativeName": "Bosanski",
+    "ratio": 1.0,
     "release": "Sintel (2010) 720p Bluray x264-vsenc",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/16/bos.vtt"
   },
   {
@@ -301,8 +335,10 @@
     "madeForFps": null,
     "name": "Bosnian",
     "nativeName": "Bosanski",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/17/bos.vtt"
   },
   {
@@ -318,8 +354,10 @@
     "madeForFps": null,
     "name": "Bulgarian",
     "nativeName": "Български",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/18/bul.vtt"
   },
   {
@@ -335,8 +373,10 @@
     "madeForFps": null,
     "name": "Catalan",
     "nativeName": "Català",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/19/cat.vtt"
   },
   {
@@ -352,8 +392,10 @@
     "madeForFps": null,
     "name": "Chinese 1",
     "nativeName": "中文",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/20/zho.vtt"
   },
   {
@@ -369,8 +411,10 @@
     "madeForFps": null,
     "name": "Chinese 2",
     "nativeName": "中文",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/21/zho.vtt"
   },
   {
@@ -386,8 +430,10 @@
     "madeForFps": null,
     "name": "1080p",
     "nativeName": "Hrvatski",
+    "ratio": 1.0,
     "release": "Sintel.2010.1080p-hrv",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/22/srp.vtt"
   },
   {
@@ -403,8 +449,10 @@
     "madeForFps": null,
     "name": "WEBRip",
     "nativeName": "Čeština",
+    "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON_MaCo",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/23/cze.vtt"
   },
   {
@@ -420,8 +468,10 @@
     "madeForFps": null,
     "name": "Czech",
     "nativeName": "Čeština",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/24/cze.vtt"
   },
   {
@@ -437,8 +487,10 @@
     "madeForFps": null,
     "name": "1080p",
     "nativeName": "Čeština",
+    "ratio": 1.0,
     "release": "Sintel.2010.1080p-cze(1)",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/25/cze.vtt"
   },
   {
@@ -454,8 +506,10 @@
     "madeForFps": null,
     "name": "Danish",
     "nativeName": "Dansk",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/26/dan.vtt"
   },
   {
@@ -471,8 +525,10 @@
     "madeForFps": null,
     "name": "CLASSiCALHD, WEB 1080p",
     "nativeName": "Nederlands",
+    "ratio": 1.0,
     "release": "Sintel.2010.1080p.WEB.H264-CLASSiCALHD",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/27/nld.vtt"
   },
   {
@@ -488,8 +544,10 @@
     "madeForFps": null,
     "name": "Dutch",
     "nativeName": "Nederlands",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/28/nld.vtt"
   },
   {
@@ -505,8 +563,10 @@
     "madeForFps": null,
     "name": "Estonian",
     "nativeName": "Eesti",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/29/est.vtt"
   },
   {
@@ -522,8 +582,10 @@
     "madeForFps": null,
     "name": "Finnish",
     "nativeName": "Suomi",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/30/fin.vtt"
   },
   {
@@ -539,8 +601,10 @@
     "madeForFps": null,
     "name": "French 1",
     "nativeName": "Français",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/31/fre.vtt"
   },
   {
@@ -556,8 +620,10 @@
     "madeForFps": null,
     "name": "French 2",
     "nativeName": "Français",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/32/fre.vtt"
   },
   {
@@ -573,8 +639,10 @@
     "madeForFps": null,
     "name": "French 3",
     "nativeName": "Français",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/33/fre.vtt"
   },
   {
@@ -590,8 +658,10 @@
     "madeForFps": null,
     "name": "French 4",
     "nativeName": "Français",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/34/fre.vtt"
   },
   {
@@ -607,8 +677,10 @@
     "madeForFps": null,
     "name": "German 1",
     "nativeName": "Deutsch",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/35/ger.vtt"
   },
   {
@@ -624,8 +696,10 @@
     "madeForFps": null,
     "name": "German 2",
     "nativeName": "Deutsch",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/36/ger.vtt"
   },
   {
@@ -641,8 +715,10 @@
     "madeForFps": null,
     "name": "German 3",
     "nativeName": "Deutsch",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/37/ger.vtt"
   },
   {
@@ -658,8 +734,10 @@
     "madeForFps": null,
     "name": "ViSiON, WEBRip",
     "nativeName": "Ελληνικά",
+    "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/38/ell.vtt"
   },
   {
@@ -675,8 +753,10 @@
     "madeForFps": null,
     "name": "VODO, 720p 1",
     "nativeName": "Ελληνικά",
+    "ratio": 1.0,
     "release": "Sintel.2010.720p.SURROUND.x264-VODO.EL",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/39/ell.vtt"
   },
   {
@@ -692,8 +772,10 @@
     "madeForFps": null,
     "name": "VODO, 720p 2",
     "nativeName": "Ελληνικά",
+    "ratio": 1.0,
     "release": "Sintel.2010.720p.SURROUND.x264-VODO",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/40/ell.vtt"
   },
   {
@@ -709,8 +791,10 @@
     "madeForFps": null,
     "name": "Greek 1",
     "nativeName": "Ελληνικά",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/41/ell.vtt"
   },
   {
@@ -726,8 +810,10 @@
     "madeForFps": null,
     "name": "Greek 2",
     "nativeName": "Ελληνικά",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/42/ell.vtt"
   },
   {
@@ -743,8 +829,10 @@
     "madeForFps": null,
     "name": "Hungarian 1",
     "nativeName": "Magyar",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/43/hun.vtt"
   },
   {
@@ -760,8 +848,10 @@
     "madeForFps": null,
     "name": "Hungarian 2",
     "nativeName": "Magyar",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/44/hun.vtt"
   },
   {
@@ -777,8 +867,10 @@
     "madeForFps": null,
     "name": "Hungarian 3",
     "nativeName": "Magyar",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/45/hun.vtt"
   },
   {
@@ -794,8 +886,10 @@
     "madeForFps": null,
     "name": "Indonesian 1",
     "nativeName": "Bahasa Indonesia",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/46/ind.vtt"
   },
   {
@@ -811,8 +905,10 @@
     "madeForFps": null,
     "name": "Indonesian 2",
     "nativeName": "Bahasa Indonesia",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/47/ind.vtt"
   },
   {
@@ -828,8 +924,10 @@
     "madeForFps": null,
     "name": "Italian 1",
     "nativeName": "Italiano",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/48/ita.vtt"
   },
   {
@@ -845,8 +943,10 @@
     "madeForFps": null,
     "name": "Italian 2",
     "nativeName": "Italiano",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/49/ita.vtt"
   },
   {
@@ -862,8 +962,10 @@
     "madeForFps": null,
     "name": "Italian 3",
     "nativeName": "Italiano",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/50/ita.vtt"
   },
   {
@@ -879,8 +981,10 @@
     "madeForFps": null,
     "name": "Italian 4",
     "nativeName": "Italiano",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/51/ita.vtt"
   },
   {
@@ -896,8 +1000,10 @@
     "madeForFps": null,
     "name": "Japanese",
     "nativeName": "日本語",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/52/jpn.vtt"
   },
   {
@@ -913,8 +1019,10 @@
     "madeForFps": null,
     "name": "Malayalam",
     "nativeName": "മലയാളം",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/53/mal.vtt"
   },
   {
@@ -930,8 +1038,10 @@
     "madeForFps": null,
     "name": "Persian",
     "nativeName": "فارسی",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/54/per.vtt"
   },
   {
@@ -947,8 +1057,10 @@
     "madeForFps": null,
     "name": "Polish 1",
     "nativeName": "Polski",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/55/pol.vtt"
   },
   {
@@ -964,8 +1076,10 @@
     "madeForFps": null,
     "name": "Polish 2",
     "nativeName": "Polski",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/56/pol.vtt"
   },
   {
@@ -981,8 +1095,10 @@
     "madeForFps": null,
     "name": "Polish 3",
     "nativeName": "Polski",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/57/pol.vtt"
   },
   {
@@ -998,8 +1114,10 @@
     "madeForFps": null,
     "name": "Polish 4",
     "nativeName": "Polski",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/58/pol.vtt"
   },
   {
@@ -1015,8 +1133,10 @@
     "madeForFps": null,
     "name": "ViSiON, WEBRip",
     "nativeName": "Português",
+    "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/59/por.vtt"
   },
   {
@@ -1032,8 +1152,10 @@
     "madeForFps": null,
     "name": "Portuguese 1",
     "nativeName": "Português",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/60/por.vtt"
   },
   {
@@ -1049,8 +1171,10 @@
     "madeForFps": null,
     "name": "Portuguese 2",
     "nativeName": "Português",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/61/por.vtt"
   },
   {
@@ -1066,8 +1190,10 @@
     "madeForFps": null,
     "name": "Portuguese 3",
     "nativeName": "Português",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/62/por.vtt"
   },
   {
@@ -1083,8 +1209,10 @@
     "madeForFps": null,
     "name": "ViSiON, WEBRip",
     "nativeName": "Português (Brasil)",
+    "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/63/pob.vtt"
   },
   {
@@ -1100,8 +1228,10 @@
     "madeForFps": null,
     "name": "Portuguese (Brazil)",
     "nativeName": "Português (Brasil)",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/64/pob.vtt"
   },
   {
@@ -1117,8 +1247,10 @@
     "madeForFps": null,
     "name": "QS, WEBRip",
     "nativeName": "Română",
+    "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-QS",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/65/ron.vtt"
   },
   {
@@ -1134,8 +1266,10 @@
     "madeForFps": null,
     "name": "Romanian 1",
     "nativeName": "Română",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/66/ron.vtt"
   },
   {
@@ -1151,8 +1285,10 @@
     "madeForFps": null,
     "name": "Romanian 2",
     "nativeName": "Română",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/67/ron.vtt"
   },
   {
@@ -1168,8 +1304,10 @@
     "madeForFps": null,
     "name": "Romanian 3",
     "nativeName": "Română",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/68/ron.vtt"
   },
   {
@@ -1185,8 +1323,10 @@
     "madeForFps": null,
     "name": "Russian 1",
     "nativeName": "Русский",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/69/rus.vtt"
   },
   {
@@ -1202,8 +1342,10 @@
     "madeForFps": null,
     "name": "VODO, 720p 1",
     "nativeName": "Русский",
+    "ratio": 1.0,
     "release": "Sintel.2010.720p.x264-VODO",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/70/rus.vtt"
   },
   {
@@ -1219,8 +1361,10 @@
     "madeForFps": null,
     "name": "VODO, 720p 2",
     "nativeName": "Русский",
+    "ratio": 1.0,
     "release": "Sintel.2010.720p.x264-VODO",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/71/rus.vtt"
   },
   {
@@ -1236,8 +1380,10 @@
     "madeForFps": null,
     "name": "Russian 2",
     "nativeName": "Русский",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/72/ukr.vtt"
   },
   {
@@ -1253,8 +1399,10 @@
     "madeForFps": null,
     "name": "ViSiON, WEBRip",
     "nativeName": "Српски",
+    "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/73/srp.vtt"
   },
   {
@@ -1270,8 +1418,10 @@
     "madeForFps": null,
     "name": "Slovak 1",
     "nativeName": "Slovenčina",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/74/slo.vtt"
   },
   {
@@ -1287,8 +1437,10 @@
     "madeForFps": null,
     "name": "Slovak 2",
     "nativeName": "Slovenčina",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/75/slo.vtt"
   },
   {
@@ -1304,8 +1456,10 @@
     "madeForFps": null,
     "name": "BluRay 720p",
     "nativeName": "Español",
+    "ratio": 1.0,
     "release": "Sintel 2010 720p BluRay x264",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/76/spa.vtt"
   },
   {
@@ -1321,8 +1475,10 @@
     "madeForFps": null,
     "name": "Spanish 1",
     "nativeName": "Español",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/77/spa.vtt"
   },
   {
@@ -1338,8 +1494,10 @@
     "madeForFps": null,
     "name": "Spanish 2",
     "nativeName": "Español",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/78/spa.vtt"
   },
   {
@@ -1355,8 +1513,10 @@
     "madeForFps": null,
     "name": "720p",
     "nativeName": "Español",
+    "ratio": 1.0,
     "release": "Sintel.2010.720p.x264-VODO-spa",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/79/spa.vtt"
   },
   {
@@ -1372,8 +1532,10 @@
     "madeForFps": null,
     "name": "Standard Moroccan Amazigh",
     "nativeName": "ⵜⴰⵎⴰⵣⵉⵖⵜ",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/80/zgh.vtt"
   },
   {
@@ -1389,8 +1551,10 @@
     "madeForFps": null,
     "name": "ViSiON, WEBRip",
     "nativeName": "Svenska",
+    "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/81/swe.vtt"
   },
   {
@@ -1406,8 +1570,10 @@
     "madeForFps": null,
     "name": "Thai",
     "nativeName": "ไทย",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/82/tha.vtt"
   },
   {
@@ -1423,8 +1589,10 @@
     "madeForFps": null,
     "name": "Turkish 1",
     "nativeName": "Türkçe",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/83/tur.vtt"
   },
   {
@@ -1440,8 +1608,10 @@
     "madeForFps": null,
     "name": "Turkish 2",
     "nativeName": "Türkçe",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/84/tur.vtt"
   },
   {
@@ -1457,8 +1627,10 @@
     "madeForFps": null,
     "name": "Turkish 3",
     "nativeName": "Türkçe",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/85/tur.vtt"
   },
   {
@@ -1474,8 +1646,10 @@
     "madeForFps": null,
     "name": "2160p",
     "nativeName": "Türkçe",
+    "ratio": 1.0,
     "release": "Sintel.4K.UHD.ENG.FLAC.ITA.ENG.Sub.DMRip.1744p.X264_ZMachine-tur",
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/86/tur.vtt"
   },
   {
@@ -1491,8 +1665,10 @@
     "madeForFps": null,
     "name": "Ukrainian",
     "nativeName": "Українська",
+    "ratio": 1.0,
     "release": null,
     "source": "org.stremio.opensubtitlesv3",
+    "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/87/ukr.vtt"
   }
 ]

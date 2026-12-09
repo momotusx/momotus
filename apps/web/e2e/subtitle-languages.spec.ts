@@ -491,7 +491,7 @@ test("the core's marks show in the detail line; timing goes to the core once it 
   await expect(timing).toHaveText("+0.3 s");
   await page.waitForTimeout(400);
   expect(delaysSent(commands).length).toBe(before);
-  await expect.poll(() => delaysSent(commands).slice(before)).toEqual([{ type: "subtitleDelay", url, ms: 300 }]);
+  await expect.poll(() => delaysSent(commands).slice(before)).toEqual([{ type: "subtitleDelay", url, ms: 300, ratio: 1 }]);
   expect((commands.filter((c) => c.command?.type === "subtitleDelay").at(-1)?.at ?? 0) - pressed).toBeGreaterThanOrEqual(600);
   // The next play of this version starts the track there, and its cues with it.
   await page.goto(`/play/movie/${BBB_ID}/${BBB_ID}?form=desktop`);
@@ -525,13 +525,13 @@ test("the core's marks show in the detail line; timing goes to the core once it 
   await later.dispatchEvent("click");
   await expect(timing).toHaveText("+0.1 s");
   const last = Date.now();
-  expect(delaysSent(commands).slice(sent)).toEqual([{ type: "subtitleDelay", url: first, ms: 400 }]);
+  expect(delaysSent(commands).slice(sent)).toEqual([{ type: "subtitleDelay", url: first, ms: 400, ratio: 1 }]);
   // One that has not settled goes when the play closes.
   await page.locator('[data-f="player:leave"]').dispatchEvent("click");
   await expect(page.locator('[data-f="player:toggle"]')).toHaveCount(0);
   await expect.poll(() => delaysSent(commands).slice(sent)).toEqual([
-    { type: "subtitleDelay", url: first, ms: 400 },
-    { type: "subtitleDelay", url: second, ms: 100 },
+    { type: "subtitleDelay", url: first, ms: 400, ratio: 1 },
+    { type: "subtitleDelay", url: second, ms: 100, ratio: 1 },
   ]);
   expect((commands.filter((c) => c.command?.type === "subtitleDelay").at(-1)?.at ?? 0) - last).toBeLessThan(600);
   // The core keeps the last two tracks' delays per title, one per subtitle line (plans/dual-subtitles.md 3.3):
@@ -549,7 +549,7 @@ test("the core's marks show in the detail line; timing goes to the core once it 
   await openEnglish();
   await expect(timing).toHaveText("+0.1 s");
   await opts.locator('[data-f="sub:reset"]').dispatchEvent("click");
-  await expect.poll(() => delaysSent(commands).at(-1)).toEqual({ type: "subtitleDelay", url: expect.any(String), ms: 0 });
+  await expect.poll(() => delaysSent(commands).at(-1)).toEqual({ type: "subtitleDelay", url: expect.any(String), ms: 0, ratio: 1 });
   await fitting.dispatchEvent("click");
   // Nothing goes to a view after the page closed it (the video's pause as the player leaves).
   expect(commands.filter((c, i) => c.command && commands.slice(0, i).some((d) => !d.command && d.conn === c.conn && d.sub === c.sub))).toEqual([]);

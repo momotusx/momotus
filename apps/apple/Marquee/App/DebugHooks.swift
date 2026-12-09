@@ -205,6 +205,11 @@ enum DebugHooks {
         return try? JSONDecoder().decode([String: Int].self, from: data)
     }
 
+    /// `-MQTimingWalk YES`: the player notes each change of the drawn subtitle line against its time, and once the first
+    /// line has its automatic timing it takes the timing controls' own actions in turn (`PlayerModel.timingWalk`), for
+    /// a walk where no click reaches the window (a locked Mac).
+    static var timingWalk: Bool { UserDefaults.standard.bool(forKey: "MQTimingWalk") }
+
     /// `-MQInstallAddons url1,url2` installs addons through the protocol at launch.
     static var installAddons: [String] {
         UserDefaults.standard.string(forKey: "MQInstallAddons")?.split(separator: ",").map(String.init) ?? []

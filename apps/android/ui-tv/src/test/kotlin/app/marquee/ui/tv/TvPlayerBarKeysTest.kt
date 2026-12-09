@@ -11,7 +11,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -201,11 +203,15 @@ class TvPlayerBarKeysTest {
         compose.runOnIdle { controller.setSubtitleDelay(500) }
         openStrip()
         var steps = 0
-        while (!hasText("Reset").matches(focused().fetchSemanticsNode()) && steps++ < 10) press(Key.DirectionRight)
+        while (!hasContentDescription("Reset, Resets to 0.0 seconds").matches(focused().fetchSemanticsNode()) &&
+            steps++ < 10
+        ) {
+            press(Key.DirectionRight)
+        }
         press(Key.DirectionCenter)
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(0L, controller.subtitleDelayMs) }
-        compose.onNodeWithText("Reset").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Reset, Resets to 0.0 seconds").assertDoesNotExist()
         focused().assert(value)
     }
 
@@ -320,14 +326,16 @@ class TvPlayerBarKeysTest {
         compose.waitForIdle()
         focused().assert(hasText("English"))
         // Reset shows only while the value is not 0 (D22).
-        assertTrue(compose.onAllNodesWithText("Reset").fetchSemanticsNodes().isEmpty())
+        assertTrue(
+            compose.onAllNodesWithContentDescription("Reset, Resets to 0.0 seconds").fetchSemanticsNodes().isEmpty(),
+        )
         press(Key.DirectionDown)
         focused().assert(hasContentDescription("Subtitles", substring = true))
         compose.onNodeWithText("More languages").assertExists()
         press(Key.DirectionUp)
         focused().assert(hasText("English"))
         compose.runOnIdle { controller.setSubtitleDelay(500) }
-        compose.onNodeWithText("Reset").assertExists()
+        compose.onNodeWithContentDescription("Reset, Resets to 0.0 seconds").assertExists()
         press(Key.Back)
         compose.waitForIdle()
         compose.onNodeWithText("More languages").assertDoesNotExist()

@@ -172,4 +172,19 @@ class SubtitleRowsTest {
             )
         assertEquals("Hebrew", subtitleRows(listOf(old), emptyMap(), emptySet(), emptyList(), "late:")[1].name)
     }
+
+    /**
+     * The core's automatic timing (apps/shared/fixtures/playback-subtitle-timing.json, kept true by the core's own
+     * test): a track 1.95 s early (drawn 1.95 s later) and a 25 fps conversion, each drawn at its automatic pair with
+     * its quiet line.
+     */
+    @Test
+    fun `the core's automatic timing decodes, and each track starts at it with its quiet line`() {
+        val text = File("../../shared/fixtures/playback-subtitle-timing.json").readText()
+        val (late, pal) = CoreJson.decodeFromString<List<SubtitleTrack>>(text)
+        val lines = listOf(late, pal).map { LineTiming(it.delayMs.toLong(), it.ratio, it.timing) }
+        assertEquals(listOf(1_950L, 500L), lines.map { it.restMs })
+        assertTrue(lines.all { it.automatic })
+        assertEquals(listOf("Timing adjusted to this video", "Converted from 25 fps"), lines.map(::timingNote))
+    }
 }

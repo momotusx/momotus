@@ -113,6 +113,7 @@ impl StreamServer {
             released: CancellationToken::new(),
             subtitles: Mutex::default(),
             trouble: Mutex::default(),
+            timing: Default::default(),
             relabel: Default::default(),
             fault: Mutex::default(),
             waits: Arc::default(),

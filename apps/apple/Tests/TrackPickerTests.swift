@@ -66,6 +66,10 @@ private let klingon = track(5, "tlh", "tlh", "Klingon")
     #expect(TrackPicker.chosen(languages, subtitle: turkish, fileIndex: nil) == "tr")
     #expect(TrackPicker.chosen(languages, subtitle: nil, fileIndex: 2) == "en")
     #expect(TrackPicker.chosen(languages, subtitle: nil, fileIndex: nil) == nil)
+    // By URL: a timing or delay that changed since the list was made keeps the language on.
+    var timed = turkish
+    timed.delayMs = -1950
+    #expect(TrackPicker.chosen(languages, subtitle: timed, fileIndex: nil) == "tr")
     // One press on a language (a click, a tap, Return) turns its best option on; its chevron opens the options.
     #expect(TrackPicker.press(.language("en"), languages: languages, open: nil) == .turnOn(.file(2)))
     #expect(TrackPicker.press(.language("tr"), languages: languages, open: nil) == .turnOn(.track(turkish)))
@@ -187,6 +191,9 @@ private let klingon = track(5, "tlh", "tlh", "Klingon")
     #expect(key(.enter, .option(10_000), en) == .turnOn(.file(0)))
     // It lands on the option playing in the chosen language, else on the best.
     #expect(TrackPicker.landing(en, subtitle: english2, fileIndex: nil) == .option(1))
+    var shifted = english2
+    shifted.delayMs = 500
+    #expect(TrackPicker.landing(en, subtitle: shifted, fileIndex: nil) == .option(1))
     #expect(TrackPicker.landing(en, subtitle: nil, fileIndex: nil) == .option(10_000))
     #expect(TrackPicker.landing(languages[1], subtitle: english2, fileIndex: nil) == .option(0))
     // Audio: no search with five tracks or fewer.
@@ -196,7 +203,7 @@ private let klingon = track(5, "tlh", "tlh", "Klingon")
     let controls = try String(contentsOf: player.appending(path: "PlayerControls.swift"), encoding: .utf8)
     let picker = try String(contentsOf: player.appending(path: "SubtitlePicker.swift"), encoding: .utf8)
     #expect(controls.contains("if takesFocus { focus = .value }"))
-    #expect(picker.contains("SubtitleTimingStepper(value: value(), track: track, takesFocus: false)"))
+    #expect(picker.contains("SubtitleTimingStepper(value: value(), track: track, takesFocus: false, focusValue: valueFocus, resetHint: line.resetHint)"))
     #expect(try body(of: "private func key(", in: picker).contains("key, focus: focus ?? current, order: order, languages: languages, open: openLanguage,"))
     // One reader stop per language: the chevron is hidden, the row carries Options.
     #expect(picker.contains(".focused($focus, equals: .opener(l.language))\n                // One stop per language for a reader: the row carries Options as an action.\n                .accessibilityHidden(true)"))

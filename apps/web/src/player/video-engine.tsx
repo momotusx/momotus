@@ -84,8 +84,9 @@ export function createVideoEngine(events: EngineEvents): Engine {
     if (id) for (const t of all) t.enabled = t.id === id;
   };
 
-  // Each line's delay moves its cues from the time their file gave them.
+  // Each line's timing moves its cues from the time their file gave them: `t * ratio + delay`.
   const delays: Record<1 | 2, number> = { 1: 0, 2: 0 };
+  const ratios: Record<1 | 2, number> = { 1: 1, 2: 1 };
   const given = new WeakMap<TextTrackCue, [number, number]>();
   const shiftCues = (line: 1 | 2) => {
     const cues = lines[line]?.track.cues;
@@ -96,8 +97,8 @@ export function createVideoEngine(events: EngineEvents): Engine {
         at = [cue.startTime, cue.endTime];
         given.set(cue, at);
       }
-      cue.startTime = Math.max(0, at[0] + delays[line]);
-      cue.endTime = Math.max(0, at[1] + delays[line]);
+      cue.startTime = Math.max(0, at[0] * ratios[line] + delays[line]);
+      cue.endTime = Math.max(0, at[1] * ratios[line] + delays[line]);
     }
   };
   // The page draws the lines itself (player.tsx): each track runs hidden (a disabled one loads no cues).
@@ -262,8 +263,9 @@ export function createVideoEngine(events: EngineEvents): Engine {
       if (!sub) lines[line] = undefined;
       else hide(line);
     },
-    setSubtitleDelay(sec, line = 1) {
+    setSubtitleDelay(sec, line = 1, ratio = 1) {
       delays[line] = sec;
+      ratios[line] = ratio;
       shiftCues(line);
     },
     cueTrack: (line) => lines[line]?.track ?? null,

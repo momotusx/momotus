@@ -79,7 +79,7 @@ fn without_ads(vtt: String) -> String {
 }
 
 /// A cue block's start, end and text.
-fn cue(block: &str) -> Option<(u64, u64, &str)> {
+pub(crate) fn cue(block: &str) -> Option<(u64, u64, &str)> {
     let at = block.find("-->")?;
     let line_start = block[..at].rfind('\n').map_or(0, |i| i + 1);
     let line_end = block[at..].find('\n').map_or(block.len(), |i| at + i);

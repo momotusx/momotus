@@ -18,6 +18,8 @@ const track = (language: string, languageName: string, name: string, more: Parti
   hashMatch: false,
   madeForFps: null,
   delayMs: 0,
+  ratio: 1,
+  timing: null,
   release: null,
   ...more,
 });
@@ -274,6 +276,11 @@ test("a card's line puts the fit first, then the tags and last time's timing; th
   const release = "Sintel.2010.1080p.WEB-DL.DDP5.1.H264-FLUX.Turkish.Subtitles";
   expect(words(track("tr", "Turkish", "FLUX, WEB-DL 1080p", { release }))).toEqual([`rel:${middle(release, 34)}`]);
   expect(words(track("tr", "Turkish", "FLUX, WEB-DL 1080p", { release, fits: true }))).toEqual([`fit:${FITS}`]);
+  // The automatic timing is no "last time"; a pair kept away from it is, ratio included.
+  const pal = { ratio: 25 / (24000 / 1001), offsetMs: 300 };
+  expect(words(track("tr", "Turkish", "FLUX, WEB-DL 1080p", { delayMs: 300, ratio: pal.ratio, timing: pal }))).toEqual([]);
+  expect(words(track("tr", "Turkish", "FLUX, WEB-DL 1080p", { delayMs: 800, ratio: pal.ratio, timing: pal }))).toEqual(["time:+0.8 s last time"]);
+  expect(words(track("tr", "Turkish", "FLUX, WEB-DL 1080p", { delayMs: 0, ratio: 1, timing: pal }))).toEqual(["time:0.0 s last time"]);
   // Never the addon's name.
   expect(words(track("tr", "Turkish", "OpenSubtitles v3")).join()).not.toContain("OpenSubtitles");
   expect(fileParts({ id: "1", lang: "tur", forced: true }).map((p) => p.text)).toEqual(["In the file", "Forced"]);

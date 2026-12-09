@@ -685,6 +685,8 @@ fun TvPlayer(
                 note = controller.subtitlePanelNote,
                 timing = controller.quickShift,
                 onDelay = controller::setSubtitleDelay,
+                onReset = { controller.resetTiming() },
+                onOriginal = { controller.useOriginalTiming() },
                 textSize = controller.subtitleSize,
                 onSize = onSubtitleSize,
                 second = controller.secondLine(onSubtitleLayout, onSecondOnPause, onSpokenKept),
@@ -980,6 +982,7 @@ private fun Controls(
                             QuickShift(
                                 delay,
                                 controller::setSubtitleDelay,
+                                { controller.resetTiming() },
                                 words = right.shiftWords,
                                 valueFocus = remember { FocusRequester() },
                                 adjusting = adjusting,

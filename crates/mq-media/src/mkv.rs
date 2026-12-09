@@ -22,6 +22,7 @@ const TIMESTAMP_SCALE: u32 = 0x2A_D7B1;
 const DURATION: u32 = 0x4489;
 const TRACKS: u32 = 0x1654_AE6B;
 const TRACK_ENTRY: u32 = 0xAE;
+const TRACK_NUMBER: u32 = 0xD7;
 const TRACK_TYPE: u32 = 0x83;
 const FLAG_DEFAULT: u32 = 0x88;
 const FLAG_FORCED: u32 = 0x55AA;
@@ -49,7 +50,11 @@ const ATTACHMENTS: u32 = 0x1941_A469;
 const ATTACHED_FILE: u32 = 0x61A7;
 const FILE_NAME: u32 = 0x466E;
 const FILE_MEDIA_TYPE: u32 = 0x4660;
-const CUES: u32 = 0x1C53_BB6B;
+pub(crate) const CUES: u32 = 0x1C53_BB6B;
+const CUE_POINT: u32 = 0xBB;
+const CUE_TIME: u32 = 0xB3;
+const CUE_TRACK_POSITIONS: u32 = 0xB7;
+const CUE_TRACK: u32 = 0xF7;
 const CLUSTER: u32 = 0x1F43_B675;
 
 /// Element walks stop here so malformed files cannot loop for long.
@@ -145,7 +150,7 @@ async fn head(src: &mut Src<'_>, pos: u64) -> Option<Header> {
 }
 
 /// Body of the element at `pos` when its ID is `id`.
-async fn element(src: &mut Src<'_>, pos: u64, id: u32) -> Option<bytes::Bytes> {
+pub(crate) async fn element(src: &mut Src<'_>, pos: u64, id: u32) -> Option<bytes::Bytes> {
     let h = head(src, pos).await.filter(|h| h.id == id)?;
     src.read(pos.checked_add(h.len)?, h.size?).await
 }
@@ -274,6 +279,7 @@ fn info(b: &[u8], out: &mut StreamProbe) {
     let scale = child(b, TIMESTAMP_SCALE)
         .and_then(uint)
         .unwrap_or(1_000_000);
+    out.timestamp_scale_ns = Some(scale);
     let ms = child(b, DURATION)
         .and_then(float)
         .map(|d| d * scale as f64 / 1e6)
@@ -317,7 +323,9 @@ fn subtitle_codec(id: &str) -> SubtitleCodec {
     match id {
         "S_TEXT/UTF8" | "S_TEXT/ASCII" => SubtitleCodec::Srt,
         "S_TEXT/ASS" | "S_TEXT/SSA" | "S_ASS" | "S_SSA" => SubtitleCodec::Ass,
-        "S_TEXT/WEBVTT" => SubtitleCodec::WebVtt,
+        // WebM names its WebVTT tracks by kind (the WebM spec); descriptions and
+        // metadata carry no dialogue.
+        "S_TEXT/WEBVTT" | "D_WEBVTT/SUBTITLES" | "D_WEBVTT/CAPTIONS" => SubtitleCodec::WebVtt,
         "S_HDMV/PGS" => SubtitleCodec::Pgs,
         "S_VOBSUB" => SubtitleCodec::VobSub,
         "S_DVBSUB" => SubtitleCodec::DvbSub,
@@ -328,6 +336,7 @@ fn subtitle_codec(id: &str) -> SubtitleCodec {
 #[derive(Default)]
 struct Entry<'a> {
     kind: u64,
+    number: Option<u64>,
     codec_id: String,
     private: Option<&'a [u8]>,
     name: Option<String>,
@@ -349,6 +358,7 @@ fn track(b: &[u8], out: &mut StreamProbe) {
     for (id, v) in Children(b) {
         match id {
             TRACK_TYPE => e.kind = uint(v).unwrap_or(0),
+            TRACK_NUMBER => e.number = uint(v),
             CODEC_ID => e.codec_id = string(v),
             CODEC_PRIVATE => e.private = Some(v),
             CODEC_NAME => e.codec_name = Some(string(v)),
@@ -414,6 +424,7 @@ fn track(b: &[u8], out: &mut StreamProbe) {
             });
         }
         0x11 => out.subtitles.push(SubtitleTrack {
+            number: e.number,
             codec: Field::header(Some(subtitle_codec(&e.codec_id))),
             language: lang,
             title: Field::header(e.name.clone()),
@@ -532,6 +543,36 @@ async fn cues(src: &mut Src<'_>, pos: u64, out: &mut StreamProbe) {
         len: end - pos,
     }));
     src.prefetch(pos, end - pos).await;
+}
+
+/// The start times, in ms, of the cue points of each track in `tracks`, read
+/// from a Cues body: sorted, one per CuePoint and track.
+pub(crate) fn cue_starts(cues: &[u8], scale_ns: u64, tracks: &[u64]) -> Vec<(u64, Vec<u32>)> {
+    let mut out: Vec<(u64, Vec<u32>)> = tracks.iter().map(|&t| (t, Vec::new())).collect();
+    for (id, point) in Children(cues) {
+        if id != CUE_POINT {
+            continue;
+        }
+        let Some(time) = child(point, CUE_TIME).and_then(uint) else {
+            continue;
+        };
+        let ms = u128::from(time) * u128::from(scale_ns) / 1_000_000;
+        let Ok(ms) = u32::try_from(ms) else { continue };
+        for (id, positions) in Children(point) {
+            let track = (id == CUE_TRACK_POSITIONS)
+                .then(|| child(positions, CUE_TRACK).and_then(uint))
+                .flatten();
+            if let Some((_, starts)) = out.iter_mut().find(|(t, _)| Some(*t) == track)
+                && starts.last() != Some(&ms)
+            {
+                starts.push(ms);
+            }
+        }
+    }
+    for (_, starts) in &mut out {
+        starts.sort_unstable();
+    }
+    out
 }
 
 #[cfg(test)]

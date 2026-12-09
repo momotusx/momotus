@@ -495,10 +495,22 @@ struct SubtitleTrack: Decodable, Hashable, Sendable, Identifiable {
     /// The frame rate it was made for, when one of it and the playing file's is PAL (25) and the
     /// other is not: "Made for 25 fps".
     var madeForFps: Double?
-    /// The delay the viewer last left this track at on this version and video, in ms (positive: later).
+    /// The delay the track is drawn with, in ms (positive: later): the viewer's for this track on
+    /// this version and video, else its automatic timing's.
     var delayMs: Int?
+    /// The ratio its times are drawn with, `t * ratio + delayMs`; older cores send none (1).
+    var ratio: Double?
+    /// How the file's own subtitles time it, when it needs a change: what Reset returns to.
+    var timing: SubtitleTiming?
 
     var id: String { url }
+}
+
+/// A subtitle track's automatic timing: its times map onto the file's at `t * ratio + offsetMs`
+/// (plans/2026-12-08-subtitle-auto-timing.md).
+struct SubtitleTiming: Decodable, Hashable, Sendable {
+    let ratio: Double
+    let offsetMs: Int
 }
 
 /// The Subtitles menu (plans/m13-subtitle-languages.md 2): the core's tracks by
@@ -509,6 +521,12 @@ enum SubtitleMenu {
         let language: String
         let heading: String
         let tracks: [SubtitleTrack]
+    }
+
+    /// The shown track in a new list: the one with its URL (the core's timing report changes the rest of its value),
+    /// else the same track on a new address after a server move.
+    static func current(_ track: SubtitleTrack, in tracks: [SubtitleTrack]) -> SubtitleTrack? {
+        tracks.first { $0.url == track.url } ?? same(track, in: tracks)
     }
 
     /// The same track in a new list after the view opened again on another
@@ -980,10 +998,11 @@ enum TrackPicker {
         return (tagged.first { $0.1.lowercased() == tag.lowercased() } ?? tagged.first { SubtitleMenu.base($0.1) == SubtitleMenu.base(tag) })?.0.index
     }
 
-    /// The language that is on: the one holding the core's track playing, or the file's track playing.
+    /// The language that is on: the one holding the core's track playing, or the file's track playing. By URL: the
+    /// track's timing and delay change under the picker while it is open.
     static func chosen(_ languages: [Language], subtitle: SubtitleTrack?, fileIndex: Int?) -> String? {
         languages.first { l in
-            subtitle.map(l.tracks.contains) == true || fileIndex.map { i in l.file.contains { $0.index == i } } == true
+            subtitle.map { s in l.tracks.contains { $0.url == s.url } } == true || fileIndex.map { i in l.file.contains { $0.index == i } } == true
         }?.language
     }
 
@@ -1148,7 +1167,7 @@ extension TrackPicker {
     /// The option a language's level lands on: the one playing when the language is the chosen one, else its best.
     static func landing(_ l: Language, subtitle: SubtitleTrack?, fileIndex: Int?) -> Row {
         if let i = fileIndex, l.file.contains(where: { $0.index == i }) { return .option(fileRow + i) }
-        if let subtitle, let i = l.tracks.firstIndex(of: subtitle) { return .option(i) }
+        if let subtitle, let i = l.tracks.firstIndex(where: { $0.url == subtitle.url }) { return .option(i) }
         switch best(l) {
         case .file(let i): return .option(fileRow + i)
         default: return .option(0)

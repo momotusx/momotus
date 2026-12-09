@@ -291,8 +291,9 @@ fun PlaybackController.subtitleValues(): List<String> =
 
 /**
  * The quick shift beside Subtitles and in its strip (D2, D3): Earlier, the value, Later in one capsule. A tap moves
- * 0.25 s; held, it repeats ([QUICK_START_MS], then every [QUICK_EVERY_MS], growing); the value ("+0.25 s") resets to 0
- * when pressed. One polite line says the value once it settles (D12), never once a tick.
+ * 0.25 s; held, it repeats ([QUICK_START_MS], then every [QUICK_EVERY_MS], growing); the value ("+0.25 s") resets to
+ * its rest when pressed ([onReset]: the track's automatic timing, else 0), and does nothing at the rest. One polite
+ * line says the value once it settles (D12), never once a tick.
  *
  * On TV ([valueFocus] given) Earlier and Later are no focus stops: the value is the one stop, where Left and Right move
  * the focus on as from any control. OK enters adjust mode ([adjusting], hoisted so Back leaves it first): the
@@ -301,8 +302,9 @@ fun PlaybackController.subtitleValues(): List<String> =
  */
 @Composable
 fun QuickShift(
-    delayMs: Long,
+    timing: LineTiming,
     onDelay: (Long) -> Unit,
+    onReset: () -> Unit,
     modifier: Modifier = Modifier,
     words: Boolean = true,
     valueFocus: FocusRequester? = null,
@@ -312,7 +314,10 @@ fun QuickShift(
     valueModifier: Modifier = Modifier,
 ) {
     val tv = Marquee.form == Form.Tv
+    val delayMs = timing.delayMs
     val delay = rememberUpdatedState(delayMs)
+    val line = rememberUpdatedState(timing)
+    val rest = rememberUpdatedState(onReset)
     // The settled value, said once it rests (D12); nothing is said before the viewer shifts.
     var moved by remember { mutableStateOf<Long?>(null) }
     var said by remember { mutableStateOf("") }
@@ -328,7 +333,12 @@ fun QuickShift(
         }
     val scope = rememberCoroutineScope()
     val hold = remember { DelayHold(scope, delay, set, QUICK_START_MS, QUICK_EVERY_MS, ::quickDelay) }
-    val reset = { if (delay.value != 0L) set.value(0L) }
+    val reset = {
+        if (!line.value.atRest) {
+            rest.value()
+            moved = line.value.restMs
+        }
+    }
     val adjust = rememberUpdatedState(adjusting)
     Row(
         modifier
@@ -350,7 +360,7 @@ fun QuickShift(
             buildList {
                 add(CustomAccessibilityAction(Names.EARLIER) { set.value(quickDelay(delay.value, -1)).let { true } })
                 add(CustomAccessibilityAction(Names.LATER) { set.value(quickDelay(delay.value, 1)).let { true } })
-                if (tv && delayMs != 0L) add(CustomAccessibilityAction(Bar.RESET) { reset().let { true } })
+                if (tv && !timing.atRest) add(CustomAccessibilityAction(Bar.RESET) { reset().let { true } })
             }
         Row(
             Modifier
@@ -398,7 +408,7 @@ fun QuickShift(
                 .clip(RoundedCornerShape(Marquee.radius.pill))
                 .background(if (tv && focused) ink.raised else Color.Transparent)
                 .semantics {
-                    contentDescription = shiftName(delayMs, tv)
+                    contentDescription = shiftName(timing, tv)
                     stateDescription = delayText(delayMs)
                     customActions = actions
                 }.focusClickable({ if (tv) onAdjust(true) else reset() }),
@@ -697,18 +707,19 @@ fun SubtitleStrip(
                 QuickShift(
                     delay,
                     controller::setSubtitleDelay,
+                    { controller.resetTiming() },
                     words = shiftWords,
                     valueFocus = if (tv) shiftFocus else null,
                     adjusting = adjusting,
                     onAdjust = onAdjust,
                     valueModifier = down,
                 )
-                if (tv && delay != 0L) {
+                if (tv && !delay.atRest) {
                     // Reset goes with its press: the focus moves to the value first, never into nothing.
                     StripChip(Bar.RESET, {
                         runCatching { shiftFocus.requestFocus() }
-                        controller.setSubtitleDelay(0L)
-                    }, down)
+                        controller.resetTiming()
+                    }, down, spoken = "${Bar.RESET}, ${resetHint(delay)}")
                 }
             }
         }

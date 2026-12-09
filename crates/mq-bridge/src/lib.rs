@@ -3700,7 +3700,8 @@ impl Session {
                     .get("ms")
                     .and_then(Value::as_i64)
                     .ok_or("ms missing")?;
-                playback.subtitle_delay(&param(command, "url")?, ms);
+                let ratio = command.get("ratio").and_then(Value::as_f64);
+                playback.subtitle_delay(&param(command, "url")?, ms, ratio);
             }
             (View::Playback(playback), "stalled") => {
                 let stalled = command

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Clock, delayText, delayWords, hold, holdStep, MAX_DELAY, nudge, QUICK, QUICK_STEP } from "./delay";
+import { atRest, autoNote, type Clock, delayText, delayWords, fpsOf, hold, holdStep, MAX_DELAY, nudge, QUICK, QUICK_STEP, restOf } from "./delay";
 
 /** A clock that only moves when told to, running each timer at its time. */
 function testClock() {
@@ -127,4 +127,48 @@ test("a held quick shift: first repeat at 400 ms, then every 150 ms, faster each
   expect(QUICK.ramp(3000)).toBe(4);
   expect(QUICK.ramp(60_000)).toBe(4);
   expect(quick(60_000)).toBe(MAX_DELAY);
+});
+
+const film = 24000 / 1001;
+
+test("a track rests at its automatic timing, else at 0 and ratio 1", () => {
+  expect(restOf({ timing: { ratio: 25 / film, offsetMs: 1950 } })).toEqual({ sec: 1.95, ratio: 25 / film });
+  expect(restOf({ timing: null })).toEqual({ sec: 0, ratio: 1 });
+  expect(restOf(undefined)).toEqual({ sec: 0, ratio: 1 });
+});
+
+test("a conversion names the subtitle's own frame rate, the ratio's numerator", () => {
+  expect(fpsOf(25 / film)).toBe("25");
+  expect(fpsOf(film / 25)).toBe("23.976");
+  expect(fpsOf(24 / film)).toBe("24");
+  expect(fpsOf(film / 24)).toBe("23.976");
+  expect(fpsOf(25 / 24)).toBe("25");
+  expect(fpsOf(24 / 25)).toBe("24");
+  // The bridge's Float-rounded ratio still reads.
+  expect(fpsOf(Math.fround(25 / film))).toBe("25");
+  expect(fpsOf(1)).toBeNull();
+  expect(fpsOf(1.5)).toBeNull();
+});
+
+test("Reset's rest is the pair, ratio included", () => {
+  const pal = { timing: { ratio: 25 / film, offsetMs: 0 } };
+  expect(atRest(pal, 0, 25 / film)).toBe(true);
+  // Original timing on a conversion whose offset is 0: same offset, other ratio, so Reset shows.
+  expect(atRest(pal, 0, 1)).toBe(false);
+  expect(atRest(pal, 0.1, 25 / film)).toBe(false);
+  expect(atRest({ timing: null }, 0, 1)).toBe(true);
+  expect(atRest({ timing: null }, -0.5, 1)).toBe(false);
+});
+
+test("the quiet line shows only while the automatic timing is drawn", () => {
+  const shifted = { timing: { ratio: 1, offsetMs: 1950 } };
+  const pal = { timing: { ratio: 25 / film, offsetMs: 300 } };
+  expect(autoNote(shifted, 1.95, 1)).toBe("Timing adjusted to this video");
+  expect(autoNote(pal, 0.3, 25 / film)).toBe("Converted from 25 fps");
+  // Moved by the viewer, or back on the file's own timing: no line.
+  expect(autoNote(shifted, 2.05, 1)).toBeNull();
+  expect(autoNote(pal, 0, 1)).toBeNull();
+  expect(autoNote(pal, 0.3, 1)).toBeNull();
+  // Not checked, or it fits: no line.
+  expect(autoNote({ timing: null }, 0, 1)).toBeNull();
 });

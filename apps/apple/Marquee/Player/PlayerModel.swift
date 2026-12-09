@@ -81,12 +81,13 @@ final class PlayerModel {
     @ObservationIgnored private var quickSettle = false
     /// The picture's size, for placing subtitles on it rather than on the screen.
     private(set) var videoSize: CGSize = .zero
-    private(set) var subtitle: SubtitleTrack?
+    /// The core's track on as the first line; it follows the list by URL, so its `ratio` and `timing` are the latest.
+    private(set) var subtitle: SubtitleTrack? { didSet { watchCueEdges() } }
     /// The loaded stream can go to an AirPlay receiver (not the core's loopback
     /// server): only then does the player offer AirPlay, which sends the picture.
     private(set) var airPlayable = false
-    /// Seconds the addon subtitles show later (negative: earlier). A track starts where the core
-    /// remembers the viewer left it (`delayMs`); `setSubtitleDelay` changes it.
+    /// Seconds the addon subtitles show later (negative: earlier), drawn with the track's `ratio`. A track starts at
+    /// the core's `delayMs` and follows it until the viewer presses in this play; `setSubtitleDelay` changes it.
     private(set) var subtitleDelay: Double = 0 { didSet { watchCueEdges() } }
     /// The stepper's value not yet sent to the core: it goes once it rests, on another track and on close.
     @ObservationIgnored private var outbox: DelayOutbox!
@@ -100,7 +101,7 @@ final class PlayerModel {
     private(set) var cues: [WebVTT.Cue] = [] { didSet { watchCueEdges() } }
     /// The second subtitle line (plans/dual-subtitles.md 6.3): a core track drawn over the first, with its own cues
     /// and timing. The core's `autoSecondSubtitle` until the viewer picks one in this play.
-    private(set) var secondSubtitle: SubtitleTrack?
+    private(set) var secondSubtitle: SubtitleTrack? { didSet { watchCueEdges() } }
     private(set) var secondCues: [WebVTT.Cue] = [] { didSet { watchCueEdges() } }
     private(set) var secondDelay: Double = 0 { didSet { watchCueEdges() } }
     /// The viewer's last pick on the Second line tab was the Spoken language row (nil before one): its check follows
@@ -274,6 +275,7 @@ final class PlayerModel {
         player.isMuted = silent
         coreLog.notice("debug: player muted \(self.player.isMuted, privacy: .public)")
         if WalkLog.on { walkLog = WalkLog(player: player) }
+        if DebugHooks.timingWalk { timingWalk() }
         #endif
         #if MARQUEE_WALK
         soak()
@@ -288,6 +290,7 @@ final class PlayerModel {
             self.core.commandNow(sub, command)
             return true
         }
+        outbox.ratio = { [weak self] url in self?.drawnRatio(url) ?? 1 }
         outbox.settled = { [weak self] value in
             AccessibilityNotification.Announcement(PlayerLayout.settledWords(value, quick: self?.quickSettle == true)).post()
         }
@@ -797,6 +800,47 @@ final class PlayerModel {
     }
     #endif
 
+    #if DEBUG
+    /// `-MQTimingWalk YES` (plans/2026-12-08-subtitle-auto-timing.md, the phase 4 walk): each change of the drawn
+    /// addon line and of the first line's track is noted with the player's time; 10 s after the track's automatic
+    /// timing comes, and every 10 s after, the timing controls' own actions run in turn: a step later, Reset, Use
+    /// original timing, Reset.
+    private func timingWalk() {
+        Task { [weak self] in
+            var (drawn, track): (String?, SubtitleTrack?) = (nil, nil)
+            var (timedAt, step): (ContinuousClock.Instant?, Int) = (nil, 0)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard let self else { return }
+                let state = { [self] in
+                    let line = self.subtitleLine
+                    return "at=\(String(format: "%.2f", self.position)) delay=\(line.delay) ratio=\(line.ratio) rest=(\(line.restRatio), \(line.restDelay)) note=\(line.note ?? "-") reset=\(line.resetHint ?? "-")"
+                }
+                if subtitleText != drawn {
+                    drawn = subtitleText
+                    DebugHooks.note("timing line \"\(drawn ?? "")\" \(state())")
+                }
+                if subtitle != track {
+                    track = subtitle
+                    let t = track.map { "\($0.name ?? "?") delayMs=\($0.delayMs ?? 0) ratio=\($0.ratio ?? 1) timing=\(String(describing: $0.timing))" }
+                    DebugHooks.note("timing track \(t ?? "none") \(state())")
+                }
+                guard subtitle?.timing != nil, step < 4 else { continue }
+                let since = timedAt ?? .now
+                timedAt = since
+                guard ContinuousClock.now - since >= .seconds(10 * (step + 1)) else { continue }
+                step += 1
+                switch step {
+                case 1: setSubtitleDelay(PlayerLayout.nudge(subtitleDelay, by: PlayerLayout.subtitleStep))
+                case 2, 4: resetTiming()
+                default: useOriginalTiming()
+                }
+                DebugHooks.note("timing step \(step) \(["", "later", "reset", "original", "reset"][step]) \(state())")
+            }
+        }
+    }
+    #endif
+
     /// Plays another version of the same video from where this one is.
     func switchVersion(_ key: String) {
         // The old track's URL goes with the old view: the new version starts
@@ -1070,6 +1114,44 @@ final class PlayerModel {
         outbox.set(url: url, seconds: seconds, spoken: spoken)
     }
 
+    /// Each line's timing as drawn: the snapshot's ratio, the delay kept here, and its rest.
+    var subtitleLine: LineTiming { LineTiming(track: subtitle, delay: subtitleDelay) }
+    var secondLine: LineTiming { LineTiming(track: secondSubtitle, delay: secondDelay) }
+
+    /// Reset (the button, a click on the value): the line's rest pair, the track's automatic timing or (0, 1), sent at
+    /// once; the line follows the core again once a snapshot shows the track there (`DelayOutbox.reset`). Nothing
+    /// happens at the rest.
+    func resetTiming(second: Bool = false, quick: Bool = false) {
+        let line = second ? secondLine : subtitleLine
+        guard !line.atRest else { return }
+        if let url = (second ? secondSubtitle : subtitle)?.url {
+            quickSettle = quick
+            outbox.reset(url: url, to: line, tracks: playback?.subtitles ?? [])
+            redraw(second: second)
+        } else if !second {
+            // A file's own track: 0, kept for the play.
+            setSubtitleDelay(0, quick: quick)
+        }
+    }
+
+    /// "Use original timing": the track as its file times it (ms 0, ratio 1), sent at once and remembered by the core.
+    func useOriginalTiming(second: Bool = false) {
+        guard let url = (second ? secondSubtitle : subtitle)?.url else { return }
+        quickSettle = false
+        outbox.useOriginal(url: url)
+        redraw(second: second)
+    }
+
+    /// A line drawn at the outbox's value for its track: kept in this play, else the core's.
+    private func redraw(second: Bool) {
+        if second { secondDelay = outbox.start(secondSubtitle) } else { subtitleDelay = outbox.start(subtitle) }
+    }
+
+    /// The ratio a press is sent with, read when it is sent: the line's track's, else the list's.
+    private func drawnRatio(_ url: String) -> Double {
+        PlayerLayout.ratio([subtitle, secondSubtitle].compactMap { $0 }.first { $0.url == url } ?? playback?.subtitles.first { $0.url == url })
+    }
+
     /// The value not sent yet goes to the view still open, now.
     private func flushDelay() { outbox.flush() }
 
@@ -1092,7 +1174,8 @@ final class PlayerModel {
         }
         guard let track, let url = URL(string: track.url) else { return }
         Task {
-            guard let parsed = await Self.cues(url), subtitle == track else { return }
+            // By URL: a timing report during the load changes the track's value, not the track.
+            guard let parsed = await Self.cues(url), subtitle?.url == track.url else { return }
             cues = parsed
         }
     }
@@ -1107,7 +1190,7 @@ final class PlayerModel {
         secondCues = []
         guard let track, let url = URL(string: track.url) else { return }
         Task {
-            guard let parsed = await Self.cues(url), secondSubtitle == track else { return }
+            guard let parsed = await Self.cues(url), secondSubtitle?.url == track.url else { return }
             secondCues = parsed
         }
     }
@@ -1124,7 +1207,8 @@ final class PlayerModel {
     private func watchCueEdges() {
         if let cueObserver { player.removeTimeObserver(cueObserver) }
         cueObserver = nil
-        let edges = PlayerLayout.cueEdges(cues, delay: subtitleDelay) + PlayerLayout.cueEdges(secondCues, delay: secondDelay)
+        let edges = PlayerLayout.cueEdges(cues, delay: subtitleDelay, ratio: subtitleLine.ratio)
+            + PlayerLayout.cueEdges(secondCues, delay: secondDelay, ratio: secondLine.ratio)
             + legibleLog.edges(delay: fileDelay, from: position, ahead: PlayerLayout.maxSubtitleDelay + 10)
         edgesUntil = position + PlayerLayout.maxSubtitleDelay
         guard !edges.isEmpty else { return }
@@ -1151,7 +1235,7 @@ final class PlayerModel {
         let fileAt = PlayerLayout.cueTime(position: position, delay: fileDelay)
         return PlayerLayout.overlayText(
             file: backend == .aether ? WebVTT.text(at: fileAt, in: engineCues) : legibleLog.text(at: fileAt),
-            addon: WebVTT.text(at: PlayerLayout.cueTime(position: position, delay: subtitleDelay), in: cues))
+            addon: WebVTT.text(at: PlayerLayout.cueTime(position: position, delay: subtitleDelay, ratio: subtitleLine.ratio), in: cues))
     }
 
     /// A first line is on: the core's track or one of the file's.
@@ -1181,7 +1265,7 @@ final class PlayerModel {
     /// viewer pauses, a stall not counting).
     var secondText: String? {
         guard secondDrawn(paused: paused) else { return nil }
-        return WebVTT.text(at: PlayerLayout.cueTime(position: position, delay: secondDelay), in: secondCues)
+        return WebVTT.text(at: PlayerLayout.cueTime(position: position, delay: secondDelay, ratio: secondLine.ratio), in: secondCues)
     }
 
     /// The Spoken language row is the choice: the viewer's pick in this play, else a second line on from the
@@ -1250,15 +1334,20 @@ final class PlayerModel {
         if wasPending, !snapshot.subtitlesPending {
             coreLog.notice("metric subtitles_settled_ms=\(self.sinceTap, privacy: .public) tracks=\(snapshot.subtitles.count, privacy: .public)")
         }
-        // After a server move the same addon track has a new URL: it stays on,
-        // its cues and timing kept, and the menu marks it.
-        if let shown = subtitle, !snapshot.subtitles.contains(shown), let same = SubtitleMenu.same(shown, in: snapshot.subtitles) {
-            outbox.moved(from: shown.url, to: same.url)
-            subtitle = same
+        // The lines on follow the list by URL: a timing report changes a track's value (its `delayMs`, `ratio`,
+        // `timing`), never which track it is, and a line not pressed in this play takes the new delay. After a server
+        // move the same addon track has a new URL: it stays on, its cues and timing kept, and the menu marks it.
+        // A track reset in this play follows the core once the list shows it at its rest pair.
+        let freed = outbox.follow(snapshot.subtitles)
+        if let shown = subtitle, let now = SubtitleMenu.current(shown, in: snapshot.subtitles), now != shown || freed.contains(now.url) {
+            if now.url != shown.url { outbox.moved(from: shown.url, to: now.url) }
+            subtitle = now
+            subtitleDelay = outbox.start(now)
         }
-        if let shown = secondSubtitle, !snapshot.subtitles.contains(shown), let same = SubtitleMenu.same(shown, in: snapshot.subtitles) {
-            outbox.moved(from: shown.url, to: same.url)
-            secondSubtitle = same
+        if let shown = secondSubtitle, let now = SubtitleMenu.current(shown, in: snapshot.subtitles), now != shown || freed.contains(now.url) {
+            if now.url != shown.url { outbox.moved(from: shown.url, to: now.url) }
+            secondSubtitle = now
+            secondDelay = outbox.start(now)
         }
         // The second line follows the core's as a level until the viewer picks one (plans/dual-subtitles.md 6.3).
         if let next = choices.secondStep(auto: snapshot.autoSecondSubtitle, tracks: snapshot.subtitles, shown: secondSubtitle) {

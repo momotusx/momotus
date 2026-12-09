@@ -186,6 +186,21 @@ test("a second line in the spoken language over the first, at 85%, its own timin
   await context.close();
 });
 
+test("each line draws its own ratio and delay: a cue at t shows at t * ratio + delay", async ({ browser }) => {
+  await setPrefs({ secondSubtitle: "en" });
+  const film = 24000 / 1001;
+  const pairs: Record<string, { ratio: number; delayMs: number }> = { tr: { ratio: 25 / film, delayMs: 500 }, en: { ratio: film / 25, delayMs: -200 } };
+  const { context, page } = await open(browser, "desktop", { width: 1440, height: 900 }, (s) => ({
+    ...s,
+    subtitles: (s.subtitles as { language: string }[]).map((t) => ({ ...t, ...pairs[t.language] })),
+  }));
+  await expect.poll(() => texts(page), { timeout: 30_000 }).toEqual(["ENGLISH SIGN", "English line", "Turkish line"]);
+  // The first cue of each file ends at 10:00: Turkish's line, English's sign (the later end comes first).
+  const ends = () => page.evaluate(() => [1, 2].map((n) => document.querySelector<HTMLTrackElement>(`video track[data-line="${n}"]`)?.track.cues?.[0]?.endTime ?? -1));
+  await expect.poll(ends).toEqual([expect.closeTo(600 * (25 / film) + 0.5, 3), expect.closeTo(600 * (film / 25) - 0.2, 3)]);
+  await context.close();
+});
+
 test("each layout: Stacked one block, One box one background, Split from the top under the title and its signs", async ({ browser }) => {
   await setPrefs({ secondSubtitle: "en" });
   const { context, page } = await open(browser);

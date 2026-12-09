@@ -35,8 +35,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import app.marquee.core.model.SubtitleLayout
 import app.marquee.core.model.SubtitleSize
+import app.marquee.core.model.SubtitleTiming
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
+import app.marquee.player.LineTiming
 import app.marquee.player.SEARCH_LANGUAGES
 import app.marquee.player.SecondLine
 import app.marquee.player.TrackChoice
@@ -98,8 +100,9 @@ class TvSubtitlePickerTest {
                 TvSubtitlePicker(
                     rows,
                     onPick = { picks += it },
-                    timing = timing?.let { delay },
+                    timing = timing?.let { LineTiming(delay) },
                     onDelay = { delay = it },
+                    onReset = { delay = 0L },
                 )
             }
         }
@@ -248,10 +251,59 @@ class TvSubtitlePickerTest {
         compose.onNodeWithText("+2.1 s").assertExists()
         // Down from the delay reaches Reset, shown while it is not 0.
         compose.onNode(isFocused()).press(Key.DirectionDown)
-        compose.onNode(isFocused() and hasText("Reset")).assertExists().press(Key.Enter)
+        compose
+            .onNode(
+                isFocused() and hasContentDescription("Reset, Resets to 0.0 seconds"),
+            ).assertExists()
+            .press(Key.Enter)
         compose.onNodeWithText("0.0 s").assertExists()
-        compose.onNodeWithText("Reset").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Reset, Resets to 0.0 seconds").assertDoesNotExist()
         compose.onNode(isFocused() and hasContentDescription("Timing")).assertExists()
+    }
+
+    @Test
+    fun `at its automatic timing the delay has a quiet line, and Down reaches Use original timing`() {
+        // The core's 25 fps conversion, 0.5 s off: drawn there, so its quiet line shows and Reset does not.
+        val auto = SubtitleTiming(ratio = 1.0427083f, offsetMs = 500)
+        var line by mutableStateOf(LineTiming(500, auto.ratio, auto))
+        var originals = 0
+        compose.setContent {
+            MarqueeTheme(Form.Tv) {
+                TvSubtitlePicker(
+                    rows,
+                    onPick = {},
+                    timing = line,
+                    onDelay = { line = line.copy(delayMs = it) },
+                    onReset = { line = LineTiming(500, auto.ratio, auto) },
+                    onOriginal = {
+                        originals++
+                        line = LineTiming(0, 1f, auto)
+                    },
+                )
+            }
+        }
+        compose.waitForIdle()
+        row("English, 3 options").press(Key.DirectionRight)
+        compose.onNode(isFocused()).press(Key.DirectionDown)
+        compose.onNode(isFocused()).press(Key.DirectionDown)
+        compose.onNode(isFocused() and hasContentDescription("Timing")).assertExists()
+        compose.onNodeWithText("Converted from 25 fps").assertExists()
+        compose.onNodeWithContentDescription("Reset, Resets to the automatic timing").assertDoesNotExist()
+        compose.onNode(isFocused()).press(Key.DirectionDown)
+        compose.onNode(isFocused() and hasText("Use original timing")).assertExists().press(Key.Enter)
+        compose.runOnIdle { assertEquals(1, originals) }
+        // At original timing the line goes, the focus is back on the delay, and Reset says where it goes.
+        compose.onNodeWithText("Converted from 25 fps").assertDoesNotExist()
+        compose.onNode(isFocused() and hasContentDescription("Timing")).assertExists()
+        compose.onNode(isFocused()).press(Key.DirectionDown)
+        compose
+            .onNode(isFocused() and hasContentDescription("Reset, Resets to the automatic timing"))
+            .assertExists()
+            .press(Key.Enter)
+        compose.onNodeWithText("Converted from 25 fps").assertExists()
+        // The quiet line coming back leaves the stepper as it was: the delay keeps the focus.
+        compose.onNode(isFocused() and hasContentDescription("Timing")).assertExists()
+        compose.onNodeWithText("+0.5 s").assertExists()
     }
 
     // The second line (plans/dual-subtitles.md 5.3).
@@ -285,7 +337,7 @@ class TvSubtitlePickerTest {
         spokenOn: Boolean = false,
         rows: List<TrackChoice> = secondRows,
         spoken: String? = "en",
-        timing: Long? = 0L,
+        timing: LineTiming? = LineTiming(0L),
     ) = SecondLine(
         rows = rows,
         firstKey = "tr",
