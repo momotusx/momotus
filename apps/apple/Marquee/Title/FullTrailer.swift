@@ -22,7 +22,18 @@ struct FullTrailer: View {
     @State private var dragging = false
     /// The wait shows only past 300 ms, so a quick start never flashes it.
     @State private var waiting = false
+    /// The controls show on any input; `wakes` restarts their idle timer.
+    @State private var awake = true
+    @State private var wakes = 0
+    /// The picture has played once: from then on it stays.
+    @State private var shown = false
     @FocusState private var focus: Control?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @State private var voiceOver = UIAccessibility.isVoiceOverRunning
+    #else
+    private let voiceOver = false
+    #endif
     @Environment(\.scenePhase) private var scenePhase
 
     private enum Control: Hashable { case page, toggle, close }
@@ -30,10 +41,12 @@ struct FullTrailer: View {
     private static let failedLine = "This trailer can't play here."
 
     var body: some View {
-        VStack(spacing: 16) {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            // The picture edge to edge at 16:9, letterboxed by the black page. It fades in once it plays, so neither a
+            // black box nor YouTube's start frame shows.
             ZStack {
-                Color.black
-                if state.loading { TrailerSurface(player: player) }
+                if state.loading { TrailerSurface(player: player).opacity(shown ? 1 : 0) }
                 if failed {
                     Text(Self.failedLine)
                         .textFont(Theme.type.callout, relativeTo: .callout)
@@ -45,57 +58,37 @@ struct FullTrailer: View {
                 }
             }
             .aspectRatio(16 / 9, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            bar
-            HStack(spacing: 8) {
-                Text(trailers[safe: index]?.title ?? "")
-                    .textFont(Theme.type.headline, weight: .bold, relativeTo: .headline)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: player.toggle) {
-                    Label(state.paused ? "Play" : "Pause", glyph: state.paused ? "play-fill" : "pause-fill")
-                }
-                .buttonStyle(PillButtonStyle())
-                .disabled(failed)
-                .focused($focus, equals: .toggle)
-                Button {
-                    loud.toggle()
-                    player.loud(loud)
-                } label: {
-                    Label("Sound", glyph: loud ? "volume-2" : "volume-x")
-                }
-                .buttonStyle(PillButtonStyle())
-                .disabled(failed)
-                .accessibilityAddTraits(.isToggle)
-                .accessibilityValue(loud ? "On" : "Off")
-                Button(action: close) { Label("Close", glyph: "x") }
-                    .buttonStyle(PillButtonStyle())
-                    .focused($focus, equals: .close)
-                    .keyboardShortcut(.cancelAction)
-            }
-            if !failed, let line = trailerSkippedLine(skipped) {
-                Text(line)
-                    .textFont(Theme.type.callout, relativeTo: .callout)
-                    .foregroundStyle(Theme.Palette.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: shown)
+            controls
+                .opacity(visible ? 1 : 0)
+                .allowsHitTesting(visible)
+                .animation(reduceMotion ? nil : .easeInOut(duration: visible ? 0.12 : 0.3), value: visible)
         }
-        .padding(16)
-        .background(Theme.Palette.bg)
-        // The page itself holds the keyboard's focus, so Space and the arrows work with Full Keyboard Access off.
+        // A touch or the pointer on the page shows the controls; a tap on a shown bar over the picture hides them.
+        .contentShape(Rectangle())
+        .onTapGesture { if visible, state.playing, !state.paused { awake = false } else { wake() } }
+        #if os(macOS)
+        .onContinuousHover { _ in wake() }
+        #endif
         .focusable()
         .focusEffectDisabled()
         .focused($focus, equals: .page)
         .defaultFocus($focus, .page)
         // Once a press: a held key never flickers the trailer or runs it to its end.
         .onKeyPress(.space, phases: .down) { _ in
+            wake()
             player.toggle()
             return .handled
         }
         .onKeyPress(.leftArrow, phases: .down) { _ in seek(by: -Self.seekStep) }
         .onKeyPress(.rightArrow, phases: .down) { _ in seek(by: Self.seekStep) }
         .accessibilityAddTraits(.isModal)
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
+            voiceOver = UIAccessibility.isVoiceOverRunning
+        }
+        #endif
         .task(id: index) { start() }
         .task(id: TrailerWait(buffering: state.buffering, failed: failed)) {
             waiting = false
@@ -103,6 +96,17 @@ struct FullTrailer: View {
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { waiting = true }
         }
+        // The controls go after a few idle seconds of a playing trailer; paused, waiting and failed keep them, and so
+        // does VoiceOver, which finds them where they are.
+        .task(id: Idle(wakes: wakes, paused: state.paused, buffering: state.buffering, failed: failed)) {
+            awake = true
+            guard !state.paused, !state.buffering, !failed else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { awake = false }
+        }
+        .onChange(of: state.playing) { _, now in if now, !state.buffering { shown = true } }
+        .onChange(of: state.buffering) { _, now in if !now { shown = true } }
+        .onChange(of: index) { _, _ in shown = false }
         .onChange(of: waiting) { _, now in
             if now, !failed { AccessibilityNotification.Announcement("Loading trailer").post() }
         }
@@ -113,6 +117,63 @@ struct FullTrailer: View {
         }
         .onChange(of: scenePhase) { _, phase in if phase == .background { close() } }
         .onDisappear { player.stop() }
+    }
+
+    private var visible: Bool { awake || voiceOver }
+
+    private func wake() {
+        wakes += 1
+    }
+
+    /// The top (Close, the name) and the bottom (Play, the bar, Sound) over the picture, each on a scrim.
+    private var controls: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button(action: close) { Label("Close", glyph: "x") }
+                    .buttonStyle(TrailerRoundStyle())
+                    .focused($focus, equals: .close)
+                    .keyboardShortcut(.cancelAction)
+                Text(trailers[safe: index]?.title ?? "")
+                    .textFont(Theme.type.headline, weight: .bold, relativeTo: .headline)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 40)
+            .background(LinearGradient(colors: [.black.opacity(0.72), .clear], startPoint: .top, endPoint: .bottom))
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 8) {
+                if !failed, let line = trailerSkippedLine(skipped) {
+                    Text(line)
+                        .textFont(Theme.type.callout, relativeTo: .callout)
+                        .foregroundStyle(Theme.Palette.muted)
+                }
+                HStack(spacing: 12) {
+                    Button(action: player.toggle) {
+                        Label(state.paused ? "Play" : "Pause", glyph: state.paused ? "play-fill" : "pause-fill")
+                    }
+                    .buttonStyle(TrailerRoundStyle(main: true))
+                    .disabled(failed)
+                    .focused($focus, equals: .toggle)
+                    bar
+                    Button {
+                        loud.toggle()
+                        player.loud(loud)
+                    } label: {
+                        Label("Sound", glyph: loud ? "volume-2" : "volume-x")
+                    }
+                    .buttonStyle(TrailerRoundStyle(on: loud))
+                    .disabled(failed)
+                    .accessibilityAddTraits(.isToggle)
+                    .accessibilityValue(loud ? "On" : "Off")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 56)
+            .padding(.bottom, 12)
+            .background(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom))
+        }
     }
 
     /// Elapsed, the bar, remaining: the film player's Slider, named "Position".
@@ -140,7 +201,7 @@ struct FullTrailer: View {
             Text("-" + timecode(max(0, state.length - position))).monospacedDigit().accessibilityHidden(true)
         }
         .textFont(Theme.type.callout, relativeTo: .callout)
-        .foregroundStyle(Theme.Palette.muted)
+        .foregroundStyle(Color.white.opacity(0.78))
     }
 
     private func start() {
@@ -179,6 +240,44 @@ struct FullTrailer: View {
 
     private func timecode(_ seconds: Double) -> String {
         clock(ms: Int64(max(0, seconds.isFinite ? seconds : 0) * 1000))
+    }
+}
+
+private struct Idle: Equatable {
+    let wakes: Int
+    let paused: Bool
+    let buffering: Bool
+    let failed: Bool
+}
+
+/// The film player's round transport: the secondary's fill in a circle with a white glyph, 44 pt, 56 pt for Play.
+private struct TrailerRoundStyle: ButtonStyle {
+    var main = false
+    var on = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Round(configuration: configuration, main: main, on: on)
+    }
+
+    private struct Round: View {
+        let configuration: ButtonStyleConfiguration
+        let main: Bool
+        let on: Bool
+        @KeyboardFocused private var focused
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            let size: CGFloat = main ? 56 : 44
+            configuration.label
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .background(SecondaryFill(shape: Circle(), on: on || main))
+                .pressVeil(Circle(), pressed: configuration.isPressed)
+                .modifier(FocusRing(shape: Circle(), active: focused))
+                .contentShape(Circle())
+                .opacity(enabled ? 1 : 0.4)
+        }
     }
 }
 

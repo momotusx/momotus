@@ -1,5 +1,7 @@
 package app.marquee.player
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -31,10 +32,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -43,6 +45,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -59,7 +62,7 @@ import app.marquee.design.LOST
 import app.marquee.design.LiveSpoken
 import app.marquee.design.Marquee
 import app.marquee.design.MqText
-import app.marquee.design.SecondaryButton
+import app.marquee.design.RoundButton
 import app.marquee.design.Spinner
 import app.marquee.design.TextRole
 import app.marquee.design.TrailerHost
@@ -179,32 +182,64 @@ fun FullTrailer(
             waiting = true
         }
     }
-    Column(
+    // The controls show on any input and go after IDLE_MS of a playing trailer, as the film player's do; paused,
+    // waiting and failed keep them. A key press or a touch on a hidden bar only shows it again.
+    var wakes by remember { mutableIntStateOf(0) }
+    var awake by remember { mutableStateOf(true) }
+    LaunchedEffect(wakes, state.paused, state.buffering, failed) {
+        awake = true
+        if (!state.paused && !state.buffering && !failed) {
+            delay(IDLE_MS)
+            awake = false
+        }
+    }
+    val shown by animateFloatAsState(if (awake) 1f else 0f, tween(if (awake) 120 else 300), label = "trailer-controls")
+    val scrim = Color.Black
+    Box(
         Modifier
             .fillMaxSize()
-            .background(Marquee.colors.bg)
+            .background(Color.Black)
             .testTag(FULL_TRAILER_TAG)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        wakes++
+                    }
+                }
+            }
             // Back closes it here too, not only through the window's back dispatch: a remote's key reaches the page first.
             .onPreviewKeyEvent {
+                wakes++
                 if (it.key == Key.Back) {
                     if (it.type == KeyEventType.KeyUp) onClose()
                     true
                 } else {
                     mediaKey(it, state.paused, onToggle, seekBy)
                 }
-            }.windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = if (tv) 96.dp else 16.dp, vertical = if (tv) 48.dp else 16.dp),
-        verticalArrangement = Arrangement.spacedBy(if (tv) 28.dp else 14.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            },
     ) {
+        // The picture edge to edge at 16:9, letterboxed by the black page, no frame of its own.
         Box(
             Modifier
-                .weight(1f, fill = false)
-                .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
-                .clip(RoundedCornerShape(if (tv) Marquee.radius.l else 12.dp))
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f, matchHeightConstraintsFirst = false)
                 .background(Color.Black),
         ) {
-            picture()
+            // Fades in once it plays, so neither a black box nor YouTube's start frame shows.
+            val fade by animateFloatAsState(
+                if ((state.playing && !state.buffering) ||
+                    state.seconds > 0f
+                ) {
+                    1f
+                } else {
+                    0f
+                },
+                tween(300),
+                label = "trailer-picture",
+            )
+            Box(Modifier.matchParentSize().alpha(fade), content = picture)
             if (failed) {
                 Box(Modifier.align(Alignment.Center).padding(24.dp)) {
                     LiveSpoken(
@@ -218,86 +253,117 @@ fun FullTrailer(
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (tv) 26.dp else 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // A hidden bar takes the touch itself, so a tap that wakes it never presses what sits under it.
+        val gate =
+            if (shown < 0.5f) {
+                Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                }
+            } else {
+                Modifier
+            }
+        val side = if (tv) 96.dp else 16.dp
+        Column(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .alpha(shown)
+                .then(gate)
+                .background(Brush.verticalGradient(listOf(scrim.copy(alpha = 0.72f), Color.Transparent)))
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(start = side, end = side, top = if (tv) 32.dp else 8.dp, bottom = 40.dp),
         ) {
-            val ms = { s: Float -> (s * 1000).toLong() }
-            val role = if (tv) TextRole.Callout else TextRole.Caption
-            MqText(clockText(ms(target ?: state.seconds)), role = role)
-            Scrubber(
-                position = { ms(state.seconds) },
-                duration = { ms(state.length) },
-                buffered = { 0L },
-                preview = { target?.let(ms) },
-                emphasized = barFocused || (!tv && target != null),
-                onSeek = { onSeek(trailerSeekTarget(it / 1000f, state.length, 0f)) },
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .height(if (tv) 30.dp else 48.dp)
-                        .focusRequester(bar)
-                        .marqueeFocus(8.dp, scale = 1f)
-                        .onFocusChanged {
-                            barFocused = it.isFocused
-                            if (!it.isFocused) target = null
-                        }.onKeyEvent {
-                            barKey(
-                                it,
-                                state.seconds,
-                                state.length,
-                                target,
-                                { to -> target = to },
-                                onToggle,
-                                onSeek,
-                            )
-                        }.pointerInput(Unit) {
-                            detectTapGestures { at -> barAt(at.x, size.width, state)?.let(onSeek) }
-                        }.pointerInput(Unit) {
-                            detectHorizontalDragGestures(
-                                onDragStart = { at -> target = barAt(at.x, size.width, state) },
-                                onHorizontalDrag = { change, _ ->
-                                    target =
-                                        barAt(change.position.x, size.width, state) ?: target
-                                },
-                                onDragEnd = {
-                                    target?.let(onSeek)
-                                    target = null
-                                },
-                                onDragCancel = { target = null },
-                            )
-                        }.focusable(enabled = !failed),
-            )
-            MqText("-" + clockText(ms((state.length - (target ?: state.seconds)).coerceAtLeast(0f))), role = role)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundButton(Icons.X, "Close", onClose, focusRequester = closer)
+                MqText(title, Modifier.weight(1f), role = TextRole.Headline, maxLines = 1)
+            }
         }
-        // A phone gives the name its own line (beside three buttons it kept four letters, the Pixel walk of 2026-10-29).
-        if (!tv) MqText(title, Modifier.fillMaxWidth(), role = TextRole.Headline, maxLines = 1)
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement =
-                Arrangement.spacedBy(
-                    if (tv) 20.dp else 8.dp,
-                    if (tv) Alignment.Start else Alignment.End,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .alpha(shown)
+                .then(gate)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, scrim.copy(alpha = 0.78f))))
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(start = side, end = side, top = 56.dp, bottom = if (tv) 40.dp else 12.dp),
         ) {
-            if (tv) MqText(title, Modifier.weight(1f), role = TextRole.Headline, maxLines = 1)
-            SecondaryButton(
-                if (state.paused) "Play" else "Pause",
-                onToggle,
-                icon = if (state.paused) Icons.Play else Icons.Pause,
-                enabled = !failed,
-                focusRequester = toggle,
-            )
-            SecondaryButton(
-                "Sound",
-                onLoud,
-                icon = if (loud) Icons.Volume2 else Icons.VolumeX,
-                enabled = !failed,
-                selected = loud,
-            )
-            SecondaryButton("Close", onClose, icon = Icons.X, focusRequester = closer)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (tv) 26.dp else 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundButton(
+                    if (state.paused) Icons.Play else Icons.Pause,
+                    if (state.paused) "Play" else "Pause",
+                    onToggle,
+                    main = true,
+                    enabled = !failed,
+                    focusRequester = toggle,
+                    diameter = if (tv) 72.dp else 48.dp,
+                )
+                val ms = { s: Float -> (s * 1000).toLong() }
+                val role = if (tv) TextRole.Callout else TextRole.Caption
+                MqText(clockText(ms(target ?: state.seconds)), role = role)
+                Scrubber(
+                    position = { ms(state.seconds) },
+                    duration = { ms(state.length) },
+                    buffered = { 0L },
+                    preview = { target?.let(ms) },
+                    emphasized = barFocused || (!tv && target != null),
+                    onSeek = { onSeek(trailerSeekTarget(it / 1000f, state.length, 0f)) },
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .height(if (tv) 30.dp else 48.dp)
+                            .focusRequester(bar)
+                            .marqueeFocus(8.dp, scale = 1f)
+                            .onFocusChanged {
+                                barFocused = it.isFocused
+                                if (!it.isFocused) target = null
+                            }.onKeyEvent {
+                                barKey(
+                                    it,
+                                    state.seconds,
+                                    state.length,
+                                    target,
+                                    { to -> target = to },
+                                    onToggle,
+                                    onSeek,
+                                )
+                            }.pointerInput(Unit) {
+                                detectTapGestures { at -> barAt(at.x, size.width, state)?.let(onSeek) }
+                            }.pointerInput(Unit) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { at -> target = barAt(at.x, size.width, state) },
+                                    onHorizontalDrag = { change, _ ->
+                                        target =
+                                            barAt(change.position.x, size.width, state) ?: target
+                                    },
+                                    onDragEnd = {
+                                        target?.let(onSeek)
+                                        target = null
+                                    },
+                                    onDragCancel = { target = null },
+                                )
+                            }.focusable(enabled = !failed),
+                )
+                MqText("-" + clockText(ms((state.length - (target ?: state.seconds)).coerceAtLeast(0f))), role = role)
+                RoundButton(
+                    if (loud) Icons.Volume2 else Icons.VolumeX,
+                    "Sound",
+                    onLoud,
+                    selected = loud,
+                    enabled = !failed,
+                    toggle = true,
+                )
+            }
         }
     }
 }
@@ -376,6 +442,7 @@ private fun mediaKey(
 }
 
 private const val SEEK_S = 10f
+private const val IDLE_MS = 3000L
 private const val FAILED_LINE = "This trailer can't play here."
 private const val LOADING = "Loading trailer"
 private val SELECT_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)

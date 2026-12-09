@@ -22,7 +22,6 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -429,7 +428,7 @@ class PhoneTitleActionsTest {
         compose.onNodeWithTag(FULL_TRAILER_TAG).assertExists()
         assertNull(shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity)
         // Close takes it away, the page stays.
-        compose.onNode(hasText("Close").and(hasClickAction())).performClick()
+        compose.onNode(hasContentDescription("Close").and(hasClickAction())).performClick()
         compose.waitForIdle()
         compose.onAllNodesWithTag(FULL_TRAILER_TAG).assertCountEquals(0)
         compose.onNodeWithText("Play").assertExists()
