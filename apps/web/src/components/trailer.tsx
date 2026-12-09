@@ -10,7 +10,7 @@ import Play from "lucide-solid/icons/play";
 import Volume2 from "lucide-solid/icons/volume-2";
 import VolumeX from "lucide-solid/icons/volume-x";
 import X from "lucide-solid/icons/x";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Trailer } from "../core/generated/Trailer";
 import { pushBack } from "../focus/back";
 import { focusEl } from "../focus/dom";
@@ -22,6 +22,7 @@ import { playTrailer, type TrailerControl, type TrailerTime } from "./yt-player"
 
 const PLAY_KEYS = new Set(["MediaPlayPause", "MediaPlay", "MediaPause", "k", "K", " "]);
 const SEEK_S = 10;
+const IDLE_MS = 3000;
 
 export function TrailerOverlay(props: { trailers: Trailer[]; onClose: () => void }) {
   const [index, setIndex] = createSignal(0);
@@ -34,6 +35,11 @@ export function TrailerOverlay(props: { trailers: Trailer[]; onClose: () => void
   const [skipped, setSkipped] = createSignal(0);
   // Sound on: the viewer asked for this trailer. Its own, never the session's (the hero and headers stay muted).
   const [sound, setSound] = createSignal(!walkNow());
+  // The picture shows once it plays, so neither a black box nor YouTube's start frame is ever seen; it stays after.
+  const [ready, setReady] = createSignal(false);
+  // The controls show on any input and go after IDLE_MS of a playing trailer, as the film player's do.
+  const [awake, setAwake] = createSignal(true);
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let host!: HTMLDivElement;
   let control: TrailerControl | null = null;
   let run = 0;
@@ -47,6 +53,7 @@ export function TrailerOverlay(props: { trailers: Trailer[]; onClose: () => void
     control?.stop();
     setIndex(i);
     setFailed(false);
+    setReady(false);
     setTime({ t: 0, d: 0, state: "buffering" });
     const t = props.trailers[i];
     if (!t) return;
@@ -56,7 +63,14 @@ export function TrailerOverlay(props: { trailers: Trailer[]; onClose: () => void
       capS: 0,
       onPlaying: () => undefined,
       onTime: () => undefined,
-      full: { sound, onState: (s) => my === run && setTime(s) },
+      full: {
+        sound,
+        onState: (s) => {
+          if (my !== run) return;
+          setTime(s);
+          if (s.state === "playing") setReady(true);
+        },
+      },
       onEnd: (why) => {
         if (my !== run) return;
         control = null;
@@ -92,6 +106,16 @@ export function TrailerOverlay(props: { trailers: Trailer[]; onClose: () => void
     setSound(on);
     control?.sound(on);
   };
+  const wake = () => {
+    setAwake(true);
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => setAwake(false), IDLE_MS);
+  };
+  // Paused, waiting or failed: the controls stay. Playing: they go once the timer runs out.
+  // A memo: the clock replaces `time` every tick, and only a change of state may restart the timer.
+  const state = createMemo(() => time().state);
+  const idle = () => !awake() && state() === "playing" && !failed();
+  createEffect(() => (state() === "playing" ? wake() : setAwake(true)));
   const seekAt = (e: PointerEvent, done: boolean) => {
     const bar = e.currentTarget as HTMLElement;
     const d = time().d;
@@ -144,11 +168,23 @@ export function TrailerOverlay(props: { trailers: Trailer[]; onClose: () => void
       removeBack();
       window.removeEventListener("keydown", onKey, { capture: true });
       document.removeEventListener("visibilitychange", hide);
+      clearTimeout(idleTimer);
     });
   });
   const waiting = () => !failed() && time().state === "buffering";
   return (
-    <div class="trailer" role="dialog" aria-modal="true" aria-label={`Trailer: ${current()?.title ?? ""}`} data-state={failed() ? "failed" : time().state}>
+    <div
+      class="trailer"
+      classList={{ idle: idle(), ready: ready() }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Trailer: ${current()?.title ?? ""}`}
+      data-state={failed() ? "failed" : time().state}
+      onPointerMove={wake}
+      onPointerDown={wake}
+      onKeyDown={wake}
+      onFocusIn={wake}
+    >
       <div class="trailer-frame">
         <div class="trailer-player" aria-hidden="true">
           <div ref={host} />
@@ -166,59 +202,11 @@ export function TrailerOverlay(props: { trailers: Trailer[]; onClose: () => void
           </p>
         </Show>
       </div>
-      <div class="trailer-tl" data-fgroup="trailer">
-        <span class="num">{clock(position())}</span>
-        <div
-          class="scrub"
-          role="slider"
-          tabindex="0"
-          aria-label="Position"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(time().d)}
-          aria-valuenow={Math.round(position())}
-          aria-valuetext={`${clock(position())} of ${clock(time().d)}`}
-          aria-disabled={failed() || time().d <= 0 || undefined}
-          data-f="trailer:scrub"
-          onKeyDown={(e) => {
-            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-              e.preventDefault();
-              const by = e.key === "ArrowLeft" ? -SEEK_S : SEEK_S;
-              // A held key moves the bar and seeks once, when it is let go: YouTube fetches one place, not thirty.
-              const d = time().d;
-              repeats = e.repeat ? repeats + 1 : 0;
-              if (e.repeat && d > 0) setHeld(seekTarget(held() ?? time().t, d, Math.sign(by) * heldStep(repeats, d)));
-              else seekBy(by);
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              if (!e.repeat) toggle();
-            }
-          }}
-          // A press seeks there and a drag follows the pointer; YouTube fetches the new place once it is let go.
-          onPointerDown={(e) => {
-            if (e.button !== 0 || time().d <= 0) return;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            seekAt(e, false);
-          }}
-          onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && seekAt(e, false)}
-          onPointerUp={(e) => held() !== null && seekAt(e, true)}
-          onPointerCancel={() => setHeld(null)}
-          onBlur={() => setHeld(null)}
-          onKeyUp={() => {
-            const to = held();
-            if (to === null) return;
-            setHeld(null);
-            setTime({ ...time(), t: to });
-            control?.seek(to);
-          }}
-        >
-          <i class="pos" style={{ width: pct(time().d > 0 ? position() / time().d : 0) }} />
-          <b class="knob" style={{ left: pct(time().d > 0 ? position() / time().d : 0) }} />
-        </div>
-        <span class="num">-{clock(Math.max(0, time().d - position()))}</span>
-      </div>
-      <div class="trailer-bar" data-fgroup="trailer">
+      <div class="trailer-top" data-fgroup="trailer">
+        <button class="round" data-f="trailer:close" aria-label="Close" onClick={props.onClose}>
+          <X aria-hidden />
+        </button>
         <p>
-          <span class="kicker">Trailer</span>
           <span class="trailer-name">{current()?.title}</span>
         </p>
         <Show when={props.trailers.length > 1}>
@@ -232,26 +220,72 @@ export function TrailerOverlay(props: { trailers: Trailer[]; onClose: () => void
             </For>
           </div>
         </Show>
-        <button class="btn" data-f="trailer:toggle" disabled={failed()} onClick={toggle}>
-          <Show when={time().state !== "paused"} fallback={<Play aria-hidden class="fill" />}>
-            <Pause aria-hidden class="fill" />
-          </Show>
-          {time().state === "paused" ? "Play" : "Pause"}
-        </button>
-        <button class="btn" data-f="trailer:sound" aria-pressed={sound()} disabled={failed()} onClick={toggleSound}>
-          <Show when={sound()} fallback={<VolumeX aria-hidden />}>
-            <Volume2 aria-hidden />
-          </Show>
-          Sound
-        </button>
-        <button class="btn" data-f="trailer:close" onClick={props.onClose}>
-          <X aria-hidden />
-          Close
-        </button>
       </div>
-      <p class="trailer-skip" role="status">
-        {failed() ? "" : (skippedLine(skipped()) ?? "")}
-      </p>
+      <div class="trailer-bot" data-fgroup="trailer">
+        <p class="trailer-skip" role="status">
+          {failed() ? "" : (skippedLine(skipped()) ?? "")}
+        </p>
+        <div class="trailer-tl">
+          <button class="round main" data-f="trailer:toggle" aria-label={time().state === "paused" ? "Play" : "Pause"} disabled={failed()} onClick={toggle}>
+            <Show when={time().state !== "paused"} fallback={<Play aria-hidden class="fill" />}>
+              <Pause aria-hidden class="fill" />
+            </Show>
+          </button>
+          <span class="num">{clock(position())}</span>
+          <div
+            class="scrub"
+            role="slider"
+            tabindex="0"
+            aria-label="Position"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(time().d)}
+            aria-valuenow={Math.round(position())}
+            aria-valuetext={`${clock(position())} of ${clock(time().d)}`}
+            aria-disabled={failed() || time().d <= 0 || undefined}
+            data-f="trailer:scrub"
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                e.preventDefault();
+                const by = e.key === "ArrowLeft" ? -SEEK_S : SEEK_S;
+                // A held key moves the bar and seeks once, when it is let go: YouTube fetches one place, not thirty.
+                const d = time().d;
+                repeats = e.repeat ? repeats + 1 : 0;
+                if (e.repeat && d > 0) setHeld(seekTarget(held() ?? time().t, d, Math.sign(by) * heldStep(repeats, d)));
+                else seekBy(by);
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                if (!e.repeat) toggle();
+              }
+            }}
+            // A press seeks there and a drag follows the pointer; YouTube fetches the new place once it is let go.
+            onPointerDown={(e) => {
+              if (e.button !== 0 || time().d <= 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              seekAt(e, false);
+            }}
+            onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && seekAt(e, false)}
+            onPointerUp={(e) => held() !== null && seekAt(e, true)}
+            onPointerCancel={() => setHeld(null)}
+            onBlur={() => setHeld(null)}
+            onKeyUp={() => {
+              const to = held();
+              if (to === null) return;
+              setHeld(null);
+              setTime({ ...time(), t: to });
+              control?.seek(to);
+            }}
+          >
+            <i class="pos" style={{ width: pct(time().d > 0 ? position() / time().d : 0) }} />
+            <b class="knob" style={{ left: pct(time().d > 0 ? position() / time().d : 0) }} />
+          </div>
+          <span class="num">-{clock(Math.max(0, time().d - position()))}</span>
+          <button class="round" data-f="trailer:sound" aria-label="Sound" aria-pressed={sound()} disabled={failed()} onClick={toggleSound}>
+            <Show when={sound()} fallback={<VolumeX aria-hidden />}>
+              <Volume2 aria-hidden />
+            </Show>
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -231,12 +231,12 @@ test("movie page: trailer overlay and Mark watched by remote", async ({ page }) 
   await expect.poll(() => focused(page)).toBe("trailer:scrub");
   // The page behind is out of reach while the trailer is open.
   await expect(page.locator(".title-main")).toHaveAttribute("inert", /.*/);
+  // Up reaches Close at the top, Down the round Play under it, and Right the position bar.
   await page.keyboard.press("ArrowUp");
-  await expect.poll(() => focused(page)).toBe("trailer:scrub");
-  // Down reaches the bar's buttons, and Up comes back to the position.
+  await expect.poll(() => focused(page)).toBe("trailer:close");
   await page.keyboard.press("ArrowDown");
-  await expect.poll(() => focused(page)).toMatch(/^trailer:(toggle|sound|close)$/);
-  await page.keyboard.press("ArrowUp");
+  await expect.poll(() => focused(page)).toBe("trailer:toggle");
+  await page.keyboard.press("ArrowRight");
   await expect.poll(() => focused(page)).toBe("trailer:scrub");
   // Back closes it and focus returns to the button.
   await page.keyboard.press("Escape");

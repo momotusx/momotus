@@ -15,7 +15,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -119,8 +118,8 @@ class TvTrailerTest {
     fun `a trailer that cannot play says so and leaves only Close`() {
         show(failed = true)
         compose.onNodeWithText("This trailer can't play here.", useUnmergedTree = true).assertExists()
-        compose.onNode(hasText("Close").and(hasClickAction())).assertIsFocused()
-        compose.onNode(hasText("Pause").and(hasClickAction())).assertIsNotEnabled()
+        compose.onNode(hasContentDescription("Close").and(hasClickAction())).assertIsFocused()
+        compose.onNode(hasContentDescription("Pause").and(hasClickAction())).assertIsNotEnabled()
     }
 
     @Test
