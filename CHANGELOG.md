@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/momotusx/momotus/compare/v0.11.2...v0.12.0) (2026-12-09)
+
+
+### Features
+
+* **player:** time addon subtitles to the video automatically ([3503e36](https://github.com/momotusx/momotus/commit/3503e365f0a9d7c144372c9e614ff94f9ea42be1))
+
 ## [0.11.2](https://github.com/momotusx/momotus/compare/v0.11.1...v0.11.2) (2026-12-07)
 
 
