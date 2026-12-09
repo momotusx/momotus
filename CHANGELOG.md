@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/momotusx/momotus/compare/v0.12.0...v0.13.0) (2026-12-09)
+
+
+### Features
+
+* full-screen trailer looks like a native player ([c81e43d](https://github.com/momotusx/momotus/commit/c81e43da52d649ffe48f0538972cbbb7366e825d))
+
 ## [0.12.0](https://github.com/momotusx/momotus/compare/v0.11.2...v0.12.0) (2026-12-09)
 
 
