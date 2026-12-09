@@ -1040,17 +1040,17 @@ test("a trailer plays in the app: pause and play, seeks by the bar and the remot
   await expect.poll(() => p.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.f)).toBe("trailer:scrub");
   const toggle = p.locator('[data-f="trailer:toggle"]');
   await expect(p.locator(".trailer")).toHaveAttribute("data-state", "playing");
-  await expect(toggle).toHaveText("Pause");
+  await expect(toggle).toHaveAttribute("aria-label", "Pause");
   // In a walk it plays muted: no unMute ever.
   expect(await ytLog(p)).not.toContain("unMute");
   // Enter on the bar pauses, the remote's play key plays.
   await p.keyboard.press("Enter");
-  await expect(toggle).toHaveText("Play");
+  await expect(toggle).toHaveAttribute("aria-label", "Play");
   await p.keyboard.press("MediaPlayPause");
-  await expect(toggle).toHaveText("Pause");
+  await expect(toggle).toHaveAttribute("aria-label", "Pause");
   expect((await ytLog(p)).filter((l) => l === "pauseVideo" || l.startsWith("playVideo")).slice(-2)).toEqual(["pauseVideo", expect.stringMatching(/^playVideo/)]);
   await p.keyboard.press("Enter");
-  await expect(toggle).toHaveText("Play");
+  await expect(toggle).toHaveAttribute("aria-label", "Play");
   // Left far enough lands on the start; Right 10 s on; never into the last 2 s of a 25 s trailer.
   for (let i = 0; i < 4; i++) await p.keyboard.press("ArrowLeft");
   await expect.poll(() => lastSeek(p)).toBe("seekTo 0 true");
