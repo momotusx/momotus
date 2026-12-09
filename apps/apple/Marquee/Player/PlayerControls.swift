@@ -168,9 +168,9 @@ struct PlayerControls: View {
         .onDisappear { model.strip = nil }
         #if DEBUG
         .task {
-            // A walk's shot: the picker once the core's subtitles are in (or the file's audio).
+            // A walk's shot: the picker once the core's subtitles are in, 21 or the whole list (or the file's audio).
             while !Task.isCancelled, picker == nil, let kind = DebugHooks.openPicker {
-                if kind == "audio" ? !model.audioTracks.isEmpty : (model.playback?.subtitles.count ?? 0) > 20 {
+                if kind == "audio" ? !model.audioTracks.isEmpty : subtitlesIn {
                     openPicker(kind == "audio" ? .audio : .subtitles)
                 }
                 try? await Task.sleep(for: .seconds(1))
@@ -178,6 +178,13 @@ struct PlayerControls: View {
         }
         #endif
     }
+
+    #if DEBUG
+    private var subtitlesIn: Bool {
+        let count = model.playback?.subtitles.count ?? 0
+        return count > 20 || (count > 0 && model.playback?.subtitlesPending == false)
+    }
+    #endif
 
     private func openPicker(_ kind: TrackPickerPanel.Kind) {
         withAnimation(Theme.Motion.panel) { picker = picker == kind ? nil : kind }
@@ -719,8 +726,12 @@ struct PlayerControls: View {
     @ViewBuilder private func shift(chevrons: Bool) -> some View {
         #if !os(tvOS)
         if BarRules.shiftShown(timingKey: model.timingKey), let key = model.timingKey {
-            QuickShift(value: model.subtitleDelay, track: key, chevrons: chevrons, textSize: Self.phone ? 14 : Theme.type.callout, move: { by, spoken in
+            QuickShift(value: model.subtitleDelay, atRest: model.subtitleLine.atRest, track: key, chevrons: chevrons,
+                       textSize: Self.phone ? 14 : Theme.type.callout, move: { by, spoken in
                 model.shiftSubtitles(by: by, spoken: spoken)
+                activity()
+            }, reset: {
+                model.resetTiming(quick: true)
                 activity()
             }, holding: hold)
         }
@@ -909,7 +920,8 @@ private struct Choice: View {
 
 #if !os(tvOS)
 /// The subtitle Timing row, as Stremio's stepper (`PlayerLayout`, the web's delay-stepper.tsx): minus,
-/// the value, plus, and Reset while it is not 0; a click on the value resets too. A press is 0.1 s;
+/// the value, plus, and Reset while it is away from its rest (the track's automatic timing, else 0); a click on the
+/// value resets too. A press is 0.1 s;
 /// held, it repeats and speeds up. On the Mac the value takes the focus (no Full Keyboard Access
 /// needed) and Left and Right held move it; minus and plus take Space and Return held with Full
 /// Keyboard Access. VoiceOver adjusts the value a step at a time. A hold ends on its release and
@@ -921,6 +933,10 @@ struct SubtitleTimingStepper: View {
     /// The Mac: the value takes the keyboard focus as it shows. False inside the picker, whose rows keep the
     /// arrows; there it takes its keys only once focused on purpose (a click, Tab).
     var takesFocus = true
+    /// Changed by the picker when Use original timing leaves under the keyboard focus: the focus moves to the value.
+    var focusValue = 0
+    /// Reset's spoken hint (`LineTiming.resetHint`): nil at the rest, where no Reset shows.
+    let resetHint: String?
     /// A step by the signed amount; `spoken` false for VoiceOver's own adjust, which it reads itself.
     let move: (Double, _ spoken: Bool) -> Void
     let reset: () -> Void
@@ -934,7 +950,7 @@ struct SubtitleTimingStepper: View {
     @State private var keyPart: Part?
     @Environment(\.scenePhase) private var scenePhase
 
-    enum Part: Hashable { case minus, value, plus }
+    enum Part: Hashable { case minus, value, plus, reset }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -942,11 +958,17 @@ struct SubtitleTimingStepper: View {
                 Text("Timing").textFont(Theme.type.callout, weight: .semibold, relativeTo: .callout)
                 Spacer(minLength: 16)
                 // By the label, so minus and plus stay put while it comes and goes.
-                if value != 0 {
-                    Button("Reset", action: reset)
-                        .buttonStyle(.plain)
-                        .textFont(Theme.type.callout, relativeTo: .callout)
-                        .foregroundStyle(Theme.Palette.key)
+                if resetHint != nil {
+                    // It leaves with the rest it makes: a focus it held moves to the value.
+                    Button("Reset") {
+                        let held = focus == .reset
+                        reset()
+                        if held { focus = .value }
+                    }
+                    .focused($focus, equals: .reset)
+                    .buttonStyle(.plain)
+                    .textFont(Theme.type.callout, relativeTo: .callout)
+                    .foregroundStyle(Theme.Palette.key)
                 }
             }
             HStack(spacing: 12) {
@@ -966,6 +988,7 @@ struct SubtitleTimingStepper: View {
         }
         .onDisappear { stop(single: false) }
         .onChange(of: track) { stop(single: false) }
+        .onChange(of: focusValue) { focus = .value }
         .onChange(of: scenePhase) { _, phase in if phase != .active { stop(single: false) } }
         .onChange(of: focus) { old, _ in if let keyPart, keyPart == old { stop(single: false) } }
         // A touch the system took back (a banner, Control Center) resets the gesture with no end.
@@ -999,7 +1022,7 @@ struct SubtitleTimingStepper: View {
             .accessibilityElement()
             .accessibilityLabel("Subtitle timing")
             .accessibilityValue(PlayerLayout.delayWords(value))
-            .accessibilityHint(value == 0 ? "" : "Resets to 0.0 seconds")
+            .accessibilityHint(resetHint ?? "")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(.default, reset)
             .accessibilityAdjustableAction { direction in

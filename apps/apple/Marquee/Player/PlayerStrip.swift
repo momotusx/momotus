@@ -85,11 +85,13 @@ extension StripRow where Pinned == EmptyView {
 }
 
 /// The quick shift (D2, D11, D12): Earlier, the value and Later in one capsule beside Subtitles. A tap moves 0.25 s; a
-/// hold repeats by `HoldRule.quick`; the value resets to 0. On the Mac each part takes the keyboard with Full
-/// Keyboard Access (Space and Return held); VoiceOver adjusts the value. `chevrons`: Earlier and Later as arrows
+/// hold repeats by `HoldRule.quick`; the value resets to its rest (the track's automatic timing, else 0). On the Mac
+/// each part takes the keyboard with Full Keyboard Access (Space and Return held); VoiceOver adjusts the value. `chevrons`: Earlier and Later as arrows
 /// (D16 b, D17 a), their names unchanged.
 struct QuickShift: View {
     let value: Double
+    /// The line sits at its rest: a press on the value does nothing.
+    let atRest: Bool
     /// The track the value is for: a new one ends a hold under way.
     let track: String
     var chevrons = false
@@ -97,6 +99,8 @@ struct QuickShift: View {
     var textSize = Theme.type.callout
     /// A step by the signed amount; `spoken` false for VoiceOver's own adjust, which it reads itself.
     let move: (Double, _ spoken: Bool) -> Void
+    /// Back to the rest, sent at once.
+    let reset: () -> Void
     /// Pressed or let go: the controls stay up while a hold runs, and their timer starts again after it.
     var holding: (Bool) -> Void = { _ in }
     @State private var hold: TimingHold?
@@ -131,29 +135,29 @@ struct QuickShift: View {
             .monospacedDigit()
             .frame(minWidth: BarFit.shiftValue, minHeight: Theme.minTarget)
             .contentShape(Capsule())
-            .onTapGesture(perform: reset)
+            .onTapGesture(perform: resetIfAway)
             .focusable(interactions: .activate)
             .focusEffectDisabled()
             .focused($focus, equals: 0)
             .modifier(FocusRing(shape: Capsule(), active: focus == 0))
             .onKeyPress(keys: [.space, .return], phases: .down) { press in
                 guard PlayerLayout.stepperKey(press.modifiers) else { return .ignored }
-                reset()
+                resetIfAway()
                 return .handled
             }
             .accessibilityElement()
-            .accessibilityLabel(PlayerLayout.shiftValueName(value))
+            .accessibilityLabel(PlayerLayout.shiftValueName(value, atRest: atRest))
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction(.default, reset)
+            .accessibilityAction(.default, resetIfAway)
             .accessibilityAdjustableAction { direction in
                 move(direction == .increment ? PlayerLayout.quickStep : -PlayerLayout.quickStep, false)
             }
     }
 
-    /// Nothing happens at 0.
-    private func reset() {
-        guard value != 0 else { return }
-        move(-value, true)
+    /// Nothing happens at the rest.
+    private func resetIfAway() {
+        guard !atRest else { return }
+        reset()
     }
 
     /// Earlier (-1) or Later (1): a press and hold by the shift's rule, not the system's repeat.
@@ -275,8 +279,9 @@ struct SubtitleStrip: View {
         StripChip(title: bar.moreLanguages, ghost: true, mark: { EmptyView() }, action: moreLanguages)
         if let key = model.timingKey {
             divider
-            QuickShift(value: model.subtitleDelay, track: key, chevrons: chevrons, textSize: phone ? 14 : Theme.type.callout,
-                       move: { by, spoken in model.shiftSubtitles(by: by, spoken: spoken) }, holding: holding)
+            QuickShift(value: model.subtitleDelay, atRest: model.subtitleLine.atRest, track: key, chevrons: chevrons,
+                       textSize: phone ? 14 : Theme.type.callout, move: { by, spoken in model.shiftSubtitles(by: by, spoken: spoken) },
+                       reset: { model.resetTiming(quick: true) }, holding: holding)
         }
     }
 

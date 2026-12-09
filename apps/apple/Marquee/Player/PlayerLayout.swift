@@ -139,13 +139,31 @@ enum PlayerLayout {
     /// for none.
     static func startDelay(_ track: SubtitleTrack?, kept: [String: Double] = [:]) -> Double {
         guard let track else { return 0 }
-        // The core's value on the 0.05 s grid the controls show (a 20 ms delay is 0.0 s, with nothing to reset).
-        return kept[track.url] ?? (Double(track.delayMs ?? 0) / 50).rounded() / 20
+        return kept[track.url] ?? grid(ms: track.delayMs ?? 0)
     }
 
-    /// The core's `subtitleDelay` for a settled value: the track's URL and the value in ms.
-    static func delayCommand(url: String, seconds: Double) -> [String: any Sendable] {
-        ["type": "subtitleDelay", "url": url, "ms": Int((seconds * 1000).rounded())]
+    /// A core value in ms on the 0.05 s grid the controls show (a 20 ms delay is 0.0 s, with nothing to reset).
+    static func grid(ms: Int) -> Double { (Double(ms) / 50).rounded() / 20 }
+
+    /// The ratio a track's times are drawn with: the snapshot's, 1 when it sends none or a number that is no ratio.
+    static func ratio(_ track: SubtitleTrack?) -> Double {
+        guard let ratio = track?.ratio, ratio.isFinite, ratio > 0 else { return 1 }
+        return ratio
+    }
+
+    /// The core's `subtitleDelay` for a settled value: the track's URL, the value in ms and the ratio it is drawn with.
+    static func delayCommand(url: String, seconds: Double, ratio: Double = 1) -> [String: any Sendable] {
+        ["type": "subtitleDelay", "url": url, "ms": Int((seconds * 1000).rounded()), "ratio": ratio]
+    }
+
+    /// The frame rate a subtitle was made for, from its automatic ratio (the ratio's numerator, 23.976 meaning
+    /// 24000/1001): nil for a ratio outside the known set.
+    static func madeForFps(ratio: Double) -> String? {
+        let film = 24000.0 / 1001
+        let known: [(ratio: Double, fps: String)] = [
+            (24 / film, "24"), (film / 24, "23.976"), (25 / film, "25"), (film / 25, "23.976"), (25.0 / 24, "25"), (24.0 / 25, "24"),
+        ]
+        return known.first { abs($0.ratio - ratio) < 1e-4 }?.fps
     }
 
     /// A key the stepper takes: one with Command, Option, Control or Shift belongs to someone else
@@ -184,26 +202,27 @@ enum PlayerLayout {
     static func settledWords(_ delay: Double, quick: Bool) -> String { quick ? shiftSaid(delay) : delayWords(delay) }
 
     /// The shift's value as a screen reader names it (section 8): its visible text first, then which way, then
-    /// what a press does ("+0.25 s, subtitles later, press to reset"); at 0 a press does nothing, so the name ends
-    /// there. A remote's OK always enters adjust mode.
-    static func shiftValueName(_ delay: Double, tv: Bool = false) -> String {
+    /// what a press does ("+0.25 s, subtitles later, press to reset"); at its rest (`atRest`, 0 when not given) a
+    /// press does nothing, so the name ends there. A remote's OK always enters adjust mode.
+    static func shiftValueName(_ delay: Double, atRest: Bool? = nil, tv: Bool = false) -> String {
         let n = StreamChoice.words.player.bar.names
         let way = (delay > 0 ? n.valueLater : delay < 0 ? n.valueEarlier : n.valueInSync)
             .replacingOccurrences(of: "{value}", with: delayText(delay))
         if tv { return way + ", " + n.pressOkToAdjust }
-        return delay == 0 ? way : way + ", " + n.pressToReset
+        return (atRest ?? (delay == 0)) ? way : way + ", " + n.pressToReset
     }
 
-    /// Where the cues are read: a positive delay shows each line later.
-    static func cueTime(position: Double, delay: Double) -> Double {
-        position - delay
+    /// A line's applied timing: a cue at `t` shows at `t * ratio + delay`, so the cues are read at
+    /// `(position - delay) / ratio`. A positive delay shows each line later.
+    static func cueTime(position: Double, delay: Double, ratio: Double = 1) -> Double {
+        (position - delay) / ratio
     }
 
-    /// The times the drawn line changes: each cue's start and end, shifted by
-    /// the timing, from the film's start, each once and in order.
-    static func cueEdges(_ cues: [WebVTT.Cue], delay: Double) -> [Double] {
+    /// The times the drawn line changes: each cue's start and end at the line's timing (`t * ratio + delay`),
+    /// from the film's start, each once and in order.
+    static func cueEdges(_ cues: [WebVTT.Cue], delay: Double, ratio: Double = 1) -> [Double] {
         // A file track's last cue stays open (infinite end) until a delivery ends it.
-        Array(Set(cues.flatMap { [$0.start + delay, $0.end + delay] }.filter { $0 >= 0 && $0.isFinite })).sorted()
+        Array(Set(cues.flatMap { [$0.start * ratio + delay, $0.end * ratio + delay] }.filter { $0 >= 0 && $0.isFinite })).sorted()
     }
 
     /// A file's own track takes timing when the app can draw it: subtitles and text, not the captions
@@ -827,6 +846,39 @@ struct HoldRule: Sendable {
     }
 }
 
+/// A subtitle line's timing as drawn (plans/2026-12-08-subtitle-auto-timing.md section 6): the snapshot's ratio
+/// and the delay kept here. Its rest is the track's automatic timing, else (1, 0): Reset returns there and shows only
+/// away from it, and the quiet line under the stepper shows while the line sits on an automatic timing.
+struct LineTiming: Equatable {
+    let ratio: Double
+    let delay: Double
+    let automatic: SubtitleTiming?
+
+    /// `track` nil: a file's own track, always at ratio 1 with no automatic timing.
+    init(track: SubtitleTrack?, delay: Double) {
+        (ratio, self.delay, automatic) = (PlayerLayout.ratio(track), delay, track?.timing)
+    }
+
+    var restRatio: Double { automatic?.ratio ?? 1 }
+    var restDelay: Double { automatic.map { PlayerLayout.grid(ms: $0.offsetMs) } ?? 0 }
+    var atRest: Bool { abs(ratio - restRatio) < 1e-4 && abs(delay - restDelay) < 0.001 }
+
+    /// Reset's spoken hint; nil at the rest, where there is nothing to reset and no Reset shows.
+    var resetHint: String? {
+        let n = StreamChoice.words.player.bar.names
+        return atRest ? nil : automatic == nil ? n.resetsToZero : n.resetsToAutomatic
+    }
+
+    /// The quiet line: "Timing adjusted to this video", or "Converted from 25 fps" for a ratio, while the line is
+    /// drawn at its automatic timing; nil without one or away from it.
+    var note: String? {
+        guard let automatic, atRest else { return nil }
+        let w = StreamChoice.words.player.bar
+        guard abs(automatic.ratio - 1) > 1e-6, let fps = PlayerLayout.madeForFps(ratio: automatic.ratio) else { return w.timingAdjusted }
+        return w.convertedFrom.replacingOccurrences(of: "{fps}", with: fps)
+    }
+}
+
 /// The stepper's value on its way to the core (`subtitleDelay`): each track's value for the play, and
 /// the one not sent yet, which goes once it rests 700 ms or at once on `flush` (another track, a
 /// failover, a server move, close). `send` is synchronous (`commandNow`), so a flush reaches the core
@@ -836,12 +888,19 @@ struct HoldRule: Sendable {
     private let clock: StepperClock
     /// True when the command went (a view was open to take it).
     private let send: (Command) -> Bool
-    private var pending: (url: String, seconds: Double)?
+    /// A press keeps no ratio (nil): it is read when the press is sent, so a `timing` that lands inside the settle is
+    /// sent with its ratio. Reset and Use original timing carry their own.
+    private var pending: (url: String, seconds: Double, ratio: Double?)?
     private var settle: Task<Void, Never>?
     /// Each track's value in this play, by URL: going back to a track finds it where it was.
     private(set) var kept: [String: Double] = [:]
     /// Told the value once it settled from a press or hold, for VoiceOver.
     var settled: (Double) -> Void = { _ in }
+    /// The ratio a track is drawn with now (the snapshot's), read when a press is sent.
+    var ratio: (String) -> Double = { _ in 1 }
+    /// Tracks reset in this play whose snapshot has not shown them at their rest pair yet: drawn at the sent pair until
+    /// it does, then they follow the core as tracks not pressed in this play (`follow`).
+    private(set) var resets: Set<String> = []
 
     init(clock: StepperClock = .real, send: @escaping (Command) -> Bool) {
         (self.clock, self.send) = (clock, send)
@@ -849,12 +908,13 @@ struct HoldRule: Sendable {
 
     /// `spoken`: the settled value is said (a press or hold); an adjustable action's value is read
     /// by VoiceOver as it changes, so it is not said again. `sent` false: kept for the play only (a
-    /// file's own track, which the core does not know).
+    /// file's own track, which the core does not know). A press ends a Reset's wait for its echo.
     func set(url: String, seconds: Double, spoken: Bool = true, sent: Bool = true) {
         // Another track's value still waiting goes first: two subtitle lines tuned one after the other keep both.
         if let pending, pending.url != url { flush() }
         kept[url] = seconds
-        if sent { pending = (url, seconds) } else { flush() }
+        resets.remove(url)
+        if sent { pending = (url, seconds, nil) } else { flush() }
         settle?.cancel()
         let clock = clock
         settle = Task { [weak self] in
@@ -870,8 +930,45 @@ struct HoldRule: Sendable {
     func flush() {
         settle?.cancel()
         settle = nil
-        guard let pending, send(PlayerLayout.delayCommand(url: pending.url, seconds: pending.seconds)) else { return }
+        guard let pending, send(PlayerLayout.delayCommand(url: pending.url, seconds: pending.seconds, ratio: pending.ratio ?? ratio(pending.url))) else { return }
         self.pending = nil
+    }
+
+    /// Reset: the line's rest pair (its automatic timing, else (0, 1)) goes at once and is drawn until a snapshot shows
+    /// the track at its rest, which may already be so (a press not sent yet); from then the line follows the core, so
+    /// an automatic timing that comes later is drawn.
+    func reset(url: String, to line: LineTiming, tracks: [SubtitleTrack]) {
+        // Replacing a press not sent yet leaves the core where it was, so the list held may show the rest now; a press
+        // already sent is still in that list, so that one waits for the Reset's own snapshot.
+        let replacing = pending?.url == url
+        sendNow(url: url, seconds: line.restDelay, ratio: line.restRatio)
+        resets.insert(url)
+        if replacing { follow(tracks) }
+    }
+
+    /// "Use original timing": ms 0 at ratio 1, at once, kept for the play (the core remembers it).
+    func useOriginal(url: String) { sendNow(url: url, seconds: 0, ratio: 1) }
+
+    /// Reset tracks the snapshot shows at their rest pair let go of their value, and are returned: they are drawn from
+    /// the core again.
+    @discardableResult func follow(_ tracks: [SubtitleTrack]) -> Set<String> {
+        let free = resets.filter { url in
+            guard let track = tracks.first(where: { $0.url == url }) else { return false }
+            return LineTiming(track: track, delay: PlayerLayout.grid(ms: track.delayMs ?? 0)).atRest
+        }
+        resets.subtract(free)
+        for url in free { kept.removeValue(forKey: url) }
+        return free
+    }
+
+    /// A pair that goes at once, in place of anything this track had waiting, and is said.
+    private func sendNow(url: String, seconds: Double, ratio: Double) {
+        if let pending, pending.url != url { flush() }
+        kept[url] = seconds
+        resets.remove(url)
+        pending = (url, seconds, ratio)
+        flush()
+        settled(seconds)
     }
 
     /// Where `track` starts: its value earlier in this play, else the core's `delayMs`.
@@ -887,6 +984,7 @@ struct HoldRule: Sendable {
     /// A server move gave the track a new URL: its value and anything unsent follow it.
     func moved(from old: String, to new: String) {
         if let value = kept.removeValue(forKey: old) { kept[new] = value }
+        if resets.remove(old) != nil { resets.insert(new) }
         if pending?.url == old { pending?.url = new }
     }
 }

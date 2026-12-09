@@ -216,7 +216,9 @@ export function cardParts(t: SubtitleTrack, max = 34): CardPart[] {
   if (t.madeForFps) parts.push({ text: `Made for ${Number(t.madeForFps.toFixed(3))} fps`, kind: "warn" });
   if (t.forced) parts.push({ text: "Forced", kind: "tag" });
   if (t.hearingImpaired) parts.push({ text: "For the hard of hearing", kind: "tag" });
-  if (t.delayMs) parts.push({ text: choiceWords.player.bar.lastTime.replace("{value}", delayText(t.delayMs / 1000)), kind: "time" });
+  // Only a pair the viewer kept: the automatic timing is no "last time" (plans/2026-12-08-subtitle-auto-timing.md 6).
+  if (t.delayMs !== (t.timing?.offsetMs ?? 0) || Math.abs(t.ratio - (t.timing?.ratio ?? 1)) > 1e-4)
+    parts.push({ text: choiceWords.player.bar.lastTime.replace("{value}", delayText(t.delayMs / 1000)), kind: "time" });
   if (!parts.length && t.release && t.release !== t.name) parts.push({ text: middle(t.release, max), kind: "rel" });
   return parts;
 }

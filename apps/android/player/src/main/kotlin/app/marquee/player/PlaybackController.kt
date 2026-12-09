@@ -319,13 +319,17 @@ class PlaybackController(
     var subtitleBackground: SubtitleBackground by mutableStateOf(SubtitleBackground.Box)
 
     /**
-     * The chosen track's subtitle delay (positive: later), from the subtitle menu's Timing row. Each track keeps its
-     * own for the rest of the play ([delays]); a track not timed yet starts at zero.
+     * The chosen track's applied timing: its delay (positive: later), from the subtitle menu's Timing row, and the
+     * core's ratio and automatic timing for it. A track the viewer pressed keeps its own delay for the rest of the play
+     * ([delays]); another follows the core's `delayMs`, which can change as its automatic timing arrives.
      */
-    var subtitleDelayMs by mutableLongStateOf(0L)
+    var subtitleTiming by mutableStateOf(LineTiming(0L))
         private set
 
-    /** Each track's delay in this play, by [delayKey]. */
+    /** The chosen track's subtitle delay (positive: later): [subtitleTiming]'s. */
+    val subtitleDelayMs: Long get() = subtitleTiming.delayMs
+
+    /** Each track's delay in this play, by [delayKey]: only the tracks the viewer pressed. */
     private val delays = mutableMapOf<String, Long>()
 
     /** How two subtitle lines draw, from the profile's settings (plans/dual-subtitles.md 4); the screen sets it. */
@@ -340,9 +344,12 @@ class PlaybackController(
     /** The picker shows the Second line tab: kept for its next open. */
     var secondTab by mutableStateOf(false)
 
-    /** The second line's track delay (positive: later), its own Timing row's; never the first line's renderer's. */
-    var secondDelayMs by mutableLongStateOf(0L)
+    /** The second line's applied timing, its own Timing row's; never the first line's renderer's. */
+    var secondTiming by mutableStateOf(LineTiming(0L))
         private set
+
+    /** The second line's track delay (positive: later): [secondTiming]'s. */
+    val secondDelayMs: Long get() = secondTiming.delayMs
 
     /** The spoken language as the core reads it (`PlaybackSnapshot.spokenLanguage`); null while not known. */
     var spokenLanguage: String? by mutableStateOf(null)
@@ -378,7 +385,7 @@ class PlaybackController(
             field = value
             shownPick = value
             // A delay the viewer set belongs to the track it was set on: it goes to the core before another comes.
-            if (value?.url != unsentDelay?.first) sendDelay()
+            if (value?.url != unsentDelay?.url) sendDelay()
             // A track comes on with its own delay (a core track where the viewer last left it); Off keeps the last
             // one, as nothing shows.
             if (value != null) applyDelay(delays[value.delayKey] ?: startDelay(value))
@@ -584,6 +591,8 @@ class PlaybackController(
         // While a source is being found its list is still to come: not "None found".
         subtitlesPending = s.subtitlesPending || s.phase == PlaybackPhase.Resolving
         snapshotSubs = s.subtitles
+        followResets()
+        followTiming()
         spokenLanguage = s.spokenLanguage
         val added = newSubtitleNotes(subtitleNotes, s.subtitleNotes)
         subtitleNotes = s.subtitleNotes
@@ -717,6 +726,7 @@ class PlaybackController(
         if (again && !reopening) {
             sendDelay()
             delays.clear()
+            resets.clear()
             pick?.let { applyDelay(startDelay(it)) }
             // The second line starts over with the source, as the core's second line does: its own start follows.
             choseSecond = false
@@ -1176,7 +1186,7 @@ class PlaybackController(
      * track on. The picture's subtitles read it every frame while [addonOn].
      */
     fun addonCues(positionMs: Long = player.currentPosition): List<Cue> =
-        first.cues?.at((positionMs - subtitleDelayMs) * 1000) ?: emptyList()
+        first.cues?.at(subtitleTiming.cueTimeUs(positionMs)) ?: emptyList()
 
     /**
      * A second line can be on (the picker's First line / Second line switch shows): a first line is on, and it is not
@@ -1216,7 +1226,7 @@ class PlaybackController(
      * picture's subtitles read it every frame while [secondOn].
      */
     fun secondCues(positionMs: Long = player.currentPosition): List<Cue> =
-        second.cues?.takeIf { secondOn }?.at((positionMs - secondDelayMs) * 1000) ?: emptyList()
+        second.cues?.takeIf { secondOn }?.at(secondTiming.cueTimeUs(positionMs)) ?: emptyList()
 
     /**
      * The viewer's second line from the picker (a core track's row id) or Off: it wins over the core's for the rest
@@ -1247,11 +1257,11 @@ class PlaybackController(
     /** Turns [track] on as the second line, or the second line off: drawn from its file, with its own delay. */
     private fun showSecond(track: SubtitleTrack?) {
         // A delay set on the line's last track goes to the core before another comes.
-        if (unsentDelay != null && unsentDelay?.first == second.url && track?.url != second.url) sendDelay()
+        if (unsentDelay != null && unsentDelay?.url == second.url && track?.url != second.url) sendDelay()
         if (track == null) {
             hideAddon(second)
         } else {
-            secondDelayMs = delays[track.url] ?: track.delayMs.toLong()
+            secondTiming = timingOf(track, delays[track.url] ?: track.delayMs.toLong())
             showAddon(second, track)
         }
         refreshSecond()
@@ -1267,8 +1277,9 @@ class PlaybackController(
     fun setSecondDelay(ms: Long) {
         val url = second.url ?: return
         val next = ms.coerceIn(-SUBTITLE_MAX_MS, SUBTITLE_MAX_MS)
+        resets -= url
         delays[url] = next
-        secondDelayMs = next
+        secondTiming = secondTiming.copy(delayMs = next)
         queueDelay(url, next)
     }
 
@@ -1331,6 +1342,7 @@ class PlaybackController(
     fun setSubtitleDelay(ms: Long) {
         val chosen = pick ?: return
         val next = ms.coerceIn(-SUBTITLE_MAX_MS, SUBTITLE_MAX_MS)
+        resets -= chosen.delayKey
         delays[chosen.delayKey] = next
         applyDelay(next)
         queueDelay(chosen.url?.takeIf { chosen.external } ?: return, next)
@@ -1344,8 +1356,8 @@ class PlaybackController(
         url: String,
         ms: Long,
     ) {
-        if (unsentDelay?.first != url) sendDelay()
-        unsentDelay = url to ms
+        if (unsentDelay?.url != url) sendDelay()
+        unsentDelay = Unsent(url, ms)
         delaySend?.cancel()
         delaySend =
             scope.launch {
@@ -1354,31 +1366,108 @@ class PlaybackController(
             }
     }
 
-    /** The delay set on a core track and not yet told to the core: its address and ms. */
-    private var unsentDelay: Pair<String, Long>? = null
+    /** A delay set on a core track and not yet told to the core: its address, ms, and the ratio when it is set. */
+    private class Unsent(
+        val url: String,
+        val ms: Long,
+        val ratio: Float? = null,
+    )
+
+    private var unsentDelay: Unsent? = null
     private var delaySend: Job? = null
 
+    /** The delay waiting goes now, with its ratio, else the one the track is drawn with as it goes. */
     private fun sendDelay() {
-        val (url, ms) = unsentDelay ?: return
+        val unsent = unsentDelay ?: return
         unsentDelay = null
         delaySend?.cancel()
-        view?.subtitleDelay(url, ms)
+        val ratio = unsent.ratio ?: snapshotSubs.firstOrNull { it.url == unsent.url }?.ratio
+        view?.subtitleDelay(unsent.url, unsent.ms, ratio)
     }
 
-    /** Where a track's delay starts in this play: a core track's where the viewer last left it (`delayMs`). */
+    /**
+     * Reset on a line's Timing row or quick shift: back to its rest pair, the track's automatic timing, else 0 at
+     * ratio 1, told to the core at once, which then forgets the viewer's pair for it ([second] the second line's).
+     */
+    fun resetTiming(second: Boolean = false) {
+        val line = if (second) secondTiming else subtitleTiming
+        // Replacing a press not sent yet leaves the core where it was: at its rest no snapshot will change, so follow
+        // now. A press already sent is still shown by the snapshot held, so that one waits for the Reset's own.
+        val replacing = unsentDelay?.url != null && unsentDelay?.url == (if (second) this.second.url else pick?.url)
+        val url = retime(second, line.restMs, line.restRatio) ?: return
+        resets += url
+        if (replacing) followResets()
+        followTiming()
+    }
+
+    /** Core tracks reset in this play whose snapshot has not shown them at their rest pair yet ([followResets]). */
+    private val resets = mutableSetOf<String>()
+
+    /**
+     * A Reset sends the rest pair, which the core forgets: once a snapshot shows the track at its rest (0 at ratio 1,
+     * or a `timing` the app had not seen yet), the line drops its own delay and follows the core again as one not
+     * pressed in this play, so a `timing` that comes later is taken. Until then it keeps drawing the value sent.
+     */
+    private fun followResets() {
+        resets.removeAll { url ->
+            val track = snapshotSubs.firstOrNull { it.url == url } ?: return@removeAll false
+            timingOf(track, track.delayMs.toLong()).atRest.also { if (it) delays.remove(url) }
+        }
+    }
+
+    /** "Use original timing" under a line's Timing row: the track's own times, 0 at ratio 1, told at once and kept. */
+    fun useOriginalTiming(second: Boolean = false) {
+        retime(second, 0L, 1f)
+    }
+
+    /** A line's delay at [ms], and the pair [ms] and [ratio] to the core at once: the core track's address, else null. */
+    private fun retime(
+        second: Boolean,
+        ms: Long,
+        ratio: Float,
+    ): String? {
+        if (second) setSecondDelay(ms) else setSubtitleDelay(ms)
+        val url = unsentDelay?.url?.takeIf { it == if (second) this.second.url else pick?.url } ?: return null
+        unsentDelay = Unsent(url, ms, ratio)
+        sendDelay()
+        return url
+    }
+
+    /** Where a track's delay starts in this play: a core track's at the core's `delayMs`. */
     private fun startDelay(pick: TextPick): Long =
         pick.url
             ?.let { url -> snapshotSubs.firstOrNull { it.url == url } }
             ?.delayMs
             ?.toLong() ?: 0L
 
+    /** A core track's timing at the delay [ms]: the core's ratio and automatic timing for it. */
+    private fun timingOf(
+        track: SubtitleTrack?,
+        ms: Long,
+    ): LineTiming = LineTiming(ms, track?.ratio ?: 1f, track?.timing)
+
+    /**
+     * A new snapshot's timing for both lines: always its ratio and automatic timing, and its `delayMs` for a line the
+     * viewer has not pressed in this play, since the core's automatic timing can arrive late.
+     */
+    private fun followTiming() {
+        pick?.let { applyDelay(delays[it.delayKey] ?: startDelay(it)) }
+        val url = second.url ?: return
+        val track = snapshotSubs.firstOrNull { it.url == url } ?: return
+        secondTiming = timingOf(track, delays[url] ?: track.delayMs.toLong())
+    }
+
     /** A track's identity for its delay: the addon file's address, or the file's own track group. */
     private val TextPick.delayKey: String get() = url ?: group ?: language
 
-    /** The chosen track's delay is [ms], drawn at once: by the app for an addon track, by the text renderer else. */
+    /**
+     * The chosen track's delay is [ms], drawn at once: by the app for an addon track, at its core ratio, by the text
+     * renderer else. The renderer is woken only by a change.
+     */
     private fun applyDelay(ms: Long) {
-        subtitleDelayMs = ms
-        subtitleDelay.ms = ms
+        val url = pick?.takeIf { it.external }?.url
+        subtitleTiming = timingOf(snapshotSubs.firstOrNull { url != null && it.url == url }, ms)
+        if (subtitleDelay.ms != ms) subtitleDelay.ms = ms
     }
 
     /** A subtitle is on (a track other than Off is chosen): the subtitle panel shows its Timing row. */
@@ -1390,8 +1479,8 @@ class PlaybackController(
      */
     val subtitleTimeable: Boolean get() = subtitleOn && pick?.kind !in CAPTIONS
 
-    /** The bar's quick shift: the chosen track's delay while it can be timed ([subtitleTimeable], D4), else null. */
-    val quickShift: Long? get() = subtitleDelayMs.takeIf { subtitleTimeable }
+    /** The bar's quick shift: the chosen track's timing while it can be timed ([subtitleTimeable], D4), else null. */
+    val quickShift: LineTiming? get() = subtitleTiming.takeIf { subtitleTimeable }
 
     /** The chosen subtitle is pictures (PGS, DVB, DVD): the strip's Style has nothing for it (plans/player-bar.md 7). */
     val subtitlePicture: Boolean get() = subtitleOn && pick?.kind in PICTURES

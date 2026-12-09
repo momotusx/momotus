@@ -182,56 +182,84 @@ fun Scrubber(
 /**
  * The chosen track's subtitle timing, under a language's options, as Stremio's delay: minus and plus around the delay
  * ("+0.3 s"), a tenth of a second a press, faster while held ([DelayHold]); Reset, or a press on the delay itself,
- * puts it back to 0. On a TV the delay takes the focus: Left and Right step it the same way, select resets, and Down
- * reaches Reset. The picker stays open.
+ * puts it back to its rest ([onReset]: the track's automatic timing, else 0), and shows only away from it. While the
+ * track is drawn at its automatic timing a quiet line says so under the row, with "Use original timing" ([onOriginal]).
+ * On a TV the delay takes the focus: Left and Right step it the same way, select resets, and Down reaches Reset, or
+ * the quiet line's action at the rest. The picker stays open.
  */
 @Composable
 fun TimingRow(
-    delayMs: Long,
+    timing: LineTiming,
     onDelay: (Long) -> Unit,
+    onReset: () -> Unit,
+    onOriginal: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tv = Marquee.form == Form.Tv
+    val delayMs = timing.delayMs
     val delay = rememberUpdatedState(delayMs)
+    val line = rememberUpdatedState(timing)
     val set = rememberUpdatedState(onDelay)
+    val rest = rememberUpdatedState(onReset)
     val scope = rememberCoroutineScope()
     val hold = remember { DelayHold(scope, delay, set, HOLD_START_MS + HOLD_EVERY_MS, HOLD_EVERY_MS, ::steppedDelay) }
-    val reset = { if (delay.value != 0L) set.value(0L) }
+    val reset = { if (!line.value.atRest) rest.value() }
     val resetFocus = remember { FocusRequester() }
     val valueFocus = remember { FocusRequester() }
-    Row(
-        modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MqText("Timing", Modifier.weight(1f), role = TextRole.Callout, weight = FontWeight.SemiBold, maxLines = 1)
-        if (tv) {
-            MqIcon(Icons.Minus, tint = Marquee.colors.dim, size = 26.dp)
-            DelayValue(
-                delayMs,
-                reset,
-                Modifier
-                    .onPreviewKeyEvent { delayKey(it, hold) }
-                    .onFocusChanged { if (!it.isFocused) hold.release(step = false) }
-                    .focusRequester(valueFocus)
-                    .focusProperties { if (delayMs != 0L) down = resetFocus },
-            )
-            MqIcon(Icons.Plus, tint = Marquee.colors.dim, size = 26.dp)
-        } else {
-            HoldButton(Icons.Minus, "Minus 0.1 seconds", -1, hold)
-            DelayValue(delayMs, reset)
-            HoldButton(Icons.Plus, "Plus 0.1 seconds", 1, hold)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 4.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MqText("Timing", Modifier.weight(1f), role = TextRole.Callout, weight = FontWeight.SemiBold, maxLines = 1)
+            if (tv) {
+                MqIcon(Icons.Minus, tint = Marquee.colors.dim, size = 26.dp)
+                DelayValue(
+                    delayMs,
+                    reset,
+                    Modifier
+                        .onPreviewKeyEvent { delayKey(it, hold) }
+                        .onFocusChanged { if (!it.isFocused) hold.release(step = false) }
+                        .focusRequester(valueFocus)
+                        .focusProperties { if (!timing.atRest) down = resetFocus },
+                )
+                MqIcon(Icons.Plus, tint = Marquee.colors.dim, size = 26.dp)
+            } else {
+                HoldButton(Icons.Minus, "Minus 0.1 seconds", -1, hold)
+                DelayValue(delayMs, reset)
+                HoldButton(Icons.Plus, "Plus 0.1 seconds", 1, hold)
+            }
+            if (!timing.atRest) {
+                SecondaryButton(
+                    StreamChoiceCopy.Bar.RESET,
+                    {
+                        // Reset leaves with the press: on a TV the focus goes back to the delay.
+                        if (tv) runCatching { valueFocus.requestFocus() }
+                        reset()
+                    },
+                    Modifier.focusRequester(resetFocus).focusProperties { right = FocusRequester.Cancel },
+                    spoken = "${StreamChoiceCopy.Bar.RESET}, ${resetHint(timing)}",
+                )
+            }
         }
-        if (delayMs != 0L) {
-            SecondaryButton(
-                "Reset",
-                {
-                    // Reset leaves with the press: on a TV the focus goes back to the delay.
-                    if (tv) runCatching { valueFocus.requestFocus() }
-                    reset()
-                },
-                Modifier.focusRequester(resetFocus).focusProperties { right = FocusRequester.Cancel },
-            )
+        timingNote(timing)?.let { note ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MqText(note, Modifier.weight(1f), role = TextRole.Caption, color = Marquee.colors.dim, maxLines = 2)
+                SecondaryButton(
+                    StreamChoiceCopy.Bar.USE_ORIGINAL,
+                    {
+                        // The line leaves with the press: on a TV the focus goes back to the delay first.
+                        if (tv) runCatching { valueFocus.requestFocus() }
+                        onOriginal()
+                    },
+                    Modifier.focusProperties { right = FocusRequester.Cancel },
+                )
+            }
         }
     }
 }
@@ -302,7 +330,10 @@ internal fun delayKey(
     return true
 }
 
-/** The delay ("+0.3 s"); a press resets it to 0. Read out in words ("Plus 0.3 seconds"), as it changes. */
+/**
+ * The delay ("+0.3 s"); a press resets it to its rest ([TimingRow]). Read out in words ("Plus 0.3 seconds"), as it
+ * changes.
+ */
 @Composable
 private fun DelayValue(
     delayMs: Long,

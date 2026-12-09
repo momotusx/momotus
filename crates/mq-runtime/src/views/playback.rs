@@ -19,7 +19,7 @@ use mq_protocol::{ResourcePath, Source, decode_subtitles};
 use mq_relparse::fit;
 use mq_rt::JoinHandle;
 use mq_rt::StdInstant as Instant;
-use mq_server::{Format, Lease, SubtitleSlot, SubtitleTrouble, Upstream};
+use mq_server::{Format, Lease, SubtitleSlot, SubtitleTrouble, Upstream, Verdict};
 use mq_streams::{DeviceCaps, ParsedStream};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -289,6 +289,20 @@ pub struct NextEpisode {
     pub thumbnail: Option<String>,
 }
 
+/// The automatic timing of a subtitle track: its times map onto the playing
+/// file's at `t * ratio + offsetMs` (plans/2026-12-08-subtitle-auto-timing.md).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, export_to = "../../../apps/web/src/core/generated/")
+)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtitleTiming {
+    pub ratio: f64,
+    pub offset_ms: i32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(
     feature = "ts",
@@ -334,10 +348,18 @@ pub struct SubtitleTrack {
     /// playing file's is PAL (25) and the other is not: show "Made for 25
     /// fps".
     pub made_for_fps: Option<f32>,
-    /// The delay the viewer last set for this track on this version and
-    /// video, in ms (positive shows the text later): the stepper starts
-    /// there. 0 when none.
+    /// The delay the track is drawn with, in ms (positive shows the text
+    /// later): the one the viewer last set for this track on this version
+    /// and video, else its automatic `timing`'s, else 0. The stepper starts
+    /// there.
     pub delay_ms: i32,
+    /// The ratio its times are drawn with, `t * ratio + delayMs`: the
+    /// remembered one, else the automatic `timing`'s, else 1.
+    pub ratio: f64,
+    /// How the playing file's own subtitles time this track, when it needs
+    /// a change: what Reset returns to. Null when it fits, was not checked
+    /// or had no clear answer.
+    pub timing: Option<SubtitleTiming>,
     /// The release text the addon names for the track (its label, file
     /// name or release name), for a detail line; null when it names none.
     pub release: Option<String>,
@@ -405,6 +427,8 @@ impl SubtitleTrack {
             hash_match: false,
             made_for_fps: None,
             delay_ms: 0,
+            ratio: 1.0,
+            timing: None,
             origin: String::new(),
             made: Made {
                 family: fit::family(parsed.quality),
@@ -776,9 +800,8 @@ struct State {
     /// `autoSecondSubtitle` stays null from then on.
     second_picked: bool,
     /// The subtitle delays the title remembers for the playing version and
-    /// video, newest first, at most two (one per subtitle line): each
-    /// track's origin (`SubtitleTrack::origin`) and its ms.
-    delay: Vec<(String, i32)>,
+    /// video, newest first, at most two (one per subtitle line).
+    delay: Vec<Kept>,
     /// The start's progress when the source starting now began, and when
     /// it began (`start`).
     start_base: f32,
@@ -1625,37 +1648,53 @@ impl PlaybackView {
         }
     }
 
-    /// The viewer settled the delay of the core's track `url` at `ms` (the
-    /// stepper's value, within a minute either way): the title remembers it
-    /// for the playing version and video and that track, the one track it
-    /// remembers a delay for, and the track's `delayMs` starts there on the
-    /// next play. Zero forgets it.
-    pub fn subtitle_delay(&self, url: &str, ms: i64) {
+    /// The viewer settled the timing of the core's track `url` at `ms` (the
+    /// stepper's value, within a minute either way) and `ratio` (the
+    /// track's current one when `None`): the title remembers it for the
+    /// playing version and video and that track, at most two tracks (one
+    /// per line), and the track starts there on the next play. The track's
+    /// automatic timing (`(0, 1)` without one) forgets it.
+    pub fn subtitle_delay(&self, url: &str, ms: i64, ratio: Option<f64>) {
         let ms = ms.clamp(-MAX_DELAY_MS, MAX_DELAY_MS) as i32;
         let mut s = lock(&self.state);
-        let Some(origin) = s
+        let Some((origin, current, automatic, has_timing)) = s
             .snapshot
             .subtitles
             .iter()
             .find(|t| t.url == url)
-            .map(|t| t.origin.clone())
+            .map(|t| (t.origin.clone(), t.ratio, automatic(t), t.timing.is_some()))
         else {
             return;
         };
         let Some(key) = s.snapshot.key.clone() else {
             return;
         };
-        // The track's own entry goes; a delay puts it first, the older of
-        // the other two out. 0 for another track (the app sends the active
-        // one's on close) forgets nothing.
-        let mut delay: Vec<(String, i32)> = s
+        let ratio = ratio.map_or(current, mq_server::known_ratio);
+        // An exact entry stays exact until this play's automatic timing
+        // comes: before it, (1, 0) is only a placeholder and a press keeps
+        // the ratio the viewer chose.
+        let was_exact = s.delay.iter().any(|k| k.origin == origin && k.exact);
+        // The track's own entry goes; another pair puts it first, the older
+        // of the other two out. Another track's own pair (the app sends the
+        // active one's on close) forgets nothing.
+        let mut delay: Vec<Kept> = s
             .delay
             .iter()
-            .filter(|(o, _)| *o != origin)
+            .filter(|k| k.origin != origin)
             .cloned()
             .collect();
-        if ms != 0 {
-            delay.insert(0, (origin.clone(), ms));
+        if (ratio, ms) != automatic || (was_exact && !has_timing) {
+            // Before the automatic timing came, the ratio is not yet one
+            // the viewer saw: the entry keeps its offset and takes the
+            // automatic ratio when it comes, as an older core's does,
+            // unless it replaces an exact one.
+            let kept = Kept {
+                origin: origin.clone(),
+                ratio,
+                offset_ms: ms,
+                exact: has_timing || was_exact,
+            };
+            delay.insert(0, kept);
             delay.truncate(2);
         }
         // The same values again (the close resends them): no write, no sync.
@@ -1664,7 +1703,7 @@ impl PlaybackView {
         }
         s.delay = delay.clone();
         for t in &mut s.snapshot.subtitles {
-            t.delay_ms = delay_of(&delay, &t.origin);
+            (t.ratio, t.delay_ms) = applied(&delay, t);
         }
         self.snapshot.set(s.snapshot.clone());
         let binge_group = s.snapshot.binge_group.clone();
@@ -1678,12 +1717,14 @@ impl PlaybackView {
             // video goes, as the list holds this play's only.
             for (at, name) in [DELAY, DELAY_BEFORE].into_iter().enumerate() {
                 match delay.get(at) {
-                    // Nothing is baked into a track yet: its ratio is 1.
-                    Some((track, offset)) => {
-                        let entry = serde_json::json!({
-                            "key": key, "videoId": video_id, "origin": track,
-                            "ratio": 1.0, "offsetMs": offset,
+                    Some(kept) => {
+                        let mut entry = serde_json::json!({
+                            "key": key, "videoId": video_id, "origin": kept.origin,
+                            "ratio": kept.ratio, "offsetMs": kept.offset_ms,
                         });
+                        if kept.exact {
+                            entry["exact"] = true.into();
+                        }
                         memory.insert(name.into(), entry);
                     }
                     None => {
@@ -3167,6 +3208,7 @@ async fn resolve_next(
                 let addon_url = stream.addon_url.as_ref();
                 let slot = lease.subtitles();
                 listen_for_trouble(&slot, Arc::downgrade(&state), snapshot.clone(), run);
+                listen_for_timing(&slot, Arc::downgrade(&state), snapshot.clone(), run);
                 let reader = lease.reader();
                 // Read before the playback's lock.
                 let own_tracks: Vec<SubtitleTrack> = stream
@@ -3366,19 +3408,74 @@ async fn resolve_next(
                         }
                         std::future::pending::<()>().await;
                     };
-                    tokio::select! {
-                        _ = async { tokio::join!(addons, built_in, rated) } => {}
-                        () = early => {}
-                    }
-                    let audio = lock(&state).snapshot.audio_languages.clone();
-                    let wants = StartWants::read(
-                        &core,
-                        &target,
-                        audio_of(probed.await, &stream, &audio),
-                        device.as_deref(),
-                    );
-                    settle_start(&state, &snapshot, run, &wants, true);
-                    settle_second(&state, &snapshot, run, &wants, true);
+                    // Every source has listed: hash rows can be read.
+                    let listed = tokio::sync::Notify::new();
+                    let pick = async {
+                        tokio::select! {
+                            _ = async { tokio::join!(addons, built_in, rated) } => {}
+                            () = early => {}
+                        }
+                        let audio = lock(&state).snapshot.audio_languages.clone();
+                        let wants = StartWants::read(
+                            &core,
+                            &target,
+                            audio_of(probed.clone().await, &stream, &audio),
+                            device.as_deref(),
+                        );
+                        settle_start(&state, &snapshot, run, &wants, true);
+                        settle_second(&state, &snapshot, run, &wants, true);
+                        listed.notify_one();
+                    };
+                    let timeline = async {
+                        // Only once a subtitle is shown and the video plays
+                        // (or `REFERENCE_AFTER`): plays without subtitles
+                        // read nothing, and the read never slows the start.
+                        if !slot.served().await {
+                            tracing::info!("subtitle reference: unread (no subtitle shown)");
+                            return;
+                        }
+                        let since = mq_rt::Instant::now();
+                        loop {
+                            {
+                                let s = lock(&state);
+                                if !current(&s, run) {
+                                    tracing::info!("subtitle reference: unread (play changed)");
+                                    return;
+                                }
+                                if s.advancing {
+                                    break;
+                                }
+                            }
+                            if since.elapsed() >= REFERENCE_AFTER {
+                                break;
+                            }
+                            mq_rt::sleep(Duration::from_millis(500)).await;
+                        }
+                        let found = probed.clone().await;
+                        let starts = match in_file_reference(reader, &found).await {
+                            Ok(starts) => {
+                                tracing::info!("subtitle reference: in-file");
+                                Some(starts)
+                            }
+                            Err(in_file) => {
+                                listed.notified().await;
+                                match hash_reference(&slot, &state).await {
+                                    Ok(starts) => {
+                                        tracing::info!("subtitle reference: hash ({in_file})");
+                                        Some(starts)
+                                    }
+                                    Err(hash) => {
+                                        tracing::info!(
+                                            "subtitle reference: absent ({in_file}, {hash})"
+                                        );
+                                        None
+                                    }
+                                }
+                            }
+                        };
+                        slot.set_reference(starts);
+                    };
+                    tokio::join!(pick, timeline);
                 };
                 let next = async {
                     // A zap offers no next episode (plans/zap.md 1.2).
@@ -3443,6 +3540,10 @@ async fn shows_picture(
 /// well: a decode error after it is not the version's (code review
 /// 2026-10-20 P2-2). Apple reports a picture that never came within 4 s.
 const PLAYED_PAST_START: Duration = Duration::from_secs(30);
+
+/// The subtitle reference is read once the video plays, or this long after
+/// a subtitle was first served when no progress says so.
+const REFERENCE_AFTER: Duration = Duration::from_secs(20);
 /// The apps report progress every few seconds; a larger step forward is a
 /// seek or a source that started further on, not playback.
 const PLAYED_STEP: Duration = Duration::from_secs(15);
@@ -5223,6 +5324,96 @@ fn listen_for_trouble(
     });
 }
 
+/// Hears the automatic timing of this run's tracks: the track takes it and
+/// is drawn with it unless the viewer set its timing before.
+fn listen_for_timing(
+    slot: &SubtitleSlot,
+    state: Weak<Mutex<State>>,
+    snapshot: SharedObservable<PlaybackSnapshot>,
+    run: u64,
+) {
+    slot.on_timing(move |url, ratio, offset_ms| {
+        let Some(state) = state.upgrade() else {
+            return;
+        };
+        let mut s = lock(&state);
+        if !current(&s, run) {
+            return;
+        }
+        let State {
+            snapshot: shown,
+            delay,
+            ..
+        } = &mut *s;
+        let Some(t) = shown.subtitles.iter_mut().find(|t| t.url == url) else {
+            return;
+        };
+        t.timing = Some(SubtitleTiming { ratio, offset_ms });
+        (t.ratio, t.delay_ms) = applied(delay, t);
+        snapshot.set(s.snapshot.clone());
+    });
+}
+
+/// The reference two hash-matched rows make (plans/2026-12-08-subtitle-
+/// auto-timing.md 3.2): the starts of the first two tracks OpenSubtitles
+/// made for this very file, when they are not one list twice and the
+/// second fits the first as it is.
+async fn hash_reference(
+    slot: &SubtitleSlot,
+    state: &Mutex<State>,
+) -> Result<Vec<u32>, &'static str> {
+    let rows: Vec<String> = lock(state)
+        .snapshot
+        .subtitles
+        .iter()
+        .filter(|t| t.hash_match)
+        .take(2)
+        .map(|t| t.url.clone())
+        .collect();
+    let [first, second] = rows.as_slice() else {
+        return Err("under two hash rows");
+    };
+    let (first, second) = tokio::join!(slot.starts(first), slot.starts(second));
+    let (Some(first), Some(second)) = (first, second) else {
+        return Err("hash row unread");
+    };
+    (first != second && mq_server::decide(&first, &second) == Verdict::Fits)
+        .then_some(first)
+        .ok_or("hash rows disagree")
+}
+
+/// The file's own subtitle starts (`mq_media::subtitle_reference`), or
+/// why not. The start probe has 1.5 s: a Matroska file whose index it did
+/// not reach (a torrent's tail still coming) is read again with the
+/// reference's own budget.
+async fn in_file_reference(
+    reader: Option<&dyn mq_media::RangeReader>,
+    found: &Probed,
+) -> Result<Vec<u32>, &'static str> {
+    let reader = reader.ok_or("no reader")?;
+    let cancel = mq_media::CancellationToken::new();
+    let probe = match found.stream.as_deref() {
+        Some(probe) if probe.seek_index.value.is_some() => probe.clone(),
+        // A start probe that never read the head knows no container: read
+        // again, as for a Matroska file whose index it missed.
+        Some(probe)
+            if probe.container.value.as_ref().is_some_and(|c| {
+                !matches!(c, mq_media::Container::Matroska | mq_media::Container::WebM)
+            }) =>
+        {
+            return Err("not matroska");
+        }
+        _ => {
+            let budget = mq_media::ProbeBudget {
+                max_bytes: 8 << 20,
+                max_time: Duration::from_secs(6),
+            };
+            mq_media::probe(reader, budget, &cancel).await
+        }
+    };
+    mq_media::subtitle_reference(reader, &probe, &cancel).await
+}
+
 /// The note for a track the route could not serve; a file that cannot be
 /// read also leaves the list. False when nothing changed.
 fn note_trouble(snapshot: &mut PlaybackSnapshot, url: &str, trouble: SubtitleTrouble) -> bool {
@@ -5767,6 +5958,8 @@ struct Probed {
     tracks: Vec<String>,
     /// An audio track is described for blind and low-vision viewers.
     described: bool,
+    /// All it read, for the subtitle reference.
+    stream: Option<Arc<mq_media::StreamProbe>>,
 }
 
 /// `mq_media::probe` on the playback's reader, within 2 MB and 1.5 s;
@@ -5801,6 +5994,7 @@ async fn probe_video(reader: Option<&dyn mq_media::RangeReader>) -> Probed {
         audio,
         tracks,
         described,
+        stream: Some(Arc::new(found)),
     }
 }
 
@@ -6175,15 +6369,29 @@ fn stream_memory(core: &Core, target: &PlayTarget) -> Option<serde_json::Value> 
     serde_json::from_str(&memory).ok()
 }
 
-/// The subtitle delays the title remembers for the version `key` of this
-/// video, newest first: each track's origin and its ms. An entry for
-/// another version or video counts for nothing; the older one is dropped
-/// when it names the newest's track (an older app rewrote the newest).
-fn remembered_delay(core: &Core, target: &PlayTarget, key: &str) -> Vec<(String, i32)> {
+/// A subtitle timing the title remembers: the track's origin
+/// (`SubtitleTrack::origin`) and the pair its times are drawn with.
+#[derive(Debug, Clone, PartialEq)]
+struct Kept {
+    origin: String,
+    ratio: f64,
+    offset_ms: i32,
+    /// Written with its ratio meant (`"exact": true`): by a core that
+    /// times subtitles. An older core writes every entry at ratio 1, and
+    /// drops the mark when it rewrites one.
+    exact: bool,
+}
+
+/// The subtitle timings the title remembers for the version `key` of this
+/// video, newest first. An entry for another version or video counts for
+/// nothing; the older one is dropped when it names the newest's track (an
+/// older app rewrote the newest). A ratio that is none of the known ones
+/// reads as 1.
+fn remembered_delay(core: &Core, target: &PlayTarget, key: &str) -> Vec<Kept> {
     let Some(memory) = stream_memory(core, target) else {
         return Vec::new();
     };
-    let entry = |delay: &serde_json::Value| -> Option<(String, i32)> {
+    let entry = |delay: &serde_json::Value| -> Option<Kept> {
         if delay["key"].as_str() != Some(key) || delay["videoId"].as_str() != Some(&target.video_id)
         {
             return None;
@@ -6191,23 +6399,38 @@ fn remembered_delay(core: &Core, target: &PlayTarget, key: &str) -> Vec<(String,
         let ms = delay["offsetMs"]
             .as_i64()?
             .clamp(-MAX_DELAY_MS, MAX_DELAY_MS) as i32;
-        Some((delay["origin"].as_str()?.to_owned(), ms))
+        Some(Kept {
+            origin: delay["origin"].as_str()?.to_owned(),
+            ratio: mq_server::known_ratio(delay["ratio"].as_f64().unwrap_or(1.0)),
+            offset_ms: ms,
+            exact: delay["exact"].as_bool() == Some(true),
+        })
     };
-    let mut delay: Vec<(String, i32)> = entry(&memory[DELAY]).into_iter().collect();
+    let mut delay: Vec<Kept> = entry(&memory[DELAY]).into_iter().collect();
     if let Some(before) = entry(&memory[DELAY_BEFORE])
-        && delay.first().is_none_or(|(o, _)| *o != before.0)
+        && delay.first().is_none_or(|k| k.origin != before.origin)
     {
         delay.push(before);
     }
     delay
 }
 
-/// A track's remembered delay: the entry that names its origin, else 0.
-fn delay_of(delay: &[(String, i32)], origin: &str) -> i32 {
-    delay
-        .iter()
-        .find(|(o, _)| o == origin)
-        .map_or(0, |(_, ms)| *ms)
+/// A track's automatic pair: its `timing`, else `(1, 0)`.
+fn automatic(t: &SubtitleTrack) -> (f64, i32) {
+    t.timing.map_or((1.0, 0), |t| (t.ratio, t.offset_ms))
+}
+
+/// The pair a track is drawn with, `(ratio, delayMs)`: its remembered
+/// entry, else its automatic pair. An entry an older core wrote (no
+/// `exact`) keeps its offset and takes the automatic ratio; at offset 0
+/// it says nothing (an older core never keeps a 0 of its own).
+fn applied(delay: &[Kept], t: &SubtitleTrack) -> (f64, i32) {
+    let (ratio, offset) = automatic(t);
+    match delay.iter().find(|k| k.origin == t.origin) {
+        Some(k) if k.exact => (k.ratio, k.offset_ms),
+        Some(k) if k.offset_ms != 0 => (ratio, k.offset_ms),
+        _ => (ratio, offset),
+    }
 }
 
 /// The video's bytes in process, for the subtitle hash and the frame rate:
@@ -6476,7 +6699,7 @@ fn reorder(s: &mut State, preferred: &[String]) {
         };
         t.fits = fit::same_group(&t.made.text, playing.group);
         t.hash_match = t.made.hash;
-        t.delay_ms = delay_of(delay, &t.origin);
+        (t.ratio, t.delay_ms) = applied(delay, t);
         t.made_for_fps = fit::misses(&t.made(), &playing)
             .rate
             .then_some(t.made.fps)
@@ -6924,6 +7147,38 @@ mod tests {
                 .expect("the play is in Continue Watching");
             assert_eq!(row.poster.as_deref(), kept, "{id}");
         }
+    }
+
+    /// A start probe that never read the head knows no container: the
+    /// reference reads the file again, as ffmpeg and mkvmerge (the common
+    /// muxer; subtitled-mkvmerge.mkv is subtitled.mkv remuxed by mkvmerge
+    /// v104.0) write it. One that read another container does not.
+    #[tokio::test]
+    async fn the_reference_reads_again_when_the_start_probe_knew_no_container() {
+        let blind = Probed {
+            stream: Some(Arc::new(mq_media::StreamProbe::default())),
+            ..Probed::default()
+        };
+        for file in ["subtitled.mkv", "subtitled-mkvmerge.mkv"] {
+            let path = format!("{}/tests/fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
+            let reader = mq_media::FileRangeReader::new(path);
+            let starts = in_file_reference(Some(&reader), &blind).await;
+            assert_eq!(starts.map(|s| s.len()), Ok(447), "{file}");
+        }
+        let reader = mq_media::FileRangeReader::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/subtitled.mkv"
+        ));
+        let mut mp4 = mq_media::StreamProbe::default();
+        mp4.container.value = Some(mq_media::Container::Mp4);
+        let other = Probed {
+            stream: Some(Arc::new(mp4)),
+            ..Probed::default()
+        };
+        assert_eq!(
+            in_file_reference(Some(&reader), &other).await,
+            Err("not matroska")
+        );
     }
 
     /// Core backlog C35: the playing file's probe marks it described when

@@ -96,6 +96,9 @@ test("the shift's spoken line and its value's name", () => {
   expect(shiftName(0, false)).toBe("0.0 s, subtitles in sync");
   expect(shiftName(0.25, true)).toBe("+0.25 s, subtitles later, press OK to adjust");
   expect(shiftName(0, true)).toBe("0.0 s, subtitles in sync, press OK to adjust");
+  // At the automatic timing a press does nothing, so no "press to reset"; at 0 away from it, it resets.
+  expect(shiftName(1.95, false, true)).toBe("+1.95 s, subtitles later");
+  expect(shiftName(0, false, false)).toBe("0.0 s, subtitles in sync, press to reset");
 });
 
 test("the strips take Off, Still searching, None found, All languages and Choose a version from the shared words, as Android and Apple do", () => {

@@ -63,7 +63,8 @@ const LONG = new Set([
   "neededBytes",
   "bytes",
 ]);
-const FLOAT = new Set(["progress", "bitrateMbps", "needMbps", "haveMbps", "mbps", "madeForFps"]);
+// SubtitleTrack.ratio, SubtitleTiming.ratio: a frame-rate ratio (plans/2026-12-08-subtitle-auto-timing.md).
+const FLOAT = new Set(["progress", "bitrateMbps", "needMbps", "haveMbps", "mbps", "madeForFps", "ratio"]);
 /** Scalar fields the core added after the golden traces were recorded, as `Type.field`, with the
  * value the core uses when the key is absent. It must equal the core's serde default: kotlinx
  * leaves a field at its default out when encoding, and the core then fills in its own. */
@@ -157,6 +158,9 @@ const DEFAULTED = new Map([
   ["SubtitleTrack.hashMatch", "false"],
   // Its remembered delay: an older core remembers none.
   ["SubtitleTrack.delayMs", "0"],
+  // Automatic timing (plans/2026-12-08-subtitle-auto-timing.md): an older core times nothing.
+  ["SubtitleTrack.ratio", "1f"],
+  ["SubtitleTrack.timing", "null"],
   // What Apple picks its player engine by (plans/apple-second-engine.md 2.1): an older core names none.
   ["PlaybackSnapshot.container", "null"],
   ["PlaybackSnapshot.audio", "emptyList()"],
@@ -186,6 +190,7 @@ const INT = new Set([
   // Captions.languages: how many subtitle languages a video has (C34).
   "languages",
   "delayMs",
+  "offsetMs",
   "retries",
   "searchable",
   "pace",

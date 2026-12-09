@@ -647,6 +647,10 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="phone"] .subp-switch { margin: 4px 12px 6px; }
 [data-form="phone"] .subp-switch .seg { min-height: 48px; }
 .subp-tune .sub-delay, .subp-tune .sub-size { margin: 0; }
+/* The quiet line under the Timing row while the automatic timing is drawn, with its one action. */
+.sub-auto { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 2px 0 0; font: var(--type-caption) / 1.3 var(--font-text); color: var(--muted); }
+.sub-orig { padding: 6px 10px; margin-left: -10px; border-radius: var(--radius-pill); font: 600 var(--type-caption) / 1.3 var(--font-text); color: var(--text); }
+.sub-orig:focus-visible { background: color-mix(in srgb, var(--text) 18%, transparent); }
 /* Clear of the "Ends at" clock above it (QA r1 Q5 row 32), its foot where it was. */
 [data-form="tv"] .subp { top: 112px; bottom: auto; width: 1160px; height: 720px; display: grid; grid-template-columns: 500px 660px; border-radius: 24px; }
 [data-form="tv"] .subp-col + .subp-col { box-shadow: inset 1px 0 0 var(--line); }
@@ -656,7 +660,7 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="tv"] .subp .opt:focus { outline: none; background: var(--primary); color: var(--on-primary); box-shadow: var(--lift-focus-edge); transform: scale(var(--focus-scale-tile)); }
 [data-form="tv"] .subp .opt:focus :is(.own, .ct, small, .ck, .sep) { color: color-mix(in srgb, var(--on-primary) 73%, transparent); }
 [data-form="tv"] .subp .opt:focus .fit { color: var(--on-primary); }
-[data-form="tv"] .subp :is(.sub-step, .sub-val, .sub-reset):focus { outline: none; background: var(--primary); color: var(--on-primary); }
+[data-form="tv"] .subp :is(.sub-step, .sub-val, .sub-reset, .sub-orig):focus { outline: none; background: var(--primary); color: var(--on-primary); }
 [data-form="tv"] .subp-find:focus-within { outline: none; background: var(--primary); color: var(--on-primary); }
 [data-form="tv"] .subp-find:focus-within input { color: var(--on-primary); }
 /* Desktop: one panel that steps between the two levels, the check at the row's start. */

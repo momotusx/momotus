@@ -30,6 +30,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
+import app.marquee.player.LineTiming
 import app.marquee.player.LoadingLayer
 import app.marquee.player.PlaybackController
 import app.marquee.player.Scrim
@@ -185,7 +186,7 @@ class PlayerShotsTest {
                     rows,
                     {},
                     Modifier.align(Alignment.TopEnd).padding(end = 80.dp, top = 96.dp),
-                    timing = 300L,
+                    timing = LineTiming(300L),
                 )
             }
         }

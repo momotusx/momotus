@@ -25,6 +25,7 @@ import app.marquee.core.client.CoreJson
 import app.marquee.core.client.CoreLog
 import app.marquee.core.client.StateThreadRule
 import app.marquee.core.model.OtherVersion
+import app.marquee.core.model.SubtitleTiming
 import app.marquee.core.views.PlaybackView
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -34,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -123,10 +125,12 @@ class SubtitleFailureTest {
         langs: Map<String, String> = emptyMap(),
         /** Trakt's side of the play (`PlaybackSnapshot.trakt`). */
         trakt: String = "off",
+        /** More fields of a track by its address, ending in a comma (`ratio`, `timing`). */
+        fields: Map<String, String> = emptyMap(),
     ) = """{"phase":"$phase","url":"$url","key":"k1","attempt":1,"manifest":false,"subtitlesPending":$pending,""" +
         """"trakt":"$trakt","subtitleNotes":$notes,$extra"subtitles":[""" +
         subtitles.joinToString(",") {
-            """{"url":"$it","lang":"${langs[it] ?: "tur"}",""" +
+            """{"url":"$it","lang":"${langs[it] ?: "tur"}",${fields[it] ?: ""}""" +
                 """"source":"${if (it == subtitle) "SubSense" else "OpenSubtitles v3"}",""" +
                 """"forced":false,"hearingImpaired":false,"delayMs":${delays[it] ?: 0}}"""
         } + "]}"
@@ -966,6 +970,185 @@ class SubtitleFailureTest {
         assertEquals(other to -500L, delaysSent().last())
     }
 
+    /** What each `subtitleDelay` sent: a track's address, ms and ratio (null when left out). */
+    private fun pairsSent() =
+        commands("subtitleDelay").map {
+            val command = it["command"]!!.jsonObject
+            Triple(
+                command["url"]!!.jsonPrimitive.content,
+                command["ms"]!!.jsonPrimitive.long,
+                command["ratio"]?.jsonPrimitive?.floatOrNull,
+            )
+        }
+
+    /**
+     * The core timed [subtitle] 1.95 s early, so drawn 1.95 s later (the automatic pair); with `delayMs` 1950 it is
+     * drawn there.
+     */
+    private val timed = """"ratio":1.0,"timing":{"ratio":1.0,"offsetMs":1950},"""
+
+    /** The core's 25 fps conversion of [subtitle], 0.5 s late, drawn there. */
+    private val pal = """"ratio":1.0427083,"timing":{"ratio":1.0427083,"offsetMs":500},"""
+
+    @Test
+    fun `Reset sends the track's rest pair at once, its automatic timing, else 0 at ratio 1`() {
+        val (_, controller) =
+            open(
+                snapshot(
+                    subtitles = listOf(subtitle, other),
+                    fields = mapOf(subtitle to timed),
+                    delays = mapOf(subtitle to 1_950),
+                ),
+            )
+        controller.selectText("late:$subtitle")
+        until("the subtitle is drawn") { controller.addonOn }
+        // It starts at the automatic timing, its quiet line on and no Reset.
+        assertEquals(1_950L, controller.subtitleDelayMs)
+        assertTrue(controller.subtitleTiming.automatic)
+        assertEquals(listOf("Merhaba"), controller.drawnAt(3_500))
+        controller.setSubtitleDelay(2_100)
+        assertFalse(controller.subtitleTiming.atRest)
+        // Reset goes at once, inside the 700 ms a press waits, and the press before it never goes on its own.
+        controller.resetTiming()
+        runFor(100)
+        assertEquals(listOf(Triple(subtitle, 1_950L, 1f)), pairsSent())
+        assertEquals(1_950L, controller.subtitleDelayMs)
+        assertTrue(controller.subtitleTiming.automatic)
+        runFor(1_000)
+        assertEquals(1, pairsSent().size)
+        // A track with no automatic timing resets to 0 at ratio 1.
+        controller.selectText("late:$other")
+        until("the other is drawn") { controller.drawnAt(1_500) == listOf("Selam") }
+        controller.setSubtitleDelay(400)
+        controller.resetTiming()
+        runFor(100)
+        assertEquals(Triple(other, 0L, 1f), pairsSent().last())
+        assertEquals(0L, controller.subtitleDelayMs)
+        // Use original timing: 0 at ratio 1 at once, for the track with an automatic timing too.
+        controller.selectText("late:$subtitle")
+        controller.useOriginalTiming()
+        runFor(100)
+        assertEquals(Triple(subtitle, 0L, 1f), pairsSent().last())
+        assertEquals(0L, controller.subtitleDelayMs)
+        assertFalse(controller.subtitleTiming.automatic)
+        controller.release()
+    }
+
+    @Test
+    fun `a late automatic timing is taken on a line the viewer has not pressed, and only its ratio on one pressed`() {
+        val (_, controller) = open(snapshot(subtitles = listOf(subtitle, other)))
+        controller.selectText("late:$subtitle")
+        until("the subtitle is drawn") { controller.addonOn }
+        assertEquals(LineTiming(0), controller.subtitleTiming)
+        // The core's timing lands once the video plays: the untouched line follows its delay and ratio.
+        push(
+            snapshot(
+                subtitles = listOf(subtitle, other),
+                fields = mapOf(subtitle to pal, other to pal),
+                delays = mapOf(subtitle to 500),
+            ),
+        )
+        until("the late timing is taken") { controller.subtitleDelayMs == 500L }
+        assertEquals(1.0427083f, controller.subtitleTiming.ratio)
+        assertTrue(controller.subtitleTiming.automatic)
+        // Its 1 s line at 1 x 1.0427 + 0.5 = 1.54 s; not yet at 1.5 s.
+        assertEquals(emptyList(), controller.drawnAt(1_500))
+        assertEquals(listOf("Merhaba"), controller.drawnAt(1_560))
+        // A pressed line keeps its delay when the core's changes, and draws with the core's ratio.
+        controller.selectText("late:$other")
+        until("the other is drawn") { controller.addonOn }
+        controller.setSubtitleDelay(300)
+        push(
+            snapshot(
+                subtitles = listOf(subtitle, other),
+                fields = mapOf(subtitle to pal, other to """"ratio":1.0,"timing":{"ratio":1.0,"offsetMs":2000},"""),
+                delays = mapOf(subtitle to 500, other to 2_000),
+            ),
+        )
+        runFor(300)
+        assertEquals(LineTiming(300, 1f, SubtitleTiming(1f, 2_000)), controller.subtitleTiming)
+        // A press sends its delay with the ratio the line is drawn with.
+        until("the press goes") { pairsSent().isNotEmpty() }
+        assertEquals(Triple(other, 300L, 1f), pairsSent().last())
+        controller.release()
+    }
+
+    /** The core timed [subtitle] 1.95 s late, so drawn 1.95 s earlier. */
+    private val early = """"ratio":1.0,"timing":{"ratio":1.0,"offsetMs":-1950},"""
+
+    /** Opens on [subtitle] with no timing yet, presses Later to 0.3 s (the core keeps it), then Reset to 0 at ratio 1. */
+    private fun resetBeforeTiming(): PlaybackController {
+        val (_, controller) = open(snapshot(subtitles = listOf(subtitle, other)))
+        controller.selectText("late:$subtitle")
+        until("the subtitle is drawn") { controller.addonOn }
+        controller.setSubtitleDelay(300)
+        until("the press goes") { pairsSent().isNotEmpty() }
+        push(snapshot(subtitles = listOf(subtitle, other), delays = mapOf(subtitle to 300)))
+        runFor(100)
+        controller.resetTiming()
+        runFor(100)
+        assertEquals(Triple(subtitle, 0L, 1f), pairsSent().last())
+        // Until the core shows the rest, the line keeps the value Reset sent, never the press before it.
+        push(snapshot(subtitles = listOf(subtitle, other), delays = mapOf(subtitle to 300)))
+        runFor(100)
+        assertEquals(LineTiming(0), controller.subtitleTiming)
+        return controller
+    }
+
+    @Test
+    fun `a Reset before the timing follows the core, which answers with a timing the app had not seen`() {
+        val controller = resetBeforeTiming()
+        // The core had timed the track by then: it forgot the pair and answers at the automatic one.
+        push(
+            snapshot(
+                subtitles = listOf(subtitle, other),
+                fields = mapOf(subtitle to early),
+                delays =
+                    mapOf(subtitle to -1_950),
+            ),
+        )
+        until("the automatic timing is taken") { controller.subtitleDelayMs == -1_950L }
+        assertTrue(controller.subtitleTiming.automatic)
+        assertTrue(controller.subtitleTiming.atRest, "no Reset")
+        assertEquals("Timing adjusted to this video", timingNote(controller.subtitleTiming))
+        controller.release()
+    }
+
+    @Test
+    fun `a Reset before the timing follows the core at 0, and a timing that comes later is taken`() {
+        val controller = resetBeforeTiming()
+        push(snapshot(subtitles = listOf(subtitle, other)))
+        runFor(100)
+        assertEquals(LineTiming(0), controller.subtitleTiming)
+        push(
+            snapshot(
+                subtitles = listOf(subtitle, other),
+                fields = mapOf(subtitle to early),
+                delays =
+                    mapOf(subtitle to -1_950),
+            ),
+        )
+        until("the late timing is taken") { controller.subtitleDelayMs == -1_950L }
+        assertTrue(controller.subtitleTiming.automatic)
+        assertTrue(controller.subtitleTiming.atRest, "no Reset")
+        // Its 1 to 3 s line (Merhaba) shows 1.95 s earlier: on at 0.5 s, gone by 2 s.
+        assertEquals(listOf("Merhaba"), controller.drawnAt(500))
+        assertEquals(emptyList(), controller.drawnAt(2_000))
+        // A new press is the viewer's again: a timing after it no longer moves the line.
+        controller.setSubtitleDelay(-1_850)
+        push(
+            snapshot(
+                subtitles = listOf(subtitle, other),
+                fields = mapOf(subtitle to early),
+                delays =
+                    mapOf(subtitle to -1_950),
+            ),
+        )
+        runFor(100)
+        assertEquals(-1_850L, controller.subtitleDelayMs)
+        controller.release()
+    }
+
     @Test
     fun `each track keeps its own delay, and Off and on again keeps it`() {
         val (player, controller) = open(snapshot(subtitles = listOf(subtitle, other)))
@@ -1285,6 +1468,77 @@ class SubtitleFailureTest {
         until("both delays go") { delaysSent().size == 2 }
         runFor(1_000)
         assertEquals(listOf(subtitle to 300L, english to -400L), delaysSent())
+        controller.release()
+    }
+
+    @Test
+    fun `Reset and Use original timing on the second line send its own pairs and leave the first line alone`() {
+        twoLines()
+        // The first line at its 25 fps conversion, the second 1.95 s early: each drawn at its automatic pair.
+        val timed =
+            snapshot(
+                subtitles = listOf(subtitle, english, german),
+                langs = mapOf(english to "eng", german to "ger"),
+                extra = "\"autoSubtitle\":\"$subtitle\",\"autoSecondSubtitle\":\"$english\",",
+                fields = mapOf(subtitle to pal, english to this.timed),
+                delays = mapOf(subtitle to 500, english to 1_950),
+            )
+        val (_, controller) = open(timed)
+        push(timed)
+        until("both lines are drawn") { controller.addonOn && controller.secondOn }
+        val first = LineTiming(500, 1.0427083f, SubtitleTiming(1.0427083f, 500))
+        assertEquals(first, controller.subtitleTiming)
+        assertTrue(controller.secondTiming.automatic)
+        controller.setSecondDelay(2_100)
+        controller.resetTiming(second = true)
+        runFor(100)
+        assertEquals(listOf(Triple(english, 1_950L, 1f)), pairsSent())
+        assertTrue(controller.secondTiming.automatic)
+        controller.useOriginalTiming(second = true)
+        runFor(100)
+        assertEquals(Triple(english, 0L, 1f), pairsSent().last())
+        assertEquals(0L, controller.secondDelayMs)
+        assertFalse(controller.secondTiming.automatic)
+        // The first line never moved and nothing went for it.
+        runFor(1_000)
+        assertEquals(first, controller.subtitleTiming)
+        assertTrue(pairsSent().none { it.first == subtitle })
+        controller.release()
+    }
+
+    @Test
+    fun `a press sends its delay with the ratio the track is drawn with, also one that lands inside the settle`() {
+        val (_, controller) =
+            open(
+                snapshot(
+                    subtitles = listOf(subtitle, other),
+                    fields = mapOf(subtitle to pal),
+                    delays =
+                        mapOf(subtitle to 500),
+                ),
+            )
+        controller.selectText("late:$subtitle")
+        until("the subtitle is drawn") { controller.addonOn }
+        controller.setSubtitleDelay(600)
+        runFor(300)
+        assertTrue(pairsSent().isEmpty(), "a press waits for the settle")
+        until("the press goes") { pairsSent().isNotEmpty() }
+        assertEquals(Triple(subtitle, 600L, 1.0427083f), pairsSent().last())
+        // The other track has no timing yet; its conversion lands while a press on it waits.
+        controller.selectText("late:$other")
+        until("the other is drawn") { controller.addonOn }
+        controller.setSubtitleDelay(300)
+        runFor(200)
+        push(
+            snapshot(
+                subtitles = listOf(subtitle, other),
+                fields = mapOf(subtitle to pal, other to pal),
+                delays = mapOf(subtitle to 600, other to 500),
+            ),
+        )
+        until("the press goes") { pairsSent().size == 2 }
+        assertEquals(Triple(other, 300L, 1.0427083f), pairsSent().last())
+        assertEquals(LineTiming(300, 1.0427083f, SubtitleTiming(1.0427083f, 500)), controller.subtitleTiming)
         controller.release()
     }
 

@@ -34,6 +34,10 @@ export function QuickShift(props: {
   set: (sec: number) => void;
   /** The track the value is for: a new one ends a hold under way. */
   track: string;
+  /** The value is where a press on it returns (the track's automatic timing, else 0, ratio included), and the reset
+   * that sends that pair. */
+  atRest: boolean;
+  reset: () => void;
   /** TV adjust mode, held by the player so Back can leave it first. */
   adjusting: boolean;
   setAdjusting: (on: boolean) => void;
@@ -106,8 +110,8 @@ export function QuickShift(props: {
       <button
         class="qv num"
         data-f={`${props.at}:shift`}
-        aria-label={shiftName(props.value, tv())}
-        onClick={() => (tv() ? props.setAdjusting(!props.adjusting) : props.value !== 0 && props.set(0))}
+        aria-label={shiftName(props.value, tv(), props.atRest)}
+        onClick={() => (tv() ? props.setAdjusting(!props.adjusting) : !props.atRest && props.reset())}
         onKeyDown={(e) => {
           // A held OK toggles once, not at each of the remote's repeats.
           if (e.key === "Enter" && e.repeat) return e.preventDefault();

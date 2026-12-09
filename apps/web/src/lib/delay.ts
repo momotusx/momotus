@@ -11,6 +11,9 @@
  *
  * Within 60 s either way. Plus means the subtitles come later. */
 
+import type { SubtitleTrack } from "../core/generated/SubtitleTrack";
+import { choiceWords } from "./words";
+
 export const MAX_DELAY = 60;
 /** How long a shift rests before its value goes to the core (plans/core-protocol.md `subtitleDelay`). */
 export const DELAY_SETTLE_MS = 700;
@@ -78,3 +81,40 @@ export const delayWords = (sec: number) => `${sec > 0 ? "Plus " : sec < 0 ? "Min
 
 /** The size alone, unsigned, for the bar's spoken lines ("Subtitles 0.25 seconds later"). */
 export const delayAmount = amount;
+
+/** Where a track's timing rests: its automatic timing (`timing`), else 0 at ratio 1
+ * (plans/2026-12-08-subtitle-auto-timing.md section 6). Reset returns there. */
+export type Rest = { sec: number; ratio: number };
+export const restOf = (t: Pick<SubtitleTrack, "timing"> | undefined): Rest =>
+  t?.timing ? { sec: t.timing.offsetMs / 1000, ratio: t.timing.ratio } : { sec: 0, ratio: 1 };
+
+/** Whether the pair drawn (`sec` and the snapshot's `ratio`) is the track's rest, where Reset returns. The ratio counts
+ * too: original timing on a conversion whose offset is 0 can still be reset. */
+export function atRest(t: Pick<SubtitleTrack, "timing"> | undefined, sec: number, ratio: number): boolean {
+  const rest = restOf(t);
+  return Math.round(sec * 1000) === Math.round(rest.sec * 1000) && Math.abs(ratio - rest.ratio) < 1e-4;
+}
+
+/** The subtitle's own frame rate for a conversion ratio, the ratio's numerator: "25" for 25 / 23.976. Null for 1 or a
+ * ratio the core never sends. */
+export function fpsOf(ratio: number): string | null {
+  const film = 24000 / 1001;
+  const pairs: [number, string][] = [
+    [24 / film, "24"],
+    [film / 24, "23.976"],
+    [25 / film, "25"],
+    [film / 25, "23.976"],
+    [25 / 24, "25"],
+    [24 / 25, "24"],
+  ];
+  return pairs.find(([r]) => Math.abs(r - ratio) < 1e-4)?.[1] ?? null;
+}
+
+/** The quiet line under the stepper while a track is drawn at its automatic timing (`sec` the offset shown, `ratio`
+ * the one drawn): "Timing adjusted to this video", or "Converted from 25 fps" for a ratio. Null otherwise. */
+export function autoNote(t: Pick<SubtitleTrack, "timing"> | undefined, sec: number, ratio: number): string | null {
+  if (!t?.timing) return null;
+  if (!atRest(t, sec, ratio)) return null;
+  const fps = fpsOf(t.timing.ratio);
+  return fps ? choiceWords.player.bar.convertedFrom.replace("{fps}", fps) : choiceWords.player.bar.timingAdjusted;
+}

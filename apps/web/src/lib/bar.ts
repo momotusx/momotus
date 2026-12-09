@@ -76,11 +76,11 @@ export function positionStep(p: number, dir: -1 | 1): number | null {
 export const shiftSaid = (sec: number) =>
   sec === 0 ? barWords.saidInSync : fill(sec > 0 ? barWords.saidLater : barWords.saidEarlier, { n: delayAmount(sec) });
 
-/** Section 8: the value's name starts with its text: "+0.25 s, subtitles later, press to reset"; on TV "press OK to
- * adjust" (Reset is its own chip there). */
-export function shiftName(sec: number, tv: boolean): string {
+/** Section 8: the value's name starts with its text: "+0.25 s, subtitles later, press to reset" while it is away from
+ * its rest (`atRest`: the track's automatic timing, else 0); on TV "press OK to adjust" (Reset is its own chip there). */
+export function shiftName(sec: number, tv: boolean, atRest = sec === 0): string {
   const value = delayText(sec);
   const base = fill(sec > 0 ? names.valueLater : sec < 0 ? names.valueEarlier : names.valueInSync, { value });
   if (tv) return `${base}, ${names.pressOkToAdjust}`;
-  return sec === 0 ? base : `${base}, ${names.pressToReset}`;
+  return atRest ? base : `${base}, ${names.pressToReset}`;
 }

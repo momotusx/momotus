@@ -136,6 +136,11 @@ struct StreamChoiceWords: Decodable, Sendable {
             let saidInSync: String
             /// Size and Position values: "{n}%".
             let percent: String
+            /// The quiet line under the timing stepper while a track sits at its automatic timing
+            /// (plans/2026-12-08-subtitle-auto-timing.md section 6), and its action.
+            let timingAdjusted: String
+            let convertedFrom: String
+            let useOriginal: String
             let names: Names
 
             struct Names: Decodable, Sendable {
@@ -154,6 +159,9 @@ struct StreamChoiceWords: Decodable, Sendable {
                 let valueEarlier: String
                 let valueInSync: String
                 let pressToReset: String
+                /// Reset's spoken hint: to the track's automatic timing, else to 0.
+                let resetsToAutomatic: String
+                let resetsToZero: String
                 let pressOkToAdjust: String
                 let smaller: String
                 let larger: String

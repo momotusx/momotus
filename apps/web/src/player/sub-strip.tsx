@@ -22,7 +22,7 @@ import { form } from "../form";
 import { barWords } from "../lib/bar";
 import { type CardPart, fileCount, fileView, languageFiles, MATCHES, optionCount, type PickerLanguage } from "../lib/subtitles";
 import { closeButton, StyleRow } from "./bar-strip";
-import { DelayStepper } from "./delay-stepper";
+import { DelayStepper, type Timing } from "./delay-stepper";
 import type { Track } from "./engine";
 import { Flag } from "./flags";
 
@@ -66,7 +66,7 @@ export function SubtitleStrip(props: {
   /** The core still asks for subtitles. */
   pending: boolean;
   notes: string[];
-  timing: { value: number; set: (sec: number) => void; track: string } | null;
+  timing: Timing | null;
   style: boolean;
   toggleStyle: () => void;
   look: Parameters<typeof StyleRow>[0];
@@ -167,7 +167,7 @@ export function SubtitleStrip(props: {
       <div class="ss1">
         {/* The tools first, one or two presses from the chosen language (Left from its chip passes Off). */}
         <div class="sstools">
-          <Show when={props.timing}>{(d) => <DelayStepper value={d().value} set={d().set} track={d().track} plain />}</Show>
+          <Show when={props.timing}>{(d) => <DelayStepper {...d()} plain />}</Show>
           <button class="chip3 ghost sty" data-f="strip:style" aria-label={barWords.style} aria-expanded={props.style} onClick={() => props.toggleStyle()}>
             <Type aria-hidden />
             <span class="cl">{barWords.style}</span>

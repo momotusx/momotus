@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
+import app.marquee.player.LineTiming
 import app.marquee.player.LoadingLayer
 import app.marquee.player.PhoneSubtitleSheet
 import app.marquee.player.PlaybackController
@@ -191,7 +192,7 @@ class PlayerShotsTest {
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
                     .fillMaxHeight(),
-                timing = 300L.takeIf { opened != null },
+                timing = LineTiming(300L).takeIf { opened != null },
             )
         }
     }

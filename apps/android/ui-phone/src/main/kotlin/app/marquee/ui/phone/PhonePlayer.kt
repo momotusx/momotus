@@ -695,6 +695,8 @@ fun PhonePlayer(
                     note = controller.subtitlePanelNote,
                     timing = controller.quickShift,
                     onDelay = controller::setSubtitleDelay,
+                    onReset = { controller.resetTiming() },
+                    onOriginal = { controller.useOriginalTiming() },
                     textSize = controller.subtitleSize,
                     onSize = onSubtitleSize,
                     second = controller.secondLine(onSubtitleLayout, onSecondOnPause, onSpokenKept),
@@ -896,6 +898,9 @@ private fun RightPills(
             QuickShift(delay, {
                 onTouch()
                 controller.setSubtitleDelay(it)
+            }, {
+                onTouch()
+                controller.resetTiming()
             }, words = shiftWords)
         }
         onEpisodes?.let { ActionButton(Icons.ListVideo, names.EPISODES, null, it, words = false) }

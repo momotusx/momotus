@@ -198,6 +198,9 @@ func playerModel() throws -> String {
     try before("flushDelay()", "reopen()", in: "func serverMoved()")
     #expect(try body(of: "func chooseSubtitle(", in: text).contains("selectSubtitle(track)"))
     #expect(try body(of: "func setSubtitleDelay(", in: text).contains("outbox.set(url: url, seconds: seconds, spoken: spoken)"))
+    // A press keeps no ratio: the outbox reads the drawn one when it sends, and the list lets a reset track go.
+    #expect(text.contains("outbox.ratio = { [weak self] url in self?.drawnRatio(url) ?? 1 }"))
+    #expect(try body(of: "private func apply(", in: text).contains("let freed = outbox.follow(snapshot.subtitles)"))
     // Synchronous, so it beats the unsubscribe; a Task could lose to it.
     let send = try body(of: "outbox = DelayOutbox ", in: text)
     #expect(send.contains("core.commandNow(sub, command)") && !send.contains("Task {") && !send.contains("await"), "\(send)")
@@ -206,7 +209,7 @@ func playerModel() throws -> String {
     #expect(controls.components(separatedBy: "PlayerLayout.stepperTakes(down: press.phase == .down, modifiers: press.modifiers)").count == 3)
     #expect(!controls.contains("guard PlayerLayout.stepperKey(press.modifiers)"))
     // After a server move the track's URL changes: the outbox follows it.
-    #expect(try body(of: "private func apply(", in: text).contains("outbox.moved(from: shown.url, to: same.url)"))
+    #expect(try body(of: "private func apply(", in: text).contains("outbox.moved(from: shown.url, to: now.url)"))
 }
 
 @Test func aSubtitlePickOrATimingStepNeverSetsThePictureAgain() throws {
@@ -263,8 +266,252 @@ func playerModel() throws -> String {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player/SubtitlePicker.swift")
     let picker = try String(contentsOf: url, encoding: .utf8)
     let options = try body(of: "private func options(", in: picker)
-    #expect(options.contains("} else if let key = model.timingKey, chosen == l.language {\n                        timing({ model.subtitleDelay }, track: key)"))
+    #expect(options.contains("} else if let key = model.timingKey, chosen == l.language {\n                        timing({ model.subtitleDelay }, track: key, second: false)"))
     // Each line's row reads its own value at each step, so a hold moves on from the last step.
-    #expect(options.contains("timing({ model.secondDelay }, track: url) { model.setSecondDelay($0, spoken: $1) }"))
-    #expect(try body(of: "@ViewBuilder private func timing(", in: picker).contains("SubtitleTimingStepper(value: value(), track: track, takesFocus: false)"))
+    #expect(options.contains("timing({ model.secondDelay }, track: url, second: true) { model.setSecondDelay($0, spoken: $1) }"))
+    #expect(try body(of: "@ViewBuilder private func timing(", in: picker).contains("SubtitleTimingStepper(value: value(), track: track, takesFocus: false, focusValue: valueFocus, resetHint: line.resetHint)"))
+}
+
+// MARK: automatic timing (plans/2026-12-08-subtitle-auto-timing.md section 6)
+
+/// The core's two timed tracks (apps/shared/fixtures/playback-subtitle-timing.json, kept true by the core's own test):
+/// one 1.95 s early (drawn 1.95 s later, at ratio 1), one made for 25 fps.
+private func timedTracks() throws -> [SubtitleTrack] {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appending(path: "../../shared/fixtures/playback-subtitle-timing.json")
+    return try JSONDecoder().decode([SubtitleTrack].self, from: Data(contentsOf: url))
+}
+
+private func timed(_ url: String, ratio: Double, offsetMs: Int) -> SubtitleTrack {
+    var t = track(url, delayMs: offsetMs)
+    t.ratio = ratio
+    t.timing = SubtitleTiming(ratio: ratio, offsetMs: offsetMs)
+    return t
+}
+
+@Test func theSharedTimingFixtureDecodes() throws {
+    let tracks = try timedTracks()
+    #expect(tracks.count == 2)
+    #expect(tracks[0].timing == SubtitleTiming(ratio: 1, offsetMs: 1950) && tracks[0].delayMs == 1950 && tracks[0].ratio == 1)
+    #expect(abs((tracks[1].ratio ?? 0) - 25 / (24000.0 / 1001)) < 1e-9 && tracks[1].timing?.offsetMs == 500)
+    // An older core sends neither: ratio 1, no automatic timing.
+    let old = try JSONDecoder().decode(SubtitleTrack.self, from: Data(#"{"url": "u", "lang": "eng", "label": null, "source": "Walk", "forced": false, "hearingImpaired": false, "delayMs": 300}"#.utf8))
+    #expect(old.timing == nil && PlayerLayout.ratio(old) == 1 && LineTiming(track: old, delay: 0.3).restDelay == 0)
+}
+
+@Test func aCueIsDrawnAtItsTimeTimesTheRatioPlusTheDelay() {
+    let ratio = 25 / (24000.0 / 1001)
+    let cues = [WebVTT.Cue(start: 10, end: 12, text: "Hello")]
+    // Shown from 10 * ratio + 0.5 to 12 * ratio + 0.5, on both the read and the edge timers.
+    #expect(PlayerLayout.cueEdges(cues, delay: 0.5, ratio: ratio) == [10 * ratio + 0.5, 12 * ratio + 0.5])
+    #expect(WebVTT.text(at: PlayerLayout.cueTime(position: 10 * ratio + 0.6, delay: 0.5, ratio: ratio), in: cues) == "Hello")
+    #expect(WebVTT.text(at: PlayerLayout.cueTime(position: 10.6, delay: 0.5, ratio: ratio), in: cues) == nil)
+    // A number that is no ratio reads as 1.
+    var bad = track("a")
+    bad.ratio = 0
+    #expect(PlayerLayout.ratio(bad) == 1 && PlayerLayout.ratio(nil) == 1)
+}
+
+@MainActor @Test func resetSendsTheRestPairAtOnceAndTheLineFollowsTheCoreAgain() async throws {
+    var sent: [DelayOutbox.Command] = []
+    let outbox = DelayOutbox(clock: VirtualTime().clock) { sent.append($0); return true }
+    let pal = try timedTracks()[1]
+    outbox.ratio = { _ in PlayerLayout.ratio(pal) }
+    // Pressed away from the automatic timing, not sent yet; Reset sends the automatic pair now, never the press.
+    outbox.set(url: pal.url, seconds: 1.2)
+    let line = LineTiming(track: pal, delay: 1.2)
+    #expect(!line.atRest)
+    outbox.reset(url: pal.url, to: line, tracks: [pal])
+    await settle()
+    #expect(sent.count == 1)
+    #expect(sent.first?["ms"] as? Int == 500 && sent.first?["ratio"] as? Double == pal.timing?.ratio)
+    // The core never had the press, so the list already shows the rest: the line follows the core at once.
+    #expect(outbox.start(pal) == 0.5 && outbox.resets.isEmpty)
+    // With no automatic timing the rest is (1, 0).
+    let plain = LineTiming(track: track("b", delayMs: 800), delay: 0.8)
+    #expect(plain.restRatio == 1 && plain.restDelay == 0 && !plain.atRest)
+    // "Use original timing": ms 0 at ratio 1, kept for the play.
+    outbox.useOriginal(url: pal.url)
+    #expect(sent.last?["ms"] as? Int == 0 && sent.last?["ratio"] as? Double == 1)
+    #expect(outbox.start(pal) == 0)
+}
+
+@MainActor @Test func aLateTimingIsTakenOnAnUntouchedLineAndNotOnAPressedOne() {
+    let outbox = DelayOutbox(clock: VirtualTime().clock) { _ in true }
+    // Before the core's report the line is on time; the report brings its delay to a line never pressed.
+    #expect(outbox.start(track("a")) == 0)
+    #expect(outbox.start(timed("a", ratio: 1, offsetMs: 1950)) == 1.95)
+    // A line pressed in this play keeps the viewer's value.
+    outbox.set(url: "b", seconds: 0.3)
+    #expect(outbox.start(timed("b", ratio: 1, offsetMs: 1950)) == 0.3)
+}
+
+/// r7: a Reset before the automatic timing came must not pin the line. It draws the sent pair until the list shows
+/// the track at its rest pair, then follows the core as a line not pressed in this play.
+@MainActor @Test func aResetBeforeTheTimingLetsGoOnceTheListShowsTheRest() {
+    var sent: [DelayOutbox.Command] = []
+    let pressed = track("x", delayMs: 300)
+    func resetAfterAPress() -> DelayOutbox {
+        let outbox = DelayOutbox(clock: VirtualTime().clock) { sent.append($0); return true }
+        outbox.set(url: "x", seconds: 0.3)
+        outbox.flush()
+        // The list shows the press; Reset sends (0, 1) and the line draws it while the list still says 0.3.
+        outbox.reset(url: "x", to: LineTiming(track: pressed, delay: 0.3), tracks: [pressed])
+        #expect(sent.last?["ms"] as? Int == 0 && sent.last?["ratio"] as? Double == 1)
+        #expect(outbox.start(pressed) == 0 && outbox.resets == ["x"])
+        return outbox
+    }
+    // The list comes back at the timing the core found meanwhile: drawn there, with the quiet line and no Reset.
+    let first = resetAfterAPress()
+    let timedNow = timed("x", ratio: 1, offsetMs: -1950)
+    #expect(first.follow([timedNow]) == ["x"])
+    let drawn = LineTiming(track: timedNow, delay: first.start(timedNow))
+    #expect(drawn.delay == -1.95 && drawn.note == "Timing adjusted to this video" && drawn.resetHint == nil)
+    // The list comes back at (0, 1) and the timing comes later: taken, as on a line never pressed.
+    let second = resetAfterAPress()
+    #expect(second.follow([track("x", delayMs: 0)]) == ["x"])
+    #expect(second.start(timed("x", ratio: 1, offsetMs: -1950)) == -1.95)
+    // A press after Reset ends the wait: the viewer's value stays.
+    let third = resetAfterAPress()
+    third.set(url: "x", seconds: 0.1)
+    #expect(third.follow([track("x", delayMs: 0)]).isEmpty && third.start(timedNow) == 0.1)
+    // Use original timing keeps its value whatever the list says.
+    let fourth = resetAfterAPress()
+    fourth.useOriginal(url: "x")
+    #expect(fourth.follow([track("x", delayMs: 0)]).isEmpty && fourth.start(timedNow) == 0)
+    // A server move takes the wait along to the new address.
+    let fifth = resetAfterAPress()
+    fifth.moved(from: "x", to: "y")
+    #expect(fifth.follow([track("y", delayMs: 0)]) == ["y"])
+}
+
+/// r7: a press keeps no ratio; the one the line is drawn with when the press is sent goes with it.
+@MainActor @Test func aPressGoesWithTheRatioDrawnWhenItIsSent() async {
+    var sent: [DelayOutbox.Command] = []
+    let outbox = DelayOutbox(clock: VirtualTime().clock) { sent.append($0); return true }
+    let pal = 25 / (24000.0 / 1001)
+    var drawn = pal
+    outbox.ratio = { url in url == "a" ? drawn : 1 }
+    // A press on a converted line.
+    outbox.set(url: "a", seconds: 0.6)
+    await settle()
+    #expect(sent.last?["ms"] as? Int == 600 && sent.last?["ratio"] as? Double == pal)
+    // A press at ratio 1 and a timing that lands inside its settle: sent at the new ratio.
+    drawn = 1
+    outbox.set(url: "a", seconds: 0.7)
+    drawn = pal
+    await settle()
+    #expect(sent.count == 2 && sent.last?["ms"] as? Int == 700 && sent.last?["ratio"] as? Double == pal)
+}
+
+/// r7: each line's Reset and Use original timing send that line's own pair.
+@MainActor @Test func theSecondLinesResetAndOriginalSendItsOwnPairs() throws {
+    var sent: [DelayOutbox.Command] = []
+    let outbox = DelayOutbox(clock: VirtualTime().clock) { sent.append($0); return true }
+    let first = timed("a", ratio: 1, offsetMs: -1950)
+    let second = try timedTracks()[1]
+    outbox.set(url: first.url, seconds: -1.0)
+    outbox.reset(url: second.url, to: LineTiming(track: second, delay: 0.8), tracks: [first, second])
+    // The first line's press went first, then the second line's automatic pair.
+    #expect(sent.count == 2 && sent[0]["url"] as? String == "a" && sent[0]["ms"] as? Int == -1000)
+    #expect(sent[1]["url"] as? String == second.url && sent[1]["ms"] as? Int == 500 && sent[1]["ratio"] as? Double == second.timing?.ratio)
+    outbox.useOriginal(url: second.url)
+    #expect(sent.last?["url"] as? String == second.url && sent.last?["ms"] as? Int == 0 && sent.last?["ratio"] as? Double == 1)
+    #expect(outbox.start(first) == -1.0)
+    // The model hands each line its own track and timing (read from the source: it needs a live player).
+    let text = try playerModel()
+    let reset = try body(of: "func resetTiming(", in: text)
+    #expect(reset.contains("let line = second ? secondLine : subtitleLine"))
+    #expect(reset.contains("if let url = (second ? secondSubtitle : subtitle)?.url {"))
+    #expect(reset.contains("outbox.reset(url: url, to: line, tracks: playback?.subtitles ?? [])\n            redraw(second: second)"))
+    let original = try body(of: "func useOriginalTiming(", in: text)
+    #expect(original.contains("guard let url = (second ? secondSubtitle : subtitle)?.url else { return }"))
+    #expect(original.contains("outbox.useOriginal(url: url)\n        redraw(second: second)"))
+    #expect(try body(of: "private func redraw(", in: text)
+        .contains("if second { secondDelay = outbox.start(secondSubtitle) } else { subtitleDelay = outbox.start(subtitle) }"))
+}
+
+@Test func aTimingReportDuringACueLoadKeepsTheTrack() throws {
+    // The core reports a track's timing while its cues load: the new value differs, the track does not.
+    let shown = track("http://127.0.0.1:1/sub/t/0/eng.vtt")
+    let reported = timed(shown.url, ratio: 1, offsetMs: 1950)
+    #expect(shown != reported)
+    #expect(SubtitleMenu.current(shown, in: [track("other"), reported]) == reported)
+    // A server move still finds the same track on its new address.
+    let moved = SubtitleTrack(url: "http://127.0.0.1:2/sub/u/0/eng.vtt", lang: "eng", label: nil, source: "Walk", forced: false, hearingImpaired: false)
+    #expect(SubtitleMenu.current(shown, in: [moved]) == moved)
+    // The model matches the line on and a finished load by URL, and takes the reported delay for an untouched line
+    // (read from the source: the model needs a live player).
+    let text = try playerModel()
+    #expect(try body(of: "func selectSubtitle(", in: text).contains("guard let parsed = await Self.cues(url), subtitle?.url == track.url else { return }"))
+    #expect(try body(of: "func selectSecondSubtitle(", in: text).contains("guard let parsed = await Self.cues(url), secondSubtitle?.url == track.url else { return }"))
+    let apply = try body(of: "private func apply(", in: text)
+    #expect(apply.contains("if let shown = subtitle, let now = SubtitleMenu.current(shown, in: snapshot.subtitles), now != shown || freed.contains(now.url) {"))
+    #expect(apply.contains("subtitle = now\n            subtitleDelay = outbox.start(now)"))
+    #expect(apply.contains("secondSubtitle = now\n            secondDelay = outbox.start(now)"))
+    #expect(!apply.contains("snapshot.subtitles.contains(shown)"))
+}
+
+@Test func theQuietLineNamesWhatTheAutomaticTimingDid() throws {
+    let tracks = try timedTracks()
+    #expect(LineTiming(track: tracks[0], delay: 1.95).note == "Timing adjusted to this video")
+    #expect(LineTiming(track: tracks[1], delay: 0.5).note == "Converted from 25 fps")
+    let film = 24000.0 / 1001
+    let fps = [24 / film, film / 24, 25 / film, film / 25, 25.0 / 24, 24.0 / 25].map { PlayerLayout.madeForFps(ratio: $0) }
+    #expect(fps == ["24", "23.976", "25", "23.976", "25", "24"])
+    #expect(PlayerLayout.madeForFps(ratio: 1.1) == nil)
+    // A 32-bit float's rounding still finds it.
+    #expect(PlayerLayout.madeForFps(ratio: Double(Float(25 / film))) == "25")
+    #expect(LineTiming(track: timed("a", ratio: film / 25, offsetMs: 0), delay: 0).note == "Converted from 23.976 fps")
+}
+
+@Test func theQuietLineShowsOnlyAtTheAutomaticTiming() throws {
+    let pal = try timedTracks()[1]
+    // At the automatic pair: the line, and no Reset.
+    let at = LineTiming(track: pal, delay: 0.5)
+    #expect(at.note != nil && at.atRest && at.resetHint == nil)
+    // Pressed away: no line, Reset back to the automatic timing.
+    let away = LineTiming(track: pal, delay: 0.6)
+    #expect(away.note == nil && away.resetHint == "Resets to the automatic timing")
+    // Original timing (ratio 1, 0 s): no line, Reset shows though the offset alone may match.
+    var original = pal
+    (original.ratio, original.delayMs) = (1, 0)
+    #expect(LineTiming(track: original, delay: 0).note == nil && LineTiming(track: original, delay: 0).resetHint != nil)
+    var zeroOffset = timed("z", ratio: pal.timing!.ratio, offsetMs: 0)
+    zeroOffset.ratio = 1
+    #expect(!LineTiming(track: zeroOffset, delay: 0).atRest)
+    // Not checked, or it fits: no line; Reset back to 0 only away from it.
+    #expect(LineTiming(track: track("p"), delay: 0).note == nil && LineTiming(track: track("p"), delay: 0).resetHint == nil)
+    #expect(LineTiming(track: track("p"), delay: 0.5).resetHint == "Resets to 0.0 seconds")
+    #expect(LineTiming(track: nil, delay: 0).note == nil)
+    // The quick shift's name offers a reset only away from the rest.
+    #expect(PlayerLayout.shiftValueName(0.5, atRest: true) == "+0.5 s, subtitles later")
+    #expect(PlayerLayout.shiftValueName(0, atRest: false) == "0.0 s, subtitles in sync, press to reset")
+}
+
+@Test func everyResetPathGoesToTheRestPair() throws {
+    // Read from the source: the views need a live model.
+    let text = try playerModel()
+    let reset = try body(of: "func resetTiming(", in: text)
+    #expect(reset.contains("guard !line.atRest else { return }"))
+    #expect(reset.contains("outbox.reset(url: url, to: line, tracks: playback?.subtitles ?? [])"))
+    #expect(try body(of: "func useOriginalTiming(", in: text).contains("outbox.useOriginal(url: url)"))
+    let player = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player")
+    let read = { (name: String) in try String(contentsOf: player.appending(path: name), encoding: .utf8) }
+    let picker = try body(of: "@ViewBuilder private func timing(", in: try read("SubtitlePicker.swift"))
+    #expect(picker.components(separatedBy: "model.resetTiming(second: second)").count == 3, "tvOS and the stepper")
+    #expect(picker.contains("automaticNote(note) { leave(.original) { model.useOriginalTiming(second: second) } }"))
+    // Reset and Use original timing leave under the focus: it lands on the value (tvOS: the step beside it).
+    #expect(picker.contains("Button { leave(.reset) { model.resetTiming(second: second) } }"))
+    let leave = try body(of: "private func leave(", in: try read("SubtitlePicker.swift"))
+    #expect(leave.contains("let held = timingFocus == part\n        act()\n        guard held else { return }"))
+    #expect(leave.contains("timingFocus = .minus") && leave.contains("valueFocus += 1"))
+    let stepper = try read("PlayerControls.swift")
+    #expect(stepper.contains("let held = focus == .reset\n                        reset()\n                        if held { focus = .value }"))
+    #expect(stepper.contains(".onChange(of: focusValue) { focus = .value }"))
+    #expect(!picker.contains("set(0, true)"))
+    // The bar's quick shift, in both its places.
+    #expect(try read("PlayerControls.swift").contains("model.resetTiming(quick: true)"))
+    #expect(try read("PlayerStrip.swift").contains("reset: { model.resetTiming(quick: true) }"))
+    #expect(!(try read("PlayerStrip.swift")).contains("move(-value, true)"))
 }

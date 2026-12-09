@@ -107,6 +107,25 @@ fn mkv(
     cluster_len: usize,
     seek_head: bool,
 ) -> Vec<u8> {
+    mkv_cues(
+        info,
+        tracks,
+        attachments,
+        cluster_len,
+        seek_head,
+        Vec::new(),
+    )
+}
+
+/// [`mkv`] with more CuePoints after the video one.
+fn mkv_cues(
+    info: Vec<u8>,
+    tracks: Vec<u8>,
+    attachments: Option<Vec<u8>>,
+    cluster_len: usize,
+    seek_head: bool,
+    points: Vec<Vec<u8>>,
+) -> Vec<u8> {
     let header = em(EBML, &[eu(0x4286, 1), es(0x4282, "matroska")]);
     let cluster = em(CLUSTER, &[eu(0xE7, 0), el(0xA3, &vec![0x55; cluster_len])]);
     let mut body = vec![info, tracks];
@@ -140,16 +159,14 @@ fn mkv(
         pos += e.len() as u64;
     }
     let cues_pos = pos;
-    let cues = em(
-        CUES,
-        &[em(
-            0xBB,
-            &[
-                eu(0xB3, 0),
-                em(0xB7, &[eu(0xF7, 1), eu(0xF1, positions[body.len() - 1])]),
-            ],
-        )],
+    let video_point = em(
+        0xBB,
+        &[
+            eu(0xB3, 0),
+            em(0xB7, &[eu(0xF7, 1), eu(0xF1, positions[body.len() - 1])]),
+        ],
     );
+    let cues = em(CUES, &[vec![video_point], points].concat());
     let mut seg = Vec::new();
     if seek_head {
         let mut entries: Vec<(u32, u64)> = ids[..ids.len() - 1]
@@ -163,6 +180,212 @@ fn mkv(
     seg.extend(body.concat());
     seg.extend(cues);
     [header, el(SEGMENT, &seg)].concat()
+}
+
+/// A CuePoint at `time` ticks for each of `tracks`.
+fn cue_point(time: u64, tracks: &[u64]) -> Vec<u8> {
+    let mut kids = vec![eu(0xB3, time)];
+    kids.extend(
+        tracks
+            .iter()
+            .map(|t| em(0xB7, &[eu(0xF7, *t), eu(0xF1, 0), eu(0xB2, 1500)])),
+    );
+    em(0xBB, &kids)
+}
+
+/// A subtitle TrackEntry numbered `number`.
+fn subtitle_entry(number: u64, codec: &str, extra: Vec<Vec<u8>>) -> Vec<u8> {
+    let mut kids = vec![eu(0xD7, number)];
+    kids.extend(extra);
+    mkv_track(0x11, codec, kids)
+}
+
+/// An MKV with a video track 1, the given subtitle entries and CuePoints,
+/// and Info at a TimestampScale of `scale` ns.
+fn mkv_subtitled(scale: u64, subtitles: Vec<Vec<u8>>, points: Vec<Vec<u8>>) -> Vec<u8> {
+    let info = em(
+        INFO,
+        &[
+            eu(0x2A_D7B1, scale),
+            el(0x4489, &7_200_000.0f64.to_be_bytes()),
+        ],
+    );
+    let mut entries = vec![mkv_track(1, "V_MPEG4/ISO/AVC", vec![eu(0xD7, 1)])];
+    entries.extend(subtitles);
+    mkv_cues(info, em(TRACKS, &entries), None, 1024, true, points)
+}
+
+/// Line starts every `every` ms from `from`, `n` of them.
+fn lines(from: u64, every: u64, n: u64) -> Vec<u64> {
+    (0..n).map(|i| from + i * every).collect()
+}
+
+async fn reference(data: &[u8]) -> Option<Vec<u32>> {
+    let reader = mem(data);
+    let probed = run(&reader).await;
+    subtitle_reference(&reader, &probed, &CancellationToken::new())
+        .await
+        .ok()
+}
+
+#[tokio::test]
+async fn the_reference_is_the_plain_text_track_with_the_most_lines_from_the_cues_alone() {
+    // Track 2: 30 English lines; track 3: 40 French lines; track 4: PGS
+    // with 60 points, which is never a reference; track 5: an ASS track
+    // with 80 (typeset signs and songs), after any plain one.
+    let mut points = Vec::new();
+    for t in lines(10_000, 4_000, 30) {
+        points.push(cue_point(t, &[2]));
+    }
+    for t in lines(11_000, 3_000, 40) {
+        points.push(cue_point(t, &[3]));
+    }
+    for t in lines(500, 1_000, 60) {
+        points.push(cue_point(t, &[4]));
+    }
+    for t in lines(700, 1_500, 80) {
+        points.push(cue_point(t, &[5]));
+    }
+    let data = mkv_subtitled(
+        1_000_000,
+        vec![
+            subtitle_entry(2, "S_TEXT/UTF8", vec![es(0x22_B59C, "eng")]),
+            subtitle_entry(3, "S_TEXT/UTF8", vec![es(0x22_B59C, "fre")]),
+            subtitle_entry(4, "S_HDMV/PGS", vec![]),
+            subtitle_entry(5, "S_TEXT/ASS", vec![es(0x22_B59C, "eng")]),
+        ],
+        points,
+    );
+    let probed = run(&mem(&data)).await;
+    let numbers: Vec<_> = probed.subtitles.iter().map(|t| t.number).collect();
+    assert_eq!(numbers, [Some(2), Some(3), Some(4), Some(5)]);
+    let starts = reference(&data).await.expect("a reference");
+    let want: Vec<u32> = lines(11_000, 3_000, 40)
+        .into_iter()
+        .map(|t| t as u32)
+        .collect();
+    assert_eq!(starts, want);
+}
+
+/// WebM names its WebVTT tracks by kind: subtitles and captions are text
+/// references, descriptions are not (they carry no dialogue).
+#[tokio::test]
+async fn webm_webvtt_tracks_are_text_references_by_kind() {
+    for (codec, text) in [
+        ("D_WEBVTT/SUBTITLES", true),
+        ("D_WEBVTT/CAPTIONS", true),
+        ("D_WEBVTT/DESCRIPTIONS", false),
+    ] {
+        let points = lines(2_000, 3_000, 30)
+            .into_iter()
+            .map(|t| cue_point(t, &[2]))
+            .collect();
+        let data = mkv_subtitled(1_000_000, vec![subtitle_entry(2, codec, vec![])], points);
+        assert_eq!(reference(&data).await.is_some(), text, "{codec}");
+    }
+}
+
+#[tokio::test]
+async fn cue_times_follow_the_timestamp_scale() {
+    // 100 µs ticks: 25 lines every 2.5 s from 7 s.
+    let points = lines(70_000, 25_000, 25)
+        .into_iter()
+        .map(|t| cue_point(t, &[2]))
+        .collect();
+    let data = mkv_subtitled(
+        100_000,
+        vec![subtitle_entry(2, "S_TEXT/UTF8", vec![])],
+        points,
+    );
+    let starts = reference(&data).await.expect("a reference");
+    assert_eq!(starts.first(), Some(&7_000));
+    assert_eq!(starts.last(), Some(&(7_000 + 24 * 2_500)));
+}
+
+#[tokio::test]
+async fn forced_commentary_and_short_tracks_are_no_reference_and_hearing_impaired_comes_last() {
+    let forced = subtitle_entry(2, "S_TEXT/UTF8", vec![eu(0x55AA, 1)]);
+    let commentary = subtitle_entry(3, "S_TEXT/UTF8", vec![es(0x536E, "Director's Commentary")]);
+    let short = subtitle_entry(4, "S_TEXT/UTF8", vec![]);
+    let hearing = subtitle_entry(5, "S_TEXT/UTF8", vec![eu(0x55AB, 1)]);
+    let plain = subtitle_entry(6, "S_TEXT/UTF8", vec![]);
+    let mut points = Vec::new();
+    for t in lines(1_000, 2_000, 50) {
+        points.push(cue_point(t, &[2, 3, 5]));
+    }
+    for t in lines(1_000, 2_000, 19) {
+        points.push(cue_point(t + 500, &[4]));
+    }
+    for t in lines(1_300, 3_000, 30) {
+        points.push(cue_point(t, &[6]));
+    }
+    let only_bad = mkv_subtitled(
+        1_000_000,
+        vec![forced.clone(), commentary.clone(), short.clone()],
+        points.clone(),
+    );
+    assert_eq!(reference(&only_bad).await, None);
+    // The plain track wins over the hearing-impaired one with more lines.
+    let data = mkv_subtitled(
+        1_000_000,
+        vec![forced, commentary, short, hearing, plain],
+        points,
+    );
+    let starts = reference(&data).await.expect("a reference");
+    assert_eq!(starts.len(), 30);
+    assert_eq!(starts[0], 1_300);
+}
+
+#[tokio::test]
+async fn starts_of_one_line_merge_and_files_without_cues_or_text_have_none() {
+    // Each line twice, 40 ms apart (an ASS line in two layers).
+    let mut points = Vec::new();
+    for t in lines(5_000, 2_000, 25) {
+        points.push(cue_point(t, &[2]));
+        points.push(cue_point(t + 40, &[2]));
+    }
+    let data = mkv_subtitled(
+        1_000_000,
+        vec![subtitle_entry(2, "S_TEXT/ASS", vec![])],
+        points,
+    );
+    assert_eq!(reference(&data).await.map(|s| s.len()), Some(25));
+    // Video-only Cues, as Sintel's 2010 release (bench row 5).
+    let video_only = mkv_subtitled(
+        1_000_000,
+        vec![subtitle_entry(2, "S_TEXT/UTF8", vec![])],
+        vec![],
+    );
+    assert_eq!(reference(&video_only).await, None);
+    // An MP4 never gives one in v1.
+    assert_eq!(reference(&mp4_dv_tail(4)).await, None);
+}
+
+#[tokio::test]
+async fn cues_past_the_budget_or_with_no_seek_head_give_none() {
+    // Over 8 MiB of CuePoints: the read stops at its budget.
+    let points: Vec<Vec<u8>> = (0..450_000u64)
+        .map(|i| cue_point(1_000 + i * 10, &[2]))
+        .collect();
+    let huge = mkv_subtitled(
+        1_000_000,
+        vec![subtitle_entry(2, "S_TEXT/UTF8", vec![])],
+        points,
+    );
+    assert!(huge.len() > 8 << 20, "{}", huge.len());
+    assert_eq!(reference(&huge).await, None);
+    // No SeekHead: nothing says where the Cues are.
+    let info = em(INFO, &[eu(0x2A_D7B1, 1_000_000)]);
+    let entries = vec![
+        mkv_track(1, "V_MPEG4/ISO/AVC", vec![eu(0xD7, 1)]),
+        subtitle_entry(2, "S_TEXT/UTF8", vec![]),
+    ];
+    let points = lines(5_000, 2_000, 25)
+        .into_iter()
+        .map(|t| cue_point(t, &[2]))
+        .collect();
+    let headless = mkv_cues(info, em(TRACKS, &entries), None, 1024, false, points);
+    assert_eq!(reference(&headless).await, None);
 }
 
 fn hvcc(profile: u8, level: u8, bit_depth: u8, avg_fps_x256: u16) -> Vec<u8> {

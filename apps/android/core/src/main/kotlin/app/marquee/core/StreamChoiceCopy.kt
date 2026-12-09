@@ -321,6 +321,15 @@ object StreamChoiceCopy {
         const val FILE_COUNT = "{n} files"
         const val FILE_ONE = "1 file"
         const val LAST_TIME = "{value} last time"
+
+        /**
+         * The quiet line under the timing stepper while a track is drawn at its automatic timing
+         * (plans/2026-12-08-subtitle-auto-timing.md 6): [CONVERTED_FROM] for a frame-rate conversion, `{fps}` the
+         * subtitle's own rate (23.976, 24 or 25), else [TIMING_ADJUSTED]; [USE_ORIGINAL] its action.
+         */
+        const val TIMING_ADJUSTED = "Timing adjusted to this video"
+        const val CONVERTED_FROM = "Converted from {fps} fps"
+        const val USE_ORIGINAL = "Use original timing"
         const val SWAP_PLACE = "{language}, {n} of {total}"
         const val SWAP_KEYS = "Up and Down change the file"
 
@@ -345,9 +354,10 @@ object StreamChoiceCopy {
 
         /**
          * What screen readers say (plans/player-bar.md section 8). `{episode}` is the episode as the bar shows it;
-         * `{value}` the shift's visible text, then ", " and [PRESS_TO_RESET] only while the value is not 0 (at 0 the
-         * press does nothing); on TV ", " and [PRESS_OK_TO_ADJUST] at every value. [SMALLER] and [LARGER] are Size's
-         * minus and plus.
+         * `{value}` the shift's visible text, then ", " and [PRESS_TO_RESET] only while the value is away from its rest
+         * (the track's automatic timing, else 0; at the rest the press does nothing); on TV ", " and
+         * [PRESS_OK_TO_ADJUST] at every value. [RESETS_TO_AUTOMATIC] or [RESETS_TO_ZERO] is Reset's hint, by whether
+         * the track has an automatic timing. [SMALLER] and [LARGER] are Size's minus and plus.
          */
         object Names {
             const val AUDIO = "Audio"
@@ -365,6 +375,8 @@ object StreamChoiceCopy {
             const val VALUE_EARLIER = "{value}, subtitles earlier"
             const val VALUE_IN_SYNC = "{value}, subtitles in sync"
             const val PRESS_TO_RESET = "press to reset"
+            const val RESETS_TO_AUTOMATIC = "Resets to the automatic timing"
+            const val RESETS_TO_ZERO = "Resets to 0.0 seconds"
             const val PRESS_OK_TO_ADJUST = "press OK to adjust"
             const val SMALLER = "Smaller"
             const val LARGER = "Larger"

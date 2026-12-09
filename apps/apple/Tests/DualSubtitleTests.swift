@@ -64,14 +64,14 @@ private func source(_ name: String) throws -> String {
     let apply = try body(of: "private func apply(", in: model)
     #expect(apply.contains("if let next = choices.secondStep(auto: snapshot.autoSecondSubtitle, tracks: snapshot.subtitles, shown: secondSubtitle) {\n            selectSecondSubtitle(next)"))
     // A server move renames the second's URL too: its value goes with it.
-    #expect(apply.contains("if let shown = secondSubtitle, !snapshot.subtitles.contains(shown), let same = SubtitleMenu.same(shown, in: snapshot.subtitles) {\n            outbox.moved(from: shown.url, to: same.url)"))
+    #expect(apply.contains("if let shown = secondSubtitle, let now = SubtitleMenu.current(shown, in: snapshot.subtitles), now != shown || freed.contains(now.url) {\n            if now.url != shown.url { outbox.moved(from: shown.url, to: now.url) }"))
     // Each line's own edges and timing: the second's delay never reaches the first's.
-    #expect(try body(of: "private func watchCueEdges(", in: model).contains("PlayerLayout.cueEdges(secondCues, delay: secondDelay)"))
+    #expect(try body(of: "private func watchCueEdges(", in: model).contains("PlayerLayout.cueEdges(secondCues, delay: secondDelay, ratio: secondLine.ratio)"))
     let set = try body(of: "func setSecondDelay(", in: model)
     #expect(set.contains("guard let url = secondSubtitle?.url else { return }") && set.contains("secondDelay = seconds") && !set.contains("subtitleDelay"))
     let select = try body(of: "func selectSecondSubtitle(", in: model)
     #expect(select.contains("flushDelay()\n            secondDelay = outbox.start(track)"))
-    #expect(try body(of: "var secondText: String?", in: model).contains("WebVTT.text(at: PlayerLayout.cueTime(position: position, delay: secondDelay), in: secondCues)"))
+    #expect(try body(of: "var secondText: String?", in: model).contains("WebVTT.text(at: PlayerLayout.cueTime(position: position, delay: secondDelay, ratio: secondLine.ratio), in: secondCues)"))
 }
 
 /// DP2: the outbox sends the waiting value of one line before it takes the other's, so tuning both lines inside
@@ -294,7 +294,7 @@ private func source(_ name: String) throws -> String {
     #expect(picker.contains("if second, query.trimmingCharacters(in: .whitespaces).isEmpty { spokenRow }"))
     #expect(picker.contains("return model.playback?.subtitlesPending == true ? nil : w.spokenNotKnown"))
     let options = try body(of: "private func options(", in: picker)
-    #expect(options.contains("selected: second ? model.secondSubtitle == t : model.subtitle == t)"))
+    #expect(options.contains("selected: (second ? model.secondSubtitle : model.subtitle)?.url == t.url)"))
     #expect(options.contains("layoutRow") && options.contains("Toggle(w.onlyWhenPaused, isOn: Binding(get: { model.secondOnPause }, set: { model.setSecondOnPause($0) }))"))
     let model = try source("PlayerModel.swift")
     #expect(try body(of: "func keepSpoken(", in: model).contains("setPrefs([\"secondSubtitle\": \"audio\"])"))

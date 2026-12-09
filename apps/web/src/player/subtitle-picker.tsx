@@ -20,7 +20,7 @@ import { form } from "../form";
 import { bestOption, FITS, MATCHES, matchesLanguage, optionCount, pickerLanguages, type PickerLanguage, sameLanguage, secondLanguages, trackDetail } from "../lib/subtitles";
 import { choiceWords, languageName } from "../lib/words";
 import type { Track } from "./engine";
-import { DelayStepper } from "./delay-stepper";
+import { DelayStepper, type Timing } from "./delay-stepper";
 import { Flag } from "./flags";
 
 /** A row of the tuning foot: its words, its value and the two steps (absent at an end). */
@@ -33,7 +33,7 @@ export type SecondLine = {
   language: string | null;
   spoken: string | null;
   spokenOn: boolean;
-  timing: { value: number; set: (sec: number) => void; track: string } | null;
+  timing: Timing | null;
   layout: Tune;
   onPause: { on: boolean; set: (on: boolean) => void };
   pick: (t: SubtitleTrack | null, spoken?: boolean) => void;
@@ -60,7 +60,7 @@ export function SubtitlePicker(props: {
   setOpen: (language: string | null) => void;
   /** Timing, while a track is on; size, always. */
   /** The playing track's delay in seconds, or null when no core track plays. */
-  timing: { value: number; set: (sec: number) => void; track: string } | null;
+  timing: Timing | null;
   size: Tune;
   pick: (t: SubtitleTrack | null) => void;
   pickFile: (id: string) => void;
@@ -438,7 +438,7 @@ export function SubtitlePicker(props: {
             {/* Timing for a subtitle out of step with the speech (per track, this play only), and the profile's size;
                 on the Second line tab also its layout and Only when paused (plans/dual-subtitles.md 5.1). */}
             <div class="subp-tune">
-              <Show when={two() ? props.second.timing : props.timing}>{(d) => <DelayStepper value={d().value} set={d().set} track={d().track} />}</Show>
+              <Show when={two() ? props.second.timing : props.timing}>{(d) => <DelayStepper {...d()} />}</Show>
               <Stepper label="Size" name="Subtitle size" text={props.size.text} tune={props.size} less={["sub:smaller", "Smaller subtitles"]} more={["sub:bigger", "Larger subtitles"]} />
               <Show when={two()}>
                 <Stepper label={words.layout} name={words.layout} text={props.second.layout.text} tune={props.second.layout} less={["sub:layout:less", "Previous layout"]} more={["sub:layout:more", "Next layout"]} />

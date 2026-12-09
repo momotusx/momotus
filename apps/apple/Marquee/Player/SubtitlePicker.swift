@@ -26,6 +26,13 @@ struct TrackPickerPanel: View {
     @State private var languages: [TrackPicker.Language] = []
     /// A tab was taken off the Mac: once its languages are built, the focus lands on its chosen row.
     @State private var landOnTab = false
+    /// The timing row's controls a remote or keyboard can hold: Reset and Use original timing leave under the focus, which
+    /// then lands on the value (on tvOS, whose value is text, on the step beside it).
+    @FocusState private var timingFocus: TimingPart?
+    /// Bumped to move the stepper's focus to its value.
+    @State private var valueFocus = 0
+
+    enum TimingPart: Hashable { case minus, plus, reset, original }
     @Environment(\.metrics) private var metrics
 
     typealias Row = TrackPicker.Row
@@ -409,7 +416,7 @@ struct TrackPickerPanel: View {
                         ForEach(Array(l.tracks.enumerated()), id: \.element.url) { i, t in
                             optionRow(
                                 id: i, title: SubtitleMenu.title(t), detail: SubtitleMenu.detail(t, max: 40, release: model.nameShown),
-                                selected: second ? model.secondSubtitle == t : model.subtitle == t)
+                                selected: (second ? model.secondSubtitle : model.subtitle)?.url == t.url)
                         }
                     }
                     // The tuning foot: the line's timing while its track is on (the second's also when the Spoken
@@ -417,14 +424,14 @@ struct TrackPickerPanel: View {
                     // redraw the lines at once.
                     if second {
                         if let url = model.secondSubtitle?.url, l.tracks.contains(where: { $0.url == url }) {
-                            timing({ model.secondDelay }, track: url) { model.setSecondDelay($0, spoken: $1) }
+                            timing({ model.secondDelay }, track: url, second: true) { model.setSecondDelay($0, spoken: $1) }
                         }
                         layoutRow
                         Toggle(w.onlyWhenPaused, isOn: Binding(get: { model.secondOnPause }, set: { model.setSecondOnPause($0) }))
                             .textFont(Theme.type.callout, weight: .semibold, relativeTo: .callout)
                             .frame(minHeight: Theme.minTarget)
                     } else if let key = model.timingKey, chosen == l.language {
-                        timing({ model.subtitleDelay }, track: key) { model.setSubtitleDelay($0, spoken: $1) }
+                        timing({ model.subtitleDelay }, track: key, second: false) { model.setSubtitleDelay($0, spoken: $1) }
                     }
                 }
             }
@@ -432,8 +439,10 @@ struct TrackPickerPanel: View {
         }
     }
 
-    /// A line's Timing row. `value` is read at each step, so a hold moves on from where the last step left it.
-    @ViewBuilder private func timing(_ value: @escaping () -> Double, track: String, set: @escaping (Double, Bool) -> Void) -> some View {
+    /// A line's Timing row, then its quiet line while it sits at the track's automatic timing. `value` is read at each
+    /// step, so a hold moves on from where the last step left it.
+    @ViewBuilder private func timing(_ value: @escaping () -> Double, track: String, second: Bool, set: @escaping (Double, Bool) -> Void) -> some View {
+        let line = second ? model.secondLine : model.subtitleLine
         #if os(tvOS)
         // A remote: the three steps as buttons, as the old menu had them.
         HStack(spacing: Theme.Space.s) {
@@ -441,22 +450,68 @@ struct TrackPickerPanel: View {
             Button { set(PlayerLayout.nudge(value(), by: -PlayerLayout.subtitleStep), true) } label: {
                 Label("\u{2212}0.1 s", glyph: "minus")
             }
+            .focused($timingFocus, equals: .minus)
             Button { set(PlayerLayout.nudge(value(), by: PlayerLayout.subtitleStep), true) } label: {
                 Label("+0.1 s", glyph: "plus")
             }
-            if value() != 0 {
-                Button { set(0, true) } label: { Label("Reset", glyph: "rotate-ccw") }
+            .focused($timingFocus, equals: .plus)
+            if line.resetHint != nil {
+                Button { leave(.reset) { model.resetTiming(second: second) } } label: { Label("Reset", glyph: "rotate-ccw") }
+                    .focused($timingFocus, equals: .reset)
             }
         }
         .buttonStyle(PillButtonStyle())
         #else
         // Its keys only when it is focused on purpose (a click, Tab): the panel's rows keep the arrows.
-        SubtitleTimingStepper(value: value(), track: track, takesFocus: false) { by, spoken in
+        SubtitleTimingStepper(value: value(), track: track, takesFocus: false, focusValue: valueFocus, resetHint: line.resetHint) { by, spoken in
             set(PlayerLayout.nudge(value(), by: by), spoken)
         } reset: {
-            set(0, true)
+            model.resetTiming(second: second)
         }
         #endif
+        if let note = line.note {
+            automaticNote(note) { leave(.original) { model.useOriginalTiming(second: second) } }
+        }
+    }
+
+    /// Reset or Use original timing, which leave with the change they make: a focus they held lands on the value.
+    private func leave(_ part: TimingPart, _ act: () -> Void) {
+        let held = timingFocus == part
+        act()
+        guard held else { return }
+        #if os(tvOS)
+        timingFocus = .minus
+        #else
+        valueFocus += 1
+        #endif
+    }
+
+    /// The quiet line under the stepper (plans/2026-12-08-subtitle-auto-timing.md section 6): what the automatic
+    /// timing did, and Use original timing beside it, or under it when both do not fit (large text).
+    private func automaticNote(_ note: String, original: @escaping () -> Void) -> some View {
+        let text = Text(note).textFont(Theme.type.caption, relativeTo: .caption).foregroundStyle(Theme.Palette.muted)
+        let button = Button(w.bar.useOriginal, action: original)
+            .focused($timingFocus, equals: .original)
+            #if os(tvOS)
+            .buttonStyle(PillButtonStyle())
+            #else
+            .buttonStyle(.plain)
+            .textFont(Theme.type.caption, weight: .semibold, relativeTo: .caption)
+            .foregroundStyle(Theme.Palette.key)
+            .frame(minHeight: Theme.minTarget)
+            .contentShape(Rectangle())
+            #endif
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                text.fixedSize()
+                Spacer(minLength: 8)
+                button.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                text.fixedSize(horizontal: false, vertical: true)
+                button
+            }
+        }
     }
 
     /// Layout: Stacked, Split, One box, stepped as a value in words (plans/dual-subtitles.md 5.1).

@@ -35,10 +35,12 @@ import app.marquee.core.client.CoreClient
 import app.marquee.core.client.CoreJson
 import app.marquee.core.model.SubtitleLayout
 import app.marquee.core.model.SubtitleSize
+import app.marquee.core.model.SubtitleTiming
 import app.marquee.core.views.PlaybackView
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
 import app.marquee.player.LOADING_TAG
+import app.marquee.player.LineTiming
 import app.marquee.player.PhoneSubtitleSheet
 import app.marquee.player.PlaybackController
 import app.marquee.player.SEARCH_LANGUAGES
@@ -237,11 +239,12 @@ class PhoneSubtitleSheetTest {
                     onPick = {},
                     onDone = {},
                     modifier = Modifier.width(420.dp).fillMaxHeight(),
-                    timing = delay,
+                    timing = LineTiming(delay),
                     onDelay = {
                         delays += it
                         delay = it
                     },
+                    onReset = { delay = 0L },
                 )
             }
         }
@@ -260,14 +263,58 @@ class PhoneSubtitleSheetTest {
         assertEquals(7, held.size, "repeats while held: $held")
         assertEquals((1..held.size).map { 400L - 300L * it }, held)
         // Reset shows while the delay is not 0, and puts it back.
-        compose.onNodeWithText("Reset").performClick()
+        compose.onNodeWithContentDescription("Reset, Resets to 0.0 seconds").performClick()
         compose.onNodeWithText("0.0 s").assertExists()
-        compose.onNodeWithText("Reset").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Reset, Resets to 0.0 seconds").assertDoesNotExist()
         // The delay itself resets it too.
         compose.onNodeWithContentDescription("Plus 0.1 seconds").performClick()
         compose.onNodeWithText("+0.1 s").assertExists()
         compose.onNodeWithContentDescription("Timing").performClick()
         compose.onNodeWithText("0.0 s").assertExists()
+    }
+
+    @Test
+    fun `at its automatic timing the delay has a quiet line with Use original timing, and Reset goes back to it`() {
+        val auto = SubtitleTiming(ratio = 1f, offsetMs = 1_950)
+        var line by mutableStateOf(LineTiming(1_950, 1f, auto))
+        var originals = 0
+        compose.setContent {
+            MarqueeTheme(Form.Phone) {
+                PhoneSubtitleSheet(
+                    rows,
+                    "en",
+                    {},
+                    onPick = {},
+                    onDone = {},
+                    modifier = Modifier.width(420.dp).fillMaxHeight(),
+                    timing = line,
+                    onDelay = { line = line.copy(delayMs = it) },
+                    onReset = { line = LineTiming(1_950, 1f, auto) },
+                    onOriginal = {
+                        originals++
+                        line = LineTiming(0, 1f, auto)
+                    },
+                )
+            }
+        }
+        compose.onNodeWithText("+1.95 s").assertExists()
+        compose.onNodeWithText("Timing adjusted to this video").assertExists()
+        compose.onNodeWithContentDescription("Reset, Resets to the automatic timing").assertDoesNotExist()
+        // At the rest a press on the delay does nothing.
+        compose.onNodeWithContentDescription("Timing").performClick()
+        compose.onNodeWithText("+1.95 s").assertExists()
+        // On a landscape phone it sits below the fold; the tuning foot scrolls, so all of its 48 dp come into view.
+        val original = compose.onNodeWithText("Use original timing").performScrollTo()
+        val shown = original.fetchSemanticsNode().boundsInRoot
+        assertTrue(shown.height >= 48 * compose.activity.resources.displayMetrics.density - 1f, "clipped: $shown")
+        original.performClick()
+        compose.runOnIdle { assertEquals(1, originals) }
+        compose.onNodeWithText("0.0 s").assertExists()
+        compose.onNodeWithText("Timing adjusted to this video").assertDoesNotExist()
+        // Away from the rest, a press moves it off and Reset brings back the automatic timing and its line.
+        compose.onNodeWithContentDescription("Reset, Resets to the automatic timing").performClick()
+        compose.onNodeWithText("+1.95 s").assertExists()
+        compose.onNodeWithText("Timing adjusted to this video").assertExists()
     }
 
     @Test
@@ -432,7 +479,7 @@ class PhoneSubtitleSheetTest {
                 spoken = "fr",
                 spokenOn = false,
                 pending = false,
-                timing = 0L,
+                timing = LineTiming(0L),
                 layout = SubtitleLayout.Stacked,
                 onPause = false,
                 onPick = { second += it },

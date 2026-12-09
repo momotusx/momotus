@@ -26,6 +26,7 @@ mod file;
 #[cfg(not(target_arch = "wasm32"))]
 mod store;
 // webOS uses only its detection: the player fetches a playlist itself.
+mod align;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 mod manifest;
 #[cfg(all(target_arch = "wasm32", feature = "selftest"))]
@@ -38,6 +39,7 @@ mod torrent_support;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
+pub use align::{Verdict, decide, known_ratio, line_starts};
 pub use subtitles::to_vtt;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -76,7 +78,8 @@ use std::net::{IpAddr, SocketAddr};
 #[cfg(not(target_arch = "wasm32"))]
 use std::pin::Pin;
 #[cfg(not(target_arch = "wasm32"))]
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 #[cfg(not(target_arch = "wasm32"))]
 use std::task::{Context, Poll};
@@ -119,6 +122,9 @@ pub enum Upstream {
 struct Subtitle {
     lang: String,
     origin: Origin,
+    /// Its automatic timing was started: once per track and playback, by
+    /// the first answer with cues.
+    timed: Arc<AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -215,6 +221,7 @@ struct Playback {
     subtitles: Mutex<Vec<Subtitle>>,
     /// Told when a subtitle could not be served (`SubtitleSlot::on_trouble`).
     trouble: Mutex<Option<Reporter>>,
+    timing: Timing,
     /// File offsets of `hev1` and `dvhe` types and the types they are
     /// served as, found by the first body of a file (`relabels`).
     relabel: tokio::sync::OnceCell<Scan>,
@@ -366,6 +373,41 @@ pub enum SubtitleTrouble {
 }
 
 type Reporter = Arc<dyn Fn(&str, SubtitleTrouble) + Send + Sync>;
+
+/// Hears a subtitle's automatic timing: its URL, the ratio and the offset
+/// in ms that map its times onto the playing file's
+/// (plans/2026-12-08-subtitle-auto-timing.md 5).
+type TimingReporter = Arc<dyn Fn(&str, f64, i32) + Send + Sync>;
+
+/// What the playing file's subtitles are timed against.
+#[derive(Clone)]
+enum Reference {
+    /// The runtime is still looking.
+    Pending,
+    /// There is none for this playback.
+    Absent,
+    /// When the reference's lines start, in ms.
+    Ready(Arc<Vec<u32>>),
+}
+
+/// The automatic timing of one playback's subtitles.
+struct Timing {
+    reference: tokio::sync::watch::Sender<Reference>,
+    report: Mutex<Option<TimingReporter>>,
+    /// A subtitle was served converted: the runtime looks for a reference
+    /// only then, so plays without subtitles do no such work.
+    served: tokio::sync::watch::Sender<bool>,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            reference: tokio::sync::watch::Sender::new(Reference::Pending),
+            report: Mutex::default(),
+            served: tokio::sync::watch::Sender::new(false),
+        }
+    }
+}
 
 impl Playback {
     fn release(&self) {
@@ -664,6 +706,7 @@ impl StreamServer {
                     released: CancellationToken::new(),
                     subtitles: Mutex::default(),
                     trouble: Mutex::default(),
+                    timing: Timing::default(),
                     relabel: Default::default(),
                     fault: Mutex::default(),
                     waits: Arc::default(),
@@ -845,6 +888,7 @@ impl StreamServer {
             released: CancellationToken::new(),
             subtitles: Mutex::default(),
             trouble: Mutex::default(),
+            timing: Timing::default(),
             relabel: Default::default(),
             fault: Mutex::default(),
             waits: Arc::default(),
@@ -1078,6 +1122,7 @@ impl Lease {
     pub fn subtitles(&self) -> SubtitleSlot {
         SubtitleSlot {
             playback: Arc::downgrade(&self.playback),
+            shared: Arc::downgrade(&self.shared),
             base: format!("http://{}/sub/{}", self.shared.addr(), self.token),
         }
     }
@@ -1225,6 +1270,7 @@ impl Drop for Lease {
 #[derive(Clone)]
 pub struct SubtitleSlot {
     playback: Weak<Playback>,
+    shared: Weak<Shared>,
     base: String,
 }
 
@@ -1261,6 +1307,7 @@ impl SubtitleSlot {
         let subtitle = Subtitle {
             lang: lang.to_owned(),
             origin,
+            timed: Arc::default(),
         };
         let mut subtitles = lock(&playback.subtitles);
         let id = match subtitles.iter().position(|s| *s == subtitle) {
@@ -1282,6 +1329,95 @@ impl SubtitleSlot {
             *lock(&playback.trouble) = Some(Arc::new(report));
         }
     }
+
+    /// `report` hears every subtitle the reference times: its URL, then the
+    /// ratio and offset (ms) that map its times onto the file's. A subtitle
+    /// that fits, or that has no clear answer, is never reported.
+    pub fn on_timing(&self, report: impl Fn(&str, f64, i32) + Send + Sync + 'static) {
+        if let Some(playback) = self.playback.upgrade() {
+            *lock(&playback.timing.report) = Some(Arc::new(report));
+        }
+    }
+
+    /// The reference the subtitles are timed against: when the file's own
+    /// lines start, in ms, or `None` when there is none. Subtitles served
+    /// before it came are timed now.
+    pub fn set_reference(&self, starts: Option<Vec<u32>>) {
+        if let Some(playback) = self.playback.upgrade() {
+            playback.timing.reference.send_replace(match starts {
+                Some(starts) => Reference::Ready(Arc::new(starts)),
+                None => Reference::Absent,
+            });
+        }
+    }
+
+    /// True once a subtitle of this playback was served converted; false
+    /// once the playback is released first.
+    pub fn served(&self) -> impl Future<Output = bool> + Send + 'static {
+        let watch = self
+            .playback
+            .upgrade()
+            .map(|p| (p.timing.served.subscribe(), p.released.clone()));
+        async move {
+            let Some((mut served, released)) = watch else {
+                return false;
+            };
+            matches!(
+                released.run_until_cancelled(served.wait_for(|s| *s)).await,
+                Some(Ok(_))
+            )
+        }
+    }
+
+    /// When the lines of the track `add` gave as `url` start (`line_starts`),
+    /// fetched without telling `on_trouble` or timing it: for a reference
+    /// made of tracks nobody picked. `None` when it cannot be had.
+    pub async fn starts(&self, url: &str) -> Option<Vec<u32>> {
+        let id = url.strip_prefix(&self.base)?.strip_prefix('/')?;
+        let id = parse_id(id.split('/').next()?)?;
+        let playback = self.playback.upgrade()?;
+        let shared = self.shared.upgrade()?;
+        let subtitle = lock(&playback.subtitles).get(id).cloned()?;
+        let vtt = fetch_vtt(&shared, &playback, subtitle).await?.ok()?;
+        Some(line_starts(&vtt))
+    }
+}
+
+/// Starts the automatic timing of the subtitle served as `vtt` at `track`,
+/// once per playback (`timed`): when the reference is there (now or when it
+/// comes), a clear map is reported.
+fn time(playback: &Arc<Playback>, timed: &AtomicBool, track: String, vtt: &str) {
+    playback.timing.served.send_replace(true);
+    if timed.load(Ordering::Relaxed) {
+        return;
+    }
+    // An answer with no lines (a fetch that gave an empty file) leaves the
+    // timing to the next one.
+    let starts = line_starts(vtt);
+    if starts.is_empty() || timed.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let mut reference = playback.timing.reference.subscribe();
+    let released = playback.released.clone();
+    let playback = Arc::downgrade(playback);
+    mq_rt::spawn(async move {
+        let found = released
+            .run_until_cancelled(reference.wait_for(|r| !matches!(r, Reference::Pending)))
+            .await;
+        let Some(Ok(found)) = found else { return };
+        let Reference::Ready(reference) = found.clone() else {
+            return;
+        };
+        drop(found);
+        if let Verdict::Fixed { ratio, offset_ms } = decide(&reference, &starts) {
+            let report = playback
+                .upgrade()
+                .and_then(|p| lock(&p.timing.report).clone());
+            if let Some(report) = report {
+                report(&track, ratio, offset_ms);
+            }
+        }
+    });
 }
 
 /// A route id: decimal, no sign, no leading zero.
@@ -1466,6 +1602,30 @@ async fn subtitle_vtt(shared: &Shared, token: &str, id: &str) -> Option<String> 
         shared.addr(),
         sanitize(&subtitle.lang)
     );
+    let timed = subtitle.timed.clone();
+    let vtt = fetch_vtt(shared, &playback, subtitle).await?;
+    if let Ok(vtt) = &vtt {
+        time(&playback, &timed, track.clone(), vtt);
+    }
+    let vtt = vtt.unwrap_or_else(|trouble| {
+        let report = lock(&playback.trouble).clone();
+        if let Some((report, trouble)) = report.zip(trouble) {
+            report(&track, trouble);
+        }
+        // An empty track, never an error: a player that meets an error on a
+        // subtitle may stop or fail over the video.
+        EMPTY_VTT.to_owned()
+    });
+    Some(vtt)
+}
+
+/// `subtitle`'s file as UTF-8 WebVTT, or what kept it (`None` inside: its
+/// source said it already); `None` once the playback was released.
+async fn fetch_vtt(
+    shared: &Shared,
+    playback: &Playback,
+    subtitle: Subtitle,
+) -> Option<Result<String, Option<SubtitleTrouble>>> {
     let read =
         |bytes: &[u8]| to_vtt(bytes, &subtitle.lang).ok_or(Some(SubtitleTrouble::Unreadable));
     // Release ends the fetch too. `Err(None)`: its source said it already.
@@ -1496,15 +1656,6 @@ async fn subtitle_vtt(shared: &Shared, token: &str, id: &str) -> Option<String> 
             Some(None) => Err(None),
         },
     };
-    let vtt = vtt.unwrap_or_else(|trouble| {
-        let report = lock(&playback.trouble).clone();
-        if let Some((report, trouble)) = report.zip(trouble) {
-            report(&track, trouble);
-        }
-        // An empty track, never an error: a player that meets an error on a
-        // subtitle may stop or fail over the video.
-        EMPTY_VTT.to_owned()
-    });
     Some(vtt)
 }
 

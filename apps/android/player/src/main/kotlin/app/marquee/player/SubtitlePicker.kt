@@ -229,8 +229,10 @@ fun PhoneSubtitleSheet(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     note: String? = null,
-    timing: Long? = null,
+    timing: LineTiming? = null,
     onDelay: (Long) -> Unit = {},
+    onReset: () -> Unit = {},
+    onOriginal: () -> Unit = {},
     textSize: SubtitleSize = SubtitleSize.Medium,
     onSize: (SubtitleSize) -> Unit = {},
     /** The second line while one can be on (the switch shows then); null otherwise. */
@@ -331,12 +333,12 @@ fun PhoneSubtitleSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (tab.second && second != null) {
-                            second.timing?.let { TimingRow(it, second.onDelay) }
+                            second.timing?.let { TimingRow(it, second.onDelay, second.onReset, second.onOriginal) }
                             SizeRow(textSize, onSize)
                             LayoutRow(second.layout, second.onLayout)
                             PausedRow(second.onPause, second.onPauseChange)
                         } else {
-                            if (timing != null) TimingRow(timing, onDelay)
+                            if (timing != null) TimingRow(timing, onDelay, onReset, onOriginal)
                             SizeRow(textSize, onSize)
                         }
                     }
@@ -360,7 +362,7 @@ class SecondLine(
     val spokenOn: Boolean,
     /** The core still lists subtitles: the spoken language may yet be known. */
     val pending: Boolean,
-    val timing: Long?,
+    val timing: LineTiming?,
     val layout: SubtitleLayout,
     val onPause: Boolean,
     val onPick: (String) -> Unit,
@@ -369,6 +371,10 @@ class SecondLine(
     val onDelay: (Long) -> Unit,
     val onLayout: (SubtitleLayout) -> Unit,
     val onPauseChange: (Boolean) -> Unit,
+    /** Reset on its Timing row: back to the track's automatic timing, else 0. */
+    val onReset: () -> Unit = {},
+    /** "Use original timing" under its Timing row. */
+    val onOriginal: () -> Unit = {},
 )
 
 /**
@@ -389,7 +395,7 @@ fun PlaybackController.secondLine(
         spoken = spokenLanguage,
         spokenOn = spokenOn,
         pending = subtitlesPending,
-        timing = secondDelayMs.takeIf { rows.any { it.selected && it.id != TRACK_OFF } },
+        timing = secondTiming.takeIf { rows.any { it.selected && it.id != TRACK_OFF } },
         layout = subtitleLayout,
         onPause = secondOnPause,
         onPick = { selectSecond(it) },
@@ -405,6 +411,8 @@ fun PlaybackController.secondLine(
         onDelay = ::setSecondDelay,
         onLayout = onLayout,
         onPauseChange = onPause,
+        onReset = { resetTiming(second = true) },
+        onOriginal = { useOriginalTiming(second = true) },
     )
 }
 
@@ -796,8 +804,10 @@ fun TvSubtitlePicker(
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
     note: String? = null,
-    timing: Long? = null,
+    timing: LineTiming? = null,
     onDelay: (Long) -> Unit = {},
+    onReset: () -> Unit = {},
+    onOriginal: () -> Unit = {},
     textSize: SubtitleSize = SubtitleSize.Medium,
     onSize: (SubtitleSize) -> Unit = {},
     /** The second line while one can be on (the switch shows then); null otherwise. */
@@ -832,6 +842,8 @@ fun TvSubtitlePicker(
                     note,
                     timing,
                     onDelay,
+                    onReset,
+                    onOriginal,
                     textSize,
                     onSize,
                     second,
@@ -861,8 +873,10 @@ private fun RowScope.TvColumns(
     onQuery: (String) -> Unit,
     onPick: (String) -> Unit,
     note: String?,
-    timing: Long?,
+    timing: LineTiming?,
     onDelay: (Long) -> Unit,
+    onReset: () -> Unit,
+    onOriginal: () -> Unit,
     textSize: SubtitleSize,
     onSize: (SubtitleSize) -> Unit,
     second: SecondLine?,
@@ -1072,7 +1086,7 @@ private fun RowScope.TvColumns(
         if (tab.second && second != null && (preview != null || footOnly)) {
             // Down chains Timing, Size, Layout, then Only when paused, whose Down stays (plans/dual-subtitles.md 5.3).
             Column(if (footOnly) Modifier.focusRequester(into) else Modifier) {
-                second.timing?.let { TimingRow(it, second.onDelay, foot) }
+                second.timing?.let { TimingRow(it, second.onDelay, second.onReset, second.onOriginal, foot) }
                 SizeRow(textSize, onSize, foot, first = left)
                 LayoutRow(second.layout, second.onLayout, foot, first = left)
                 PausedRow(
@@ -1087,7 +1101,7 @@ private fun RowScope.TvColumns(
                 )
             }
         } else if (preview != null) {
-            if (timing != null) TimingRow(timing, onDelay, foot)
+            if (timing != null) TimingRow(timing, onDelay, onReset, onOriginal, foot)
             SizeRow(
                 textSize,
                 onSize,

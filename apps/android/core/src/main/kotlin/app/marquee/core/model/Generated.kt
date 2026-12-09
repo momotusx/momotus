@@ -2113,6 +2113,13 @@ enum class SubtitleSize(
     object Serializer : FallbackEnumSerializer<SubtitleSize>("SubtitleSize", SubtitleSize.entries, SubtitleSize::wire, Unknown)
 }
 
+/** The automatic timing of a subtitle track: its times map onto the playing file's at `t * ratio + offsetMs` (plans/2026-12-08-subtitle-auto-timing.md). */
+@Serializable
+data class SubtitleTiming(
+    val ratio: Float,
+    val offsetMs: Int,
+)
+
 @Serializable
 data class SubtitleTrack(
     val url: String,
@@ -2138,8 +2145,12 @@ data class SubtitleTrack(
     val hashMatch: Boolean = false,
     /** The frame rate it was made for, set only when one of it and the playing file's is PAL (25) and the other is not: show "Made for 25 fps". */
     val madeForFps: Float? = null,
-    /** The delay the viewer last set for this track on this version and video, in ms (positive shows the text later): the stepper starts there. 0 when none. */
+    /** The delay the track is drawn with, in ms (positive shows the text later): the one the viewer last set for this track on this version and video, else its automatic `timing`'s, else 0. The stepper starts there. */
     val delayMs: Int = 0,
+    /** The ratio its times are drawn with, `t * ratio + delayMs`: the remembered one, else the automatic `timing`'s, else 1. */
+    val ratio: Float = 1f,
+    /** How the playing file's own subtitles time this track, when it needs a change: what Reset returns to. Null when it fits, was not checked or had no clear answer. */
+    val timing: SubtitleTiming? = null,
     /** The release text the addon names for the track (its label, file name or release name), for a detail line; null when it names none. */
     val release: String? = null,
 )
