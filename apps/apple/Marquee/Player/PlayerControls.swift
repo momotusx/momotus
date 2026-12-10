@@ -879,10 +879,6 @@ struct PlayerControls: View {
         return VersionWords.cell(row.quality)
     }
 
-    private func speedText(_ speed: Float) -> String {
-        speed == speed.rounded() ? "\(Int(speed))x" : "\(speed)x"
-    }
-
     private func timecode(_ seconds: Double) -> String {
         clock(ms: Int64(max(0, seconds.isFinite ? seconds : 0) * 1000))
     }
@@ -1086,3 +1082,8 @@ struct SubtitleTimingStepper: View {
     }
 }
 #endif
+
+/// A speed as the player says it: "2x", "1.5x".
+func speedText(_ speed: Float) -> String {
+    speed == speed.rounded() ? "\(Int(speed))x" : "\(speed)x"
+}

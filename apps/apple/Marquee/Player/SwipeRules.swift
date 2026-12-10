@@ -104,6 +104,16 @@ enum SwipeRules {
         abs(set - before) >= 1.0 / 16
     }
 
+    /// The speeds a hold steps through as the finger slides across (plans/hold-to-speed.md 3.4), 2x at rest.
+    static let holdSpeeds: [Float] = [1.5, 2, 3, 4]
+
+    /// The speed a hold plays at `dx` across from where it began: one step per `step`, truncated so jitter never moves
+    /// it, and never over `max`, the most the playback path holds.
+    static func holdSpeed(dx: CGFloat, step: CGFloat, max: Float) -> Float {
+        let index = Swift.min(Swift.max(1 + Int(dx / step), 0), holdSpeeds.count - 1)
+        return Swift.min(holdSpeeds[index], max)
+    }
+
     /// The share of the height a swipe travels for the whole range (VLC's factor 1.25).
     private static let sweep: CGFloat = 0.8
 }

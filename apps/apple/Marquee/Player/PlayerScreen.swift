@@ -74,6 +74,9 @@ struct PlayerScreen: View {
     /// The double tap's answer: the side, and a count so a second one restarts it.
     @State private var seekForward: Bool?
     @State private var seekTaps = 0
+    /// A hold (plans/hold-to-speed.md): the rate it puts back when the finger lifts, and the one it plays at now.
+    @State private var heldRate: Float?
+    @State private var holdRate: Float?
     #endif
     /// A zap holds this player (plans/zap.md 2.3): Versions and Episodes leave, and a play that does not start zaps on.
     /// The zap screen's next zap, which takes this player's place; none over a film brought back from Picture in Picture.
@@ -149,6 +152,7 @@ struct PlayerScreen: View {
                             .exclusively(before: TapGesture().onEnded { touched(toggle: true) })
                     )
                     .gesture(levelSwipe)
+                    .gesture(holdGesture)
                     #endif
                     // With the controls hidden, VoiceOver finds one element that brings them back.
                     .accessibilityElement()
@@ -162,6 +166,12 @@ struct PlayerScreen: View {
                     LevelIndicator(levels: levels)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: levels.side == .brightness ? .leading : .trailing)
                         .padding(.horizontal, 40)
+                        .transition(.opacity)
+                }
+                if let holdRate {
+                    HoldPill(rate: holdRate)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .padding(.top, 24)
                         .transition(.opacity)
                 }
                 if let forward = seekForward {
@@ -236,6 +246,11 @@ struct PlayerScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: levels.shown ? 0.18 : 0.26), value: levels.shown)
         .sensoryFeedback(.impact(weight: .light), trigger: levels.ends)
+        // A hold: a firm tap as it begins, a tick at each new speed, nothing as it ends.
+        .sensoryFeedback(trigger: holdRate) { old, new in
+            guard new != nil else { return nil }
+            return old == nil ? .impact(weight: .medium) : .selection
+        }
         .task(id: seekTaps) {
             guard seekForward != nil else { return }
             do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
@@ -593,6 +608,31 @@ struct PlayerScreen: View {
                 levels.end()
                 keeper.ended()
                 volume.swipeEnded()
+            })
+    }
+
+    private var holdGesture: HoldSpeed {
+        HoldSpeed(
+            enabled: swipesOn && model.strip == nil, allowed: model.playingNow, size: swipeArea,
+            bands: SwipeRules.bands(safeTop: safeTop, safeBottom: safeBottom),
+            onStart: {
+                heldRate = model.rate
+                holdRate = 2
+                model.rate = 2
+                withAnimation(Theme.Motion.panel) { controls = false }
+            },
+            onMove: { dx in
+                // ponytail: 2x is the most this player offers: the engine caps video there, AVPlayer's fast forward
+                // being unstable above it (AetherEngine#39); 3x and 4x come with an engine that holds them.
+                let to = SwipeRules.holdSpeed(dx: dx, step: 48, max: 2)
+                guard to != holdRate else { return }
+                holdRate = to
+                model.rate = to
+            },
+            onEnd: {
+                if let heldRate { model.rate = heldRate }
+                heldRate = nil
+                holdRate = nil
             })
     }
 

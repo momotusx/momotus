@@ -86,6 +86,72 @@ struct LevelSwipe: UIGestureRecognizerRepresentable {
     }
 }
 
+/// A hold on the picture (plans/hold-to-speed.md): direct touches, one finger, outside the bands, only while `allowed`.
+/// It begins after the long press time with the finger still near its down, so a swipe or a tap that moved first never
+/// becomes one; once it begins UIKit keeps the pan and the taps from firing for it. A second finger ends it.
+struct HoldSpeed: UIGestureRecognizerRepresentable {
+    var enabled: Bool
+    /// Whether a hold may begin now: only while playing.
+    var allowed: Bool
+    var size: CGSize
+    var bands: SwipeRules.Bands
+    var onStart: () -> Void
+    /// How far across the finger is from where the hold began.
+    var onMove: (CGFloat) -> Void
+    var onEnd: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(converter: converter) }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let press = UILongPressGestureRecognizer()
+        press.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        press.delegate = context.coordinator
+        return press
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        recognizer.isEnabled = enabled
+        context.coordinator.hold = self
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        let run = context.coordinator
+        let x = context.converter.localLocation.x
+        switch recognizer.state {
+        case .began:
+            run.on = true
+            run.from = x
+            onStart()
+        case .changed:
+            guard run.on else { return }
+            if recognizer.numberOfTouches > 1 {
+                run.on = false
+                onEnd()
+                return
+            }
+            onMove(x - run.from)
+        default:
+            if run.on { onEnd() }
+            run.on = false
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        let converter: CoordinateSpaceConverter
+        var hold: HoldSpeed?
+        /// A hold under way, and where across it began.
+        var on = false
+        var from: CGFloat = 0
+
+        init(converter: CoordinateSpaceConverter) { self.converter = converter }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let hold, hold.allowed, recognizer.numberOfTouches == 1 else { return false }
+            return SwipeRules.side(start: converter.localLocation, size: hold.size, bands: hold.bands) != nil
+        }
+    }
+}
+
 /// The system volume, read from the audio session and set through an `MPVolumeView`'s slider (public classes, the
 /// way VLC and Infuse do it). The view in the window also keeps the system's volume HUD away, so the player answers
 /// the hardware buttons itself. A set that does not take turns the swipe off for the play (3.3).
@@ -397,6 +463,35 @@ struct LevelIndicator: View {
 }
 
 /// The double-tap answer, as Android draws it: a 96 pt circle at 40 percent black, two chevrons and "10 seconds".
+/// The answer to a hold (plans/hold-to-speed.md 3.6): a capsule at 40 percent black, two chevrons and the speed, and
+/// under them how to change it. Assistive tech cannot start a hold, so it is not read.
+struct HoldPill: View {
+    let rate: Float
+
+    var body: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 4) {
+                HStack(spacing: 0) {
+                    Glyph("chevron-right", size: 18)
+                    Glyph("chevron-right", size: 18)
+                }
+                Text(speedText(rate))
+                    .textFont(Theme.type.callout, weight: .semibold, relativeTo: .callout)
+            }
+            Text("Slide to change")
+                .textFont(Theme.type.caption, relativeTo: .caption)
+                .opacity(0.7)
+        }
+        .lineLimit(1)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(Capsule().fill(.black.opacity(0.4)))
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
 struct SeekHint: View {
     let forward: Bool
 
