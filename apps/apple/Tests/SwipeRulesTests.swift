@@ -156,3 +156,15 @@ private let bands = SwipeRules.Bands(left: 24, top: 32, right: 24, bottom: 32)
     #expect(try body(of: "private func autoHide()", in: screen).contains("!menuOpen"))
     #expect(PlayerLayout.menuHolds(openedAt: .now, now: .now))
 }
+
+@Test func aHoldStepsOneSpeedPer48AcrossTwiceAtRestTruncatedAndCapped() {
+    #expect(SwipeRules.holdSpeed(dx: 0, step: 48, max: 4) == 2)
+    // Jitter under a step never moves it.
+    #expect(SwipeRules.holdSpeed(dx: 47, step: 48, max: 4) == 2)
+    #expect(SwipeRules.holdSpeed(dx: -47, step: 48, max: 4) == 2)
+    #expect(SwipeRules.holdSpeed(dx: 48, step: 48, max: 4) == 3)
+    #expect(SwipeRules.holdSpeed(dx: 900, step: 48, max: 4) == 4)
+    #expect(SwipeRules.holdSpeed(dx: -900, step: 48, max: 4) == 1.5)
+    // The player's cap: never over what the playback path holds.
+    #expect(SwipeRules.holdSpeed(dx: 900, step: 48, max: 2) == 2)
+}

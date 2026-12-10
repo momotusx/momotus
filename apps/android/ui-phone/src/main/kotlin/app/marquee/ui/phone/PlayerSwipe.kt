@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -28,11 +29,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import app.marquee.core.client.CoreLog
 import app.marquee.design.Icons
 import app.marquee.design.MqIcon
+import app.marquee.design.MqText
+import app.marquee.design.TextRole
+import app.marquee.player.speedText
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -100,6 +105,15 @@ internal fun reachedEnd(
     after: Float,
 ): Boolean = before != after && (after == 0f || after == 1f)
 
+/** The speeds a hold steps through as the finger slides across (plans/hold-to-speed.md 3.4): 2x at rest. */
+internal val HOLD_SPEEDS = listOf(1.5f, 2f, 3f, 4f)
+
+/** The speed a hold plays at [dx] across from where it began: one step per [step], truncated so jitter never moves. */
+internal fun holdSpeed(
+    dx: Float,
+    step: Float,
+): Float = HOLD_SPEEDS[(1 + (dx / step).toInt()).coerceIn(0, HOLD_SPEEDS.lastIndex)]
+
 /** The media volume as the right-hand swipe sets it, with no system panel over ours. */
 internal class MediaVolume(
     private val audio: AudioManager,
@@ -134,8 +148,13 @@ internal class MediaVolume(
  * already consumed (`detectTapGestures` and the video's interop view take it), so a swipe could not tell the picture
  * from a control.
  *
+ * A touch that stays put for the long press time is a hold instead (plans/hold-to-speed.md): it plays faster until the
+ * finger lifts, takes every change, the lift included, so no tap follows, and a second finger ends it.
+ *
  * @param onStart the level the swipe starts from, or null when this side has none (a fixed volume).
  * @param onLevel each new level, from the start plus the drag.
+ * @param onHold a hold begins: answers whether it may (only while playing); false leaves the touch a swipe or a tap.
+ * @param onHoldSpeed the speed for the finger's place across, on every move of a hold.
  */
 internal fun Modifier.levelSwipes(
     enabled: Boolean,
@@ -143,6 +162,9 @@ internal fun Modifier.levelSwipes(
     onStart: (SwipeSide) -> Float?,
     onLevel: (SwipeSide, Float) -> Unit,
     onEnd: () -> Unit,
+    onHold: () -> Boolean = { false },
+    onHoldSpeed: (Float) -> Unit = {},
+    onHoldEnd: () -> Unit = {},
 ): Modifier =
     pointerInput(enabled) {
         if (!enabled) return@pointerInput
@@ -156,7 +178,22 @@ internal fun Modifier.levelSwipes(
             }
             if (down.type == PointerType.Mouse) return@awaitEachGesture
             val side = swipeSide(down.position, size.toSize(), bands()) ?: return@awaitEachGesture
-            val from = awaitCommit(down.id, down.position, COMMIT.toPx()) ?: return@awaitEachGesture
+            val threshold = COMMIT.toPx()
+            var decided = false
+            val early =
+                withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    awaitCommit(down.id, down.position, threshold).also { decided = true }
+                }
+            // A touch still undecided can have wandered (9 across, 17 down is neither): a hold needs it near its down.
+            val now = currentEvent.changes.firstOrNull { it.id == down.id }
+            val slop = viewConfiguration.touchSlop
+            val still = now != null && now.pressed && (now.position - down.position).getDistance() <= slop
+            if (!decided && still && onHold()) {
+                hold(down.id, down.position.x, HOLD_STEP.toPx(), onHoldSpeed, onHoldEnd)
+                return@awaitEachGesture
+            }
+            val from = (if (decided) early else awaitCommit(down.id, down.position, threshold))
+            if (from == null) return@awaitEachGesture
             val start = onStart(side) ?: return@awaitEachGesture
             // Ended however it ends, a cancel included (the swipes turned off under the finger).
             try {
@@ -172,6 +209,27 @@ internal fun Modifier.levelSwipes(
             }
         }
     }
+
+/** A hold under way: it takes every change, and the speed follows the finger across from [startX] until it ends. */
+private suspend fun AwaitPointerEventScope.hold(
+    id: PointerId,
+    startX: Float,
+    step: Float,
+    onSpeed: (Float) -> Unit,
+    onEnd: () -> Unit,
+) {
+    try {
+        while (true) {
+            val event = awaitPointerEvent()
+            event.changes.forEach { it.consume() }
+            val change = event.changes.firstOrNull { it.id == id }
+            if (change == null || !change.pressed || event.changes.count { it.pressed } > 1) break
+            onSpeed(holdSpeed(change.position.x - startX, step))
+        }
+    } finally {
+        onEnd()
+    }
+}
 
 /** Watches the moves of [id] until they commit (answers where, the move consumed) or the touch stays a tap (null). */
 private suspend fun AwaitPointerEventScope.awaitCommit(
@@ -248,6 +306,44 @@ internal fun LevelIndicator(
     }
 }
 
+/**
+ * The answer to a hold (plans/hold-to-speed.md 3.6): a capsule at 40 percent black, two chevrons and the speed, and
+ * under them how to change it. Assistive tech cannot start a hold, so it is not read.
+ */
+@Composable
+internal fun HoldPill(
+    speed: Float,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.4f))
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .testTag(HOLD_TAG),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MqIcon(Icons.ChevronRight, tint = Color.White, size = 18.dp)
+            MqIcon(Icons.ChevronRight, tint = Color.White, size = 18.dp, modifier = Modifier.padding(end = 4.dp))
+            MqText(
+                speedText(speed),
+                role = TextRole.Callout,
+                weight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+            )
+        }
+        MqText(HOLD_HINT, role = TextRole.Caption, color = Color.White.copy(alpha = 0.7f), maxLines = 1)
+    }
+}
+
+/** The hold's pill, for tests. */
+internal const val HOLD_TAG = "player-hold"
+
+/** How a hold's speed changes, under it. */
+internal const val HOLD_HINT = "Slide to change"
+
 /** The pointer type the picture last logged (the walk reads the type of its injected touch). */
 private var loggedType: PointerType? = null
 
@@ -256,6 +352,9 @@ internal const val LEVEL_TAG = "player-level"
 
 /** The share of the picture's height a swipe travels for the whole range (VLC's factor 1.25). */
 private const val SWEEP = 0.8f
+
+/** How far a hold's finger slides across for the next speed. */
+private val HOLD_STEP = 48.dp
 
 /** How far a touch goes up or down before it is a swipe. */
 private val COMMIT = 12.dp

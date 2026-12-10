@@ -58,4 +58,16 @@ class PlayerSwipeTest {
         assertTrue(reachedEnd(0.02f, 0f))
         assertFalse(reachedEnd(0.4f, 0.5f))
     }
+
+    @Test
+    fun `a hold steps one speed per 48 across, 2x at rest, truncated and clamped`() {
+        assertEquals(2f, holdSpeed(0f, 48f))
+        assertEquals(2f, holdSpeed(47f, 48f), "jitter under a step never moves it")
+        assertEquals(2f, holdSpeed(-47f, 48f))
+        assertEquals(3f, holdSpeed(48f, 48f))
+        assertEquals(4f, holdSpeed(96f, 48f))
+        assertEquals(4f, holdSpeed(900f, 48f))
+        assertEquals(1.5f, holdSpeed(-48f, 48f))
+        assertEquals(1.5f, holdSpeed(-900f, 48f))
+    }
 }

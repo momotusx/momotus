@@ -129,7 +129,8 @@ internal const val SHOW_CONTROLS = "Show controls"
 /**
  * The player on a phone, in landscape: tap shows or hides the controls, a double tap on the left or
  * right half steps back or forward 10 s, a vertical swipe on the left half sets the brightness and on
- * the right half the volume (plans/player-gestures.md), and the position bar can be dragged. From the top: back,
+ * the right half the volume (plans/player-gestures.md), a hold plays faster until the finger lifts
+ * (plans/hold-to-speed.md), and the position bar can be dragged. From the top: back,
  * title and the small window; the transport in the middle; at the foot one slim bar (plans/player-bar.md): Audio,
  * Speed and Versions, the position bar, then Subtitles with its quick shift, Episodes and Next, in two rows when the
  * width leaves the position bar too short (D17). Subtitles and Audio open their strips over the bar. Scrims run edge
@@ -217,6 +218,11 @@ fun PhonePlayer(
     // The side of the last double tap (1 right, -1 left) and how many there were, so the same side twice restarts the hint.
     var hint by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var taps by remember { mutableIntStateOf(0) }
+    // A hold (plans/hold-to-speed.md): the speed it puts back when the finger lifts, and the one it plays at now.
+    var heldFrom by remember { mutableStateOf<Float?>(null) }
+    var holdSpeedNow by remember { mutableFloatStateOf(HOLD_SPEEDS[1]) }
+    // The pointer layer keeps its callbacks while it stays enabled: they reach the controller through this.
+    val playing by rememberUpdatedState(controller)
     val ended = stage == Stage.Ended
     val showControls = osd && live && !ended && !inPip && !opening
     val next = controller.next
@@ -418,6 +424,32 @@ fun PhonePlayer(
                     wake++
                 },
                 onEnd = { swiping = false },
+                onHold = {
+                    // Playing, or stalled while meant to play (paused mid-stall stays Buffering); not under the panel.
+                    val now =
+                        (playing.stage == Stage.Playing || playing.stage == Stage.Buffering) &&
+                            playing.player.playWhenReady &&
+                            !panel
+                    if (now) {
+                        heldFrom = playing.speed
+                        holdSpeedNow = HOLD_SPEEDS[1]
+                        playing.changeSpeed(holdSpeedNow)
+                        osd = false
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    }
+                    now
+                },
+                onHoldSpeed = { to ->
+                    if (to != holdSpeedNow) {
+                        holdSpeedNow = to
+                        playing.changeSpeed(to)
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                },
+                onHoldEnd = {
+                    heldFrom?.let { playing.changeSpeed(it) }
+                    heldFrom = null
+                },
             ),
         )
 
@@ -483,6 +515,15 @@ fun PhonePlayer(
         }
         // Above the top scrim: the status sits under the title bar on a phone.
         if (!inPip) {
+            if (heldFrom != null) {
+                HoldPill(
+                    holdSpeedNow,
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.displayCutout)
+                        .padding(top = 24.dp),
+                )
+            }
             hint?.let { (side, _) ->
                 SeekHint(
                     forward = side > 0,

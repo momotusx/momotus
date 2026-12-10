@@ -374,4 +374,117 @@ class PhonePlayerSwipeTest {
             ReflectionHelpers.setStaticField(AudioManager::class.java, "sService", real)
         }
     }
+
+    private fun speed() = player.playbackParameters.speed
+
+    private fun holdShown() = compose.onAllNodesWithTag(HOLD_TAG).fetchSemanticsNodes().isNotEmpty()
+
+    /** A finger down at [x], [y] (fractions of the root), resting past the long press time. */
+    private fun hold(
+        x: Float = 0.6f,
+        y: Float = 0.5f,
+    ) {
+        compose.onRoot().performTouchInput { down(Offset(width * x, height * y)) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+    }
+
+    private fun slide(dx: Float) {
+        compose.onRoot().performTouchInput { moveBy(Offset(dx, 0f)) }
+        compose.waitForIdle()
+    }
+
+    private fun lift() {
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `a hold plays at 2x and hides the controls, a slide steps to 4x, and the lift puts 1x back with no tap`() {
+        playing()
+        compose.waitUntil(3_000) { controlsShown() }
+        hold()
+        assertEquals(2f, speed())
+        assertTrue(holdShown(), "the pill shows while held")
+        assertTrue(!controlsShown(), "the controls hide")
+        val px = with(compose.density) { 48.dp.toPx() }
+        slide(px)
+        assertEquals(3f, speed())
+        slide(px)
+        assertEquals(4f, speed())
+        slide(-3 * px)
+        assertEquals(1.5f, speed())
+        lift()
+        assertEquals(1f, speed())
+        assertTrue(!holdShown(), "the pill goes with the finger")
+        assertTrue(!controlsShown(), "the lift is no tap")
+        assertEquals(60_000L, player.currentPosition)
+    }
+
+    @Test
+    fun `a hold puts back the speed chosen before it`() {
+        playing()
+        compose.runOnIdle { controller.changeSpeed(1.25f) }
+        hold()
+        assertEquals(2f, speed())
+        lift()
+        assertEquals(1.25f, speed())
+    }
+
+    @Test
+    fun `paused, a hold does nothing`() {
+        playing()
+        compose.runOnIdle { player.pause() }
+        compose.waitUntil(3_000) { controller.stage == PlaybackController.Stage.Paused }
+        hold()
+        assertEquals(1f, speed())
+        assertTrue(!holdShown())
+        lift()
+        assertEquals(1f, speed())
+    }
+
+    @Test
+    fun `a swipe before the long press time stays a level swipe`() {
+        playing()
+        drag(0.75f, 0.45f, -120f, ms = 200)
+        assertTrue(volume() > 7, "the swipe set the volume")
+        assertEquals(1f, speed())
+    }
+
+    @Test
+    fun `a second finger ends a hold`() {
+        playing()
+        hold()
+        assertEquals(2f, speed())
+        compose.onRoot().performTouchInput { down(1, Offset(width * 0.3f, height * 0.5f)) }
+        compose.waitForIdle()
+        assertEquals(1f, speed())
+        assertTrue(!holdShown())
+        compose.onRoot().performTouchInput {
+            up(1)
+            up()
+        }
+    }
+
+    @Test
+    fun `a hold on an edge band is the system's`() {
+        playing()
+        hold(x = 0.005f)
+        assertEquals(1f, speed())
+        lift()
+    }
+
+    @Test
+    fun `a tap then a hold leaves the controls hidden`() {
+        playing()
+        compose.waitUntil(3_000) { controlsShown() }
+        compose.onRoot().performTouchInput { click(Offset(width * 0.6f, height * 0.5f)) }
+        compose.mainClock.advanceTimeBy(100)
+        hold()
+        assertEquals(2f, speed())
+        lift()
+        assertEquals(1f, speed())
+        assertTrue(!controlsShown(), "the first tap never comes back after the hold")
+    }
 }
