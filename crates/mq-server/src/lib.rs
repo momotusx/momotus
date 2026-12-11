@@ -2123,9 +2123,12 @@ async fn publish(
         if head.is_some_and(|h| in_gap(&line.spans, h, [drawn(before), drawn(after)])) {
             break;
         }
+        // A gap opens by time alone only while there is an estimate;
+        // paused or stale, only a report can open one.
+        let estimating = head.is_some_and(|h| h.estimate().is_some());
         tokio::select! {
             changed = playhead.changed() => if changed.is_err() { return },
-            () = mq_rt::sleep(GAP_STEP) => {}
+            () = mq_rt::sleep(GAP_STEP), if estimating => {}
         }
     }
     report(playback, &line.track, after);
