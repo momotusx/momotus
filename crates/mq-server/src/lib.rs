@@ -399,6 +399,7 @@ pub struct Timing {
 type TimingReporter = Arc<dyn Fn(&str, Option<Timing>) + Send + Sync>;
 type Counter = Arc<dyn Fn(&str) + Send + Sync>;
 type Display = Arc<dyn Fn(&str, Option<Timing>) -> Timing + Send + Sync>;
+type Shown = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// Where a reference that grows as the film plays comes from
 /// (plans/2026-12-11-subtitle-timing-v2.md decision 2).
@@ -590,9 +591,55 @@ struct AutoTiming {
     /// only then, so plays without subtitles do no such work.
     served: tokio::sync::watch::Sender<bool>,
     playhead: tokio::sync::watch::Sender<Option<Playhead>>,
-    /// A line was committed: a growing source keeps observing past its
-    /// limits for it.
-    committed: AtomicBool,
+    /// Whether the player shows a subtitle (its URL) on one of its lines
+    /// (`SubtitleSlot::on_shown`); without it every line is shown.
+    shown: Mutex<Option<Shown>>,
+    /// The lines (URLs) with an applied commit still followed, one entry
+    /// each (`Commit`).
+    commits: Mutex<Vec<String>>,
+}
+
+impl AutoTiming {
+    /// A growing source keeps observing past its limits: a line it gave an
+    /// applied commit is still followed and still shown.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn watching(&self) -> bool {
+        let shown = lock(&self.shown).clone();
+        let commits = lock(&self.commits).clone();
+        commits
+            .iter()
+            .any(|track| shown.as_ref().is_none_or(|shown| shown(track)))
+    }
+}
+
+/// A line's applied commit while the line is followed (`AutoTiming::commits`):
+/// let go when the following ends, a withdraw included.
+struct Commit {
+    playback: Weak<Playback>,
+    track: String,
+}
+
+impl Commit {
+    fn hold(playback: &Weak<Playback>, track: &str) -> Commit {
+        if let Some(p) = playback.upgrade() {
+            lock(&p.timing.commits).push(track.to_owned());
+        }
+        Commit {
+            playback: playback.clone(),
+            track: track.to_owned(),
+        }
+    }
+}
+
+impl Drop for Commit {
+    fn drop(&mut self) {
+        if let Some(p) = self.playback.upgrade() {
+            let mut commits = lock(&p.timing.commits);
+            if let Some(i) = commits.iter().position(|t| *t == self.track) {
+                commits.swap_remove(i);
+            }
+        }
+    }
 }
 
 impl Default for AutoTiming {
@@ -605,7 +652,8 @@ impl Default for AutoTiming {
             display: Mutex::default(),
             served: tokio::sync::watch::Sender::new(false),
             playhead: tokio::sync::watch::Sender::new(None),
-            committed: AtomicBool::new(false),
+            commits: Mutex::default(),
+            shown: Mutex::default(),
         }
     }
 }
@@ -1663,6 +1711,16 @@ impl SubtitleSlot {
         }
     }
 
+    /// `shown` says whether the player shows a subtitle (its URL) on one of
+    /// its lines: a commit for a line the viewer left no longer keeps a
+    /// growing source past its limits (decision 3). Without it every line
+    /// is shown.
+    pub fn on_shown(&self, shown: impl Fn(&str) -> bool + Send + Sync + 'static) {
+        if let Some(playback) = self.playback.upgrade() {
+            *lock(&playback.timing.shown) = Some(Arc::new(shown));
+        }
+    }
+
     /// The reference the subtitles are timed against (`Anchor`), or `None`
     /// when there is none. Subtitles served before it came are timed now.
     pub fn set_reference(&self, anchor: Option<Anchor>) {
@@ -1884,6 +1942,7 @@ async fn observe(
     reference: &mut tokio::sync::watch::Receiver<Reference>,
 ) -> Followed {
     let mut committed: Option<(Timing, u64)> = None;
+    let mut _commit: Option<Commit> = None;
     let mut decided: Option<(usize, u64)> = None;
     let mut live = true;
     let mut pending: Option<std::pin::Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
@@ -1895,10 +1954,8 @@ async fn observe(
                 None => match judge(&p, &line.starts) {
                     Verdict::Fixed { ratio, offset_ms } => {
                         let timing = Timing { ratio, offset_ms };
-                        if let Some(p) = playback.upgrade() {
-                            p.timing.committed.store(true, Ordering::Relaxed);
-                        }
                         if p.applies() {
+                            _commit = Some(Commit::hold(playback, &line.track));
                             pending = Some(Box::pin(publish(playback, line, None, Some(timing))));
                         }
                         verdict_line(
@@ -3580,9 +3637,96 @@ async fn proxy(
     (status, out, pumped(chunks, released)).into_response()
 }
 
+/// A playback of a local file, for unit tests.
+#[cfg(test)]
+pub(crate) fn bare_playback() -> Arc<Playback> {
+    Arc::new(Playback {
+        body: Content::File(Arc::new(file::LocalFile {
+            path: "v.mkv".into(),
+            name: "v.mkv".into(),
+            len: 1,
+            held: None,
+        })),
+        released: CancellationToken::new(),
+        subtitles: Mutex::default(),
+        trouble: Mutex::default(),
+        timing: AutoTiming::default(),
+        #[cfg(not(target_arch = "wasm32"))]
+        streamed: Default::default(),
+        relabel: Default::default(),
+        fault: Mutex::default(),
+        waits: Arc::default(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reference's starts inside `observed`, as streamed blocks give.
+    fn streamed_partial(reference: &[u32], observed: &[(u32, u32)]) -> Partial {
+        let starts = reference
+            .iter()
+            .copied()
+            .filter(|&t| observed.iter().any(|&(a, b)| (a..b).contains(&t)))
+            .collect();
+        Partial {
+            starts: Arc::new(starts),
+            observed: Arc::new(observed.to_vec()),
+            complete: false,
+            source: PartialSource::Streamed,
+            shadow: false,
+        }
+    }
+
+    /// Code review r1: a commit holds its source past its limits only
+    /// while its line is followed and shown. A withdraw lets go, and so
+    /// does a line the viewer left, so the source can give up for the next
+    /// line and audio can take over.
+    #[tokio::test]
+    async fn a_commit_holds_its_source_only_while_its_line_stands_and_shows() {
+        const MIN: u32 = 60_000;
+        let (mut t, mut x, mut reference) = (30_000u32, 3u32, Vec::new());
+        while t < 60 * MIN {
+            reference.push(t);
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            t += 2_000 + (x >> 8) % 4_000;
+        }
+        // 2.4 s early, and 40 s further early past a cut at 25 minutes.
+        let starts = reference
+            .iter()
+            .map(|&t| t - 2_400)
+            .filter_map(|t| match t {
+                t if t < 25 * MIN => Some(t),
+                t if t < 25 * MIN + 40_000 => None,
+                t => Some(t - 40_000),
+            })
+            .collect();
+        let line = Line {
+            track: "a".into(),
+            starts,
+            spans: Vec::new(),
+        };
+        let playback = bare_playback();
+        let weak = Arc::downgrade(&playback);
+        let early = [(0, 6 * MIN), (12 * MIN, 18 * MIN)];
+        let (feed, partial) = tokio::sync::watch::channel(streamed_partial(&reference, &early));
+        let (_chain, mut moves) = tokio::sync::watch::channel(Reference::Pending);
+        let grow = async {
+            while !playback.timing.watching() {
+                tokio::task::yield_now().await;
+            }
+            *lock(&playback.timing.shown) = Some(Arc::new(|_| false));
+            assert!(!playback.timing.watching(), "a line the viewer left");
+            *lock(&playback.timing.shown) = None;
+            assert!(playback.timing.watching(), "committed and shown");
+            let later = [(0, 6 * MIN), (12 * MIN, 18 * MIN), (30 * MIN, 36 * MIN)];
+            feed.send_replace(streamed_partial(&reference, &later));
+        };
+        let (followed, ()) = tokio::join!(observe(&weak, &line, partial, &mut moves), grow);
+        assert!(matches!(followed, Followed::Done));
+        assert!(!playback.timing.watching(), "withdrawn");
+    }
 
     /// A 10 s skip the runtime still calls playing is a seek: no rate is
     /// taken from it, so the estimate never runs ahead into a gap the
