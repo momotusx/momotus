@@ -829,6 +829,12 @@ struct State {
     /// snapshot's `listen` is any of them on a line with no timing of the
     /// viewer's (decision 13).
     listened: HashSet<String>,
+    /// The newest `speech` op's `gen` and audio track, and the highest
+    /// `gen` the source before a failover was sent: the app starts a new
+    /// `gen` for the new source, so an op at or below it is the old one's.
+    speech_gen: Option<u64>,
+    audio_track: Option<String>,
+    speech_floor: Option<u64>,
     /// The start's progress when the source starting now began, and when
     /// it began (`start`).
     start_base: f32,
@@ -1038,6 +1044,9 @@ impl State {
             edits: HashMap::new(),
             staged: HashMap::new(),
             listened: HashSet::new(),
+            speech_gen: None,
+            audio_track: None,
+            speech_floor: None,
             start_base: 0.0,
             source_since: mq_rt::Instant::now(),
             languages: Vec::new(),
@@ -1947,7 +1956,12 @@ impl PlaybackView {
     /// (decision 11): earshot runs on the chunk inline. An app that cannot
     /// tap is logged as `audio unavailable` and stops the audio source.
     pub fn speech(&self, op: &mq_server::speech::Op) {
-        let slot = lock(&self.state).lease.as_ref().map(|l| l.subtitles());
+        let slot = {
+            let mut s = lock(&self.state);
+            admit_speech(&mut s, op)
+                .then(|| s.lease.as_ref().map(|l| l.subtitles()))
+                .flatten()
+        };
         if let Some(slot) = slot {
             slot.speech(op);
         }
@@ -2956,6 +2970,21 @@ async fn find_segments(
     }
 }
 
+/// Whether a `speech` op is the playing source's: not at or below the
+/// `gen` the source before a failover reached. Notes its `gen` and audio
+/// track (the late timing's recheck includes the track, decision 11).
+fn admit_speech(s: &mut State, op: &mq_server::speech::Op) -> bool {
+    let (generation, track) = op.epoch();
+    if s.speech_floor.is_some_and(|floor| generation <= floor) {
+        return false;
+    }
+    s.speech_gen = s.speech_gen.max(Some(generation));
+    if s.audio_track.as_deref() != Some(track) {
+        s.audio_track = Some(track.to_owned());
+    }
+    true
+}
+
 /// Ends the stream's and the subtitles' loopback URLs; they stop working.
 /// Under the view's lock, which the lease's drop follows with the server's:
 /// never the reverse.
@@ -2984,6 +3013,11 @@ fn release_all(s: &mut State) {
     s.second_settled = false;
     s.second_picked = false;
     s.order.clear();
+    // The audio source followed this source's lines: the next source
+    // listens again for its own, and the old one's speech never reaches it.
+    s.listened.clear();
+    s.snapshot.listen = false;
+    s.speech_floor = s.speech_gen.or(s.speech_floor);
     s.lease = None;
     s.streaming = None;
     s.network = None;
@@ -6397,9 +6431,10 @@ fn drawn_as_is(timing: Option<mq_server::Timing>) -> mq_server::Timing {
     })
 }
 
-/// The line a track is on (first or second, `None` for neither) and how
-/// often the viewer set its timing.
-type Stamp = (Option<usize>, u64);
+/// The line a track is on (first or second, `None` for neither), how
+/// often the viewer set its timing, and the audio track the speech came
+/// from.
+type Stamp = (Option<usize>, u64, Option<String>);
 
 fn stamp(s: &State, url: &str) -> Stamp {
     let first = match s.subtitle_picked {
@@ -6411,7 +6446,8 @@ fn stamp(s: &State, url: &str) -> Stamp {
         false => s.snapshot.auto_second_subtitle.as_deref(),
     };
     let line = [first, second].iter().position(|l| *l == Some(url));
-    (line, s.edits.get(url).copied().unwrap_or(0))
+    let edits = s.edits.get(url).copied().unwrap_or(0);
+    (line, edits, s.audio_track.clone())
 }
 
 /// The player shows track `url` on its first or second line, in this run.
@@ -8920,6 +8956,37 @@ mod tests {
             ends.each_ref().map(|t| t.is_finished()),
             [true, true, false]
         );
+    }
+
+    /// Code review r2: a failover ends the old source's listening, and
+    /// its late speech (any op at or below its last `gen`, `unavailable`
+    /// too) never reaches the new source. A late timing's recheck sees
+    /// another audio track (decision 11).
+    #[test]
+    fn a_failover_drops_the_old_sources_speech_and_listening() {
+        use mq_server::speech::{Op, Unavailable};
+        let mut s = State::new(Vec::new(), None);
+        let reset = |generation, track: &str| Op::Reset {
+            generation,
+            track: track.into(),
+        };
+        assert!(admit_speech(&mut s, &reset(1, "a")));
+        assert!(admit_speech(&mut s, &reset(3, "a")));
+        s.listened.insert("u".into());
+        s.snapshot.listen = true;
+        let staged = stamp(&s, "u");
+        release_all(&mut s);
+        assert!(!s.snapshot.listen && s.listened.is_empty());
+        let late = Op::Unavailable {
+            generation: 3,
+            track: "a".into(),
+            why: Unavailable::NoTap,
+        };
+        assert!(!admit_speech(&mut s, &late), "the old source's unavailable");
+        assert!(!admit_speech(&mut s, &reset(2, "a")));
+        assert_eq!(stamp(&s, "u"), staged);
+        assert!(admit_speech(&mut s, &reset(4, "b")));
+        assert_ne!(stamp(&s, "u"), staged, "another audio track");
     }
 
     #[tokio::test]
