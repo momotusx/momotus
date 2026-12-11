@@ -270,7 +270,9 @@ struct SpeechEpochs {
     private var startMs = 0
     private var sent = 0
     private var pending: [Int16] = []
-    private var expected: Double?
+    /// The epoch's first stamp and the input frames fed since: the drift check counts from there, so small errors
+    /// between blocks cannot add up.
+    private var anchor: (stamp: Double, frames: Int)?
     private var resampler: SpeechResampler?
     private var unavailableFor: Set<String> = []
 
@@ -297,15 +299,16 @@ struct SpeechEpochs {
     mutating func feed(_ samples: UnsafeBufferPointer<Float>, stamp: Double, rate: Double) -> [Op] {
         guard state.sends, let track = state.track, samples.count > 0, rate > 0 else { return [] }
         var ops: [Op] = []
-        if open, let expected, abs(stamp - expected) > SpeechTap.jump || Int(rate) != resampler?.inRate {
+        if open, let anchor, abs(stamp - anchor.stamp - Double(anchor.frames) / rate) > SpeechTap.jump
+            || Int(rate) != resampler?.inRate {
             ops += bump()
         }
         if !open {
             (open, startMs, sent, pending) = (true, Int((stamp * 1000).rounded()), 0, [])
-            resampler = SpeechResampler(inRate: Int(rate))
+            (anchor, resampler) = ((stamp, 0), SpeechResampler(inRate: Int(rate)))
         }
         resampler?.push(samples, into: &pending)
-        expected = stamp + Double(samples.count) / rate
+        anchor?.frames += samples.count
         while pending.count >= SpeechTap.chunk {
             ops.append(.chunk(gen: gen, track: track, atMs: atMs, pcm: Array(pending.prefix(SpeechTap.chunk))))
             pending.removeFirst(SpeechTap.chunk)
@@ -318,7 +321,7 @@ struct SpeechEpochs {
 
     /// The epoch's last partial chunk goes out under its own `gen` and track.
     private mutating func closeEpoch() -> [Op] {
-        defer { (open, pending, expected, resampler) = (false, [], nil, nil) }
+        defer { (open, pending, anchor, resampler) = (false, [], nil, nil) }
         guard open, !pending.isEmpty, let track = state.track else { return [] }
         return [.chunk(gen: gen, track: track, atMs: atMs, pcm: pending)]
     }
