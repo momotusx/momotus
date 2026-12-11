@@ -42,6 +42,10 @@ Patches (each marked "Marquee patch N" in the source):
 6. `Sources/AetherEngine/Diagnostics/EngineLog.swift`: `EngineLog.silenced`, checked first in `deliver`, drops every line
    (OSLog and `handler`) while it is set. Marquee sets it for the life of an Incognito session: the engine's lines name
    the stream it plays, and the unified log is kept on disk. Tested in `apps/apple/Tests/IncognitoTests.swift`.
+7. `Sources/AetherEngine/AetherEngine.swift`, `playheadSeconds(forItemSeconds:)` (public): the native clock tick's
+   item-to-playhead mapping, moved out of `applyNativeHostClockTick` (`AetherEngine+Loading.swift`), which now calls
+   it. Marquee's subtitle timing stamps the audio it taps from the native item with it, so the stamps sit on the
+   playhead's axis. Tested in `apps/apple/Tests/SpeechTapTests.swift`.
 
 To move to a newer tag: copy its `Sources/AetherEngine` and `LICENSE`, take the pins from its
 `Package.resolved`, apply the patches above again, and walk the player before it lands.

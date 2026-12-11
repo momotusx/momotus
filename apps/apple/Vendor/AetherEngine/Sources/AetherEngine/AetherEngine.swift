@@ -1871,14 +1871,25 @@ public final class AetherEngine: ObservableObject {
     }
 
     /// A playlist-axis second on the published display axis. Live loopback uses the shift latched
-    /// at join; VOD follows its producer seams. Public for hosts that tap the native item's audio.
-    public func displaySeconds(forPlaylistSeconds seconds: Double) -> Double {
+    /// at join; VOD follows its producer seams.
+    func displaySeconds(forPlaylistSeconds seconds: Double) -> Double {
         if isLive && videoRoute == .loopback {
             return seconds + liveSessionShiftSeconds
         }
         let shift = presentationAxis.shiftSeconds(atItemSeconds: seconds) ?? playlistShiftSeconds
         return PresentationAxis.display(sourcePTS: seconds + shift,
                                         origin: displayOrigin(forShift: shift))
+    }
+
+    /// Marquee patch 7: a native item's second on the published playhead's axis (`clock.currentTime`),
+    /// mapped as the clock maps the item's own time: for hosts that tap the item's audio.
+    public func playheadSeconds(forItemSeconds value: Double) -> Double {
+        let shift = presentationAxis.shiftSeconds(atItemSeconds: value) ?? playlistShiftSeconds
+        return isLive && videoRoute == .loopback
+            ? value + liveSessionShiftSeconds + liveItemAxisOffsetSeconds
+            : PresentationAxis.display(
+                sourcePTS: value + shift + liveItemAxisOffsetSeconds,
+                origin: displayOrigin(forShift: shift))
     }
 
     /// AE#446 round 2: polls for the source coming back after a window was closed with ENDLIST.
