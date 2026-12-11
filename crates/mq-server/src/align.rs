@@ -1030,6 +1030,120 @@ mod tests {
         );
     }
 
+    /// What one play of a partial reference did, in play order: the map it
+    /// committed, and whether a later window withdrew it.
+    #[derive(Debug, Default)]
+    struct Play {
+        committed: Option<(f64, i32)>,
+        withdrawn: bool,
+    }
+
+    /// Decides at each step of `steps` (what is observed so far), as the
+    /// timing loop does: commit once, then withdraw on a contradiction.
+    fn play(reference: &[u32], candidate: &[u32], steps: &[Vec<(u32, u32)>]) -> Play {
+        let mut out = Play::default();
+        for observed in steps {
+            let refs = seen(reference, observed);
+            match out.committed {
+                None => match decide_partial(observed, &refs, candidate) {
+                    Verdict::Fixed { ratio, offset_ms } => out.committed = Some((ratio, offset_ms)),
+                    Verdict::Fits => return out,
+                    Verdict::Unsure => {}
+                },
+                Some((ratio, offset)) => {
+                    if contradicts(observed, &refs, candidate, ratio, offset) {
+                        out.withdrawn = true;
+                        return out;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// A 60-minute play in four-minute steps: from the start, or eight
+    /// minutes then a seek to 30.
+    fn steps(seek: bool) -> Vec<Vec<(u32, u32)>> {
+        (1..=15)
+            .map(|k| match seek {
+                false => vec![(0, k * 4 * MIN)],
+                true if k <= 2 => vec![(0, k * 4 * MIN)],
+                true => vec![(0, 8 * MIN), (30 * MIN, (30 + (k - 2) * 4).min(60) * MIN)],
+            })
+            .collect()
+    }
+
+    /// The held-out check of decision 9 (phase 3): pairs from seeds no
+    /// other test or tuning used, decided with the values frozen above.
+    /// Shifted pairs (some at a frame-rate ratio), pairs that already fit,
+    /// cut releases and other films, each played from the start and with a
+    /// seek. No play may commit a wrong map, fix a pair that fits or
+    /// another film, or keep a commit on a cut once both sides are seen.
+    /// Streamed blocks apply only while this passes (`STREAMED_LIVE` in
+    /// lib.rs); otherwise they ship in shadow.
+    #[test]
+    fn the_held_out_partial_check_passes() {
+        let mut x = 0x5EED_u32;
+        let mut next = |below: u32| {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (x >> 8) % below
+        };
+        let (mut wrong, mut kept_cut, mut fixed_fit, mut fixed_other) = (0, 0, 0, 0);
+        let (mut shifted_plays, mut shifted_fixed) = (0, 0);
+        for seed in 1_000..1_025u32 {
+            let reference = dialogue(60, seed);
+            let sign = if next(2) == 0 { -1.0 } else { 1.0 };
+            let offset = sign * f64::from(500 + next(44_500));
+            let ratio = if seed % 5 == 0 {
+                RATIOS[1 + next(6) as usize]
+            } else {
+                1.0
+            };
+            let shifted = other(&reference, ratio, offset, seed + 1);
+            let fits = other(&reference, 1.0, 0.0, seed + 2);
+            let (at, cut_ms) = ((8 + next(38)) * MIN, 5_000 + next(55_000));
+            let early = sign * f64::from(500 + next(19_500));
+            let cut_pair = cut(&reference, early, at, cut_ms, seed + 3);
+            let stranger = dialogue(60, seed + 5_000);
+            for seek in [false, true] {
+                let steps = steps(seek);
+                let p = play(&reference, &shifted, &steps);
+                shifted_plays += 1;
+                if let Some((r, o)) = p.committed {
+                    if r == ratio && (f64::from(o) - offset).abs() <= 150.0 {
+                        shifted_fixed += 1;
+                    } else {
+                        wrong += 1;
+                    }
+                }
+                fixed_fit += usize::from(play(&reference, &fits, &steps).committed.is_some());
+                fixed_other += usize::from(play(&reference, &stranger, &steps).committed.is_some());
+                let p = play(&reference, &cut_pair, &steps);
+                if let Some((r, o)) = p.committed {
+                    let near = |m: f64| (f64::from(o) - m).abs() <= 150.0;
+                    if r != 1.0 || !(near(early) || near(early + f64::from(cut_ms))) {
+                        wrong += 1;
+                    } else if !p.withdrawn {
+                        kept_cut += 1;
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "held out: shifted fixed {shifted_fixed}/{shifted_plays}, wrong {wrong}, \
+             cut kept {kept_cut}, fits fixed {fixed_fit}, others fixed {fixed_other}"
+        );
+        assert_eq!(
+            (wrong, kept_cut, fixed_fit, fixed_other),
+            (0, 0, 0, 0),
+            "the held-out check failed: streamed blocks go to shadow"
+        );
+        assert!(
+            shifted_fixed * 10 >= shifted_plays * 8,
+            "under eight shifted plays in ten fixed"
+        );
+    }
+
     #[test]
     fn line_spans_keep_the_spoken_cues() {
         let vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n[door slams]\n\n\
