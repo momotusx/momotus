@@ -30,11 +30,11 @@ pub struct Anchor {
     shadow: Vec<u32>,
 }
 
-/// Every distinct hash source read (one list each), and which of them
-/// form the winning group.
+/// Every distinct hash source read (its rows, the first one standing for
+/// it), and which of them form the winning group.
 #[derive(Debug, Clone, PartialEq)]
 struct HashSources {
-    sources: Vec<Vec<u32>>,
+    sources: Vec<Vec<Vec<u32>>>,
     winners: Vec<usize>,
 }
 
@@ -66,19 +66,18 @@ impl Anchor {
     /// Against a hash majority, a candidate that
     /// any other hash source already fits never moves, and one that is a
     /// hash source outside the majority moves only for a majority of
-    /// [`OUTVOTE_FROM`] (decision 7).
+    /// [`OUTVOTE_FROM`] (decision 7). Its own sources are every source
+    /// with a row it is one source with, checked row by row.
     pub fn decide(&self, candidate: &[u32]) -> Verdict {
         if let Some(hash) = &self.hash {
             let own: Vec<bool> = hash
                 .sources
                 .iter()
-                .map(|s| same_source(s, candidate))
+                .map(|rows| rows.iter().any(|r| same_source(r, candidate)))
                 .collect();
-            let fits_another = hash
-                .sources
-                .iter()
-                .zip(&own)
-                .any(|(s, own)| !own && decide(s, candidate) == Verdict::Fits);
+            let fits_another = hash.sources.iter().zip(&own).any(|(rows, own)| {
+                !own && rows.iter().any(|r| decide(r, candidate) == Verdict::Fits)
+            });
             if fits_another {
                 return Verdict::Fits;
             }
@@ -101,7 +100,8 @@ impl Anchor {
 pub fn hash_majority(rows: &[Option<Vec<u32>>]) -> (Option<Anchor>, ReferenceReason) {
     let read: Vec<&Vec<u32>> = rows.iter().flatten().collect();
     let unread = rows.len() - read.len();
-    let sources = distinct(&read);
+    let grouped = distinct(&read);
+    let sources: Vec<Vec<u32>> = grouped.iter().map(|rows| rows[0].clone()).collect();
     let groups = agreeing_groups(&sources);
     let voters = sources.len() + unread;
     let winners: Vec<&Vec<usize>> = groups
@@ -129,7 +129,7 @@ pub fn hash_majority(rows: &[Option<Vec<u32>>]) -> (Option<Anchor>, ReferenceRea
         starts: sources[medoid].clone(),
         hash: Some(HashSources {
             winners: winners.to_vec(),
-            sources,
+            sources: grouped,
         }),
         shadow: Vec::new(),
     };
@@ -165,20 +165,21 @@ pub fn pick_picture(tracks: &[Vec<u32>]) -> Option<usize> {
     (2 * (votes + 1) > voters.len()).then_some(pivot)
 }
 
-/// Each read list in the first source it is one with, as that source's
-/// first list.
-fn distinct(read: &[&Vec<u32>]) -> Vec<Vec<u32>> {
-    let mut sources: Vec<Vec<&Vec<u32>>> = Vec::new();
+/// The read lists grouped into sources: each joins the first source whose
+/// every row it is one source with. One source is pairwise, so a chain
+/// (A with B, B with C, not A with C) never collapses into one.
+fn distinct(read: &[&Vec<u32>]) -> Vec<Vec<Vec<u32>>> {
+    let mut sources: Vec<Vec<Vec<u32>>> = Vec::new();
     for &row in read {
         match sources
             .iter_mut()
-            .find(|s| s.iter().any(|m| same_source(m, row)))
+            .find(|s| s.iter().all(|m| same_source(m, row)))
         {
-            Some(source) => source.push(row),
-            None => sources.push(vec![row]),
+            Some(source) => source.push(row.clone()),
+            None => sources.push(vec![row.clone()]),
         }
     }
-    sources.into_iter().map(|s| s[0].clone()).collect()
+    sources
 }
 
 /// Every largest group of sources that all fit one another both ways:
@@ -476,6 +477,43 @@ mod tests {
         let (anchor, reason) = hash_majority(&rows);
         assert_eq!(reason.to_string(), "hash rows 4, distinct 4, agree 3");
         assert_eq!(anchor.unwrap().decide(&late), fixed(1.0, -30_000));
+    }
+
+    /// One-source is pairwise: copies at +300, +150 and 0 ms are not one
+    /// source end to end (300 ms is past FITS_MS), and the 0 ms row the
+    /// viewer chose is still a hash row. Two distinct 30 s late uploads
+    /// never outvote it, nor a copy of it that is not a hash row.
+    #[test]
+    fn a_chain_of_copies_does_not_hide_the_chosen_row() {
+        let good = dialogue(22, 30);
+        let (far, mid) = (moved(&good, 300), moved(&good, 150));
+        assert!(same_source(&far, &mid) && same_source(&mid, &good));
+        assert!(!same_source(&far, &good));
+        let late = other(&good, 30_000, 31);
+        let late_copy = thinned(&late);
+        let moves = |v: Option<Verdict>| matches!(v, Some(Verdict::Fixed { .. }));
+        for rows in [
+            [&far, &mid, &good, &late, &late_copy],
+            [&good, &mid, &far, &late, &late_copy],
+            [&late, &far, &late_copy, &mid, &good],
+        ] {
+            let (anchor, reason) = hash_majority(&read(&rows));
+            assert_eq!(reason.to_string(), "hash rows 5, distinct 4, agree 2");
+            for candidate in [&good, &moved(&good, 10)] {
+                let verdict = anchor.as_ref().map(|a| a.decide(candidate));
+                assert!(!moves(verdict), "{reason}: {verdict:?}");
+            }
+        }
+        // A source's every row counts, not only its first: a copy of the
+        // +150 ms row is a hash row outside a winner of 2, and a subtitle
+        // that the +150 ms row fits (the +300 ms one does not) is vetoed.
+        let (anchor, reason) = hash_majority(&read(&[&far, &mid, &late, &late_copy]));
+        assert_eq!(reason.to_string(), "hash rows 4, distinct 3, agree 2");
+        let anchor = anchor.expect("the late pair wins");
+        assert_eq!(anchor.decide(&moved(&good, 10)), Verdict::Unsure);
+        let near = other(&good, 0, 33);
+        assert!(!same_source(&mid, &near) && decide(&far, &near) != Verdict::Fits);
+        assert_eq!(anchor.decide(&near), Verdict::Fits);
     }
 
     /// Decision 6: a picture list is the reference, never the candidate.
