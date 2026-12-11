@@ -178,8 +178,10 @@ final class PlayerModel {
     @ObservationIgnored private var legibleLog = LegibleLog()
     /// The output's delegate, held here: the output holds it weakly.
     @ObservationIgnored private var legibleSink: LegibleSink?
-    /// The current item's leveling tap, if the viewer's Sound choices ask for one (LevelingTap.swift).
+    /// The current item's tap, if the viewer's Sound choices ask for one or the subtitle timing listens
+    /// (LevelingTap.swift), and the choices read when the item started.
     @ObservationIgnored private var levelingTap: LevelingTap.State?
+    @ObservationIgnored private var itemSound = (speakers: Speakers.auto, leveling: Leveling.off)
     /// The subtitle timing's audio (SpeechTap.swift): made on first use, sent while the core's snapshot says `listen`.
     @ObservationIgnored private var speechFeed: SpeechFeed?
     /// The current source has a tap (nil while the second engine has not settled on a path): when it has none and the
@@ -1449,17 +1451,15 @@ final class PlayerModel {
         player.allowsExternalPlayback = airPlayable
         let item = AVPlayerItem(url: address)
         textSize(item)
-        let sound = LevelingTap.choice()
-        // The subtitle timing's tap rides on the leveling tap, from the item's start (OS 27 and later).
-        let ring = LevelingTap.supported ? SpeechRing() : nil
-        let tapState = LevelingTap.State(speakers: sound.speakers, leveling: sound.leveling, speech: ring)
+        itemSound = LevelingTap.choice()
+        // The subtitle timing's copy joins this tap only while the core listens (`playerSpeech`).
+        let tapState = LevelingTap.state(itemSound, listening: false, multichannel: false)
         tapState.volume = volume.level
         item.audioMix = LevelingTap.mix(tapState)
         levelingTap = item.audioMix == nil ? nil : tapState
         stopEngineTap()
-        let tapped = item.audioMix != nil && ring != nil
-        speechTapped = tapped
-        speech.attach(tapped ? ring : nil)
+        speechTapped = nil
+        speech.attach(nil)
         updateSpeech()
         // Made with the item and never removed: an output added later gets no delivery, and any legible output stops
         // the player drawing the track (bench AFS2, AFS3), so the app draws the item's legible text itself.
@@ -1921,8 +1921,23 @@ final class PlayerModel {
     private func updateSpeech() {
         let listening = playback?.listen == true
         speech.set(SpeechEpochs.State(track: speechTrack, listening: listening, playing: playing, waiting: waiting, rate: rate))
-        if backend == .aether { engineSpeech() }
+        if backend == .aether { engineSpeech() } else { playerSpeech(listening: listening) }
         if listening, speechTapped == false { speech.unavailable(.noTap) }
+    }
+
+    /// AVPlayer's item tap with the subtitle timing's copy while the core listens, and without it after (decision 15).
+    /// An item the tap could not take (an older system, Surround, a passthrough or multichannel output) stays untapped.
+    // ponytail: the output is checked when the copy is added; a route that turns multichannel mid-listen keeps it.
+    private func playerSpeech(listening: Bool) {
+        guard let item = player.currentItem, listening != (levelingTap?.speech != nil),
+              !(listening && speechTapped == false) else { return }
+        let state = LevelingTap.state(itemSound, listening: listening, multichannel: listening && LevelingTap.multichannelOutput)
+        state.volume = volume.level
+        item.audioMix = LevelingTap.mix(state)
+        levelingTap = item.audioMix == nil ? nil : state
+        let ring = levelingTap?.speech
+        if listening { speechTapped = ring != nil }
+        speech.attach(ring)
     }
 
     /// A seek: a new `gen`, and the core's playhead moves at once rather than at the landing.
@@ -1932,7 +1947,7 @@ final class PlayerModel {
     }
 
     /// The second engine's tap, by its path (decision 15): on its native path, the same tap as AVPlayer's on its own
-    /// item, set again on every new item (a reload). Never its software path, whose tap converts and resamples under a
+    /// item while the core listens, set again on every new item (a reload). Never its software path, whose tap converts and resamples under a
     /// lock on the playback feed thread (the core hears "no tap"), nor the loopback or remote HLS readers, which decode
     /// or fetch on their own.
     private func engineSpeech() {
@@ -1942,21 +1957,19 @@ final class PlayerModel {
             stopEngineTap()
             speechTapped = false
         case .native where LevelingTap.supported:
-            guard let item = engine.currentAVPlayerItem, item !== engineTapItem else { return }
+            guard let item = engine.currentAVPlayerItem else { return }
+            if item !== engineTapItem { (engineTapItem, engineTap, speechTapped) = (item, nil, nil) }
+            let listening = playback?.listen == true
+            guard listening != (engineTap != nil), !(listening && speechTapped == false) else { return }
             // Only the subtitle timing's copy: no leveling on the engine, and nothing under the Surround choice.
-            let ring = SpeechRing()
             let surround = LevelingTap.choice().speakers == .surround
-            let tap = LevelingTap.State(speakers: surround ? .surround : .auto, leveling: .off, speech: ring)
+            let sound = (speakers: surround ? Speakers.surround : .auto, leveling: Leveling.off)
+            let tap = LevelingTap.state(sound, listening: listening, multichannel: listening && LevelingTap.multichannelOutput)
             tap.volume = heard
-            engineTapItem = item
-            guard let mix = LevelingTap.mix(tap) else {
-                speechTapped = false
-                return
-            }
-            item.audioMix = mix
-            engineTap = tap
-            speechTapped = true
-            speech.attach(ring)
+            item.audioMix = LevelingTap.mix(tap)
+            engineTap = item.audioMix == nil ? nil : tap
+            if listening { speechTapped = engineTap != nil }
+            speech.attach(engineTap?.speech)
         case .none:
             break // not settled yet
         default:

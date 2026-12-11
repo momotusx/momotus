@@ -310,8 +310,9 @@ targets:
       - path: Marquee/Player/PlayerVolume.swift
       # The sound leveler against the shared golden vectors (Tests/LevelerTests.swift).
       - path: Marquee/Player/Leveler.swift
-      # The subtitle timing's audio: resampler, ring and epochs (Tests/SpeechTapTests.swift).
+      # The subtitle timing's audio: resampler, ring, epochs and when an item is tapped (Tests/SpeechTapTests.swift).
       - path: Marquee/Player/SpeechTap.swift
+      - path: Marquee/Player/LevelingTap.swift
       # The second engine's switch and routing (Tests/EngineChoiceTests.swift).
       - path: Marquee/Player/EngineChoice.swift
       - path: Marquee/Player/DeviceCaps.swift
