@@ -646,7 +646,7 @@ fn mp4_text_counted(
         }
         bx(b"edts", &full(b"elst", &e))
     };
-    let text = bx(b"trak", &[full(b"tkhd", &[0; 80]), edts, mdia].concat());
+    let text = bx(b"trak", &[full(b"tkhd", &[0; 80]), mdia, edts].concat());
     let moov = bx(b"moov", &[mvhd(600, 600 * 3_600), text].concat());
     let ftyp = bx(b"ftyp", &[&b"isom"[..], &[0, 0, 2, 0], b"isom"].concat());
     [ftyp, bx(b"mdat", &[0; 64]), moov].concat()
@@ -704,6 +704,65 @@ async fn mp4_text_with_edits_it_cannot_map_is_refused() {
     }
     let miscounted = mp4_text_counted(&alternating(), 1_000, &[], false, 60);
     assert_eq!(found(&miscounted).await, refused);
+}
+
+/// Reads at or past `from` fail: a read that timed out partway.
+struct Cut {
+    inner: Mem,
+    from: u64,
+}
+
+impl RangeReader for Cut {
+    fn len(&self) -> BoxFuture<'_, Result<u64, ProbeError>> {
+        self.inner.len()
+    }
+
+    fn read_at(&self, offset: u64, len: u64) -> BoxFuture<'_, Result<Bytes, ProbeError>> {
+        if offset >= self.from {
+            return Box::pin(async { Err(ProbeError::Http("timed out".into())) });
+        }
+        self.inner.read_at(offset, len)
+    }
+}
+
+/// An edit list that is present but cannot be read is refused, never
+/// taken for no edit list: here a 7 s leading empty edit whose body
+/// straddles a cache block that times out (the text track's `edts` is
+/// the file's last box, so nothing else reads that block).
+#[tokio::test]
+async fn mp4_text_with_an_unread_edit_list_is_refused() {
+    let rate = 0x1_0000;
+    let edits = [(600 * 7, -1, rate), (600 * 61, 0, rate)];
+    let data = mp4_text(&alternating(), 1_000, &edits, false);
+    let ftyp = 20;
+    let elst = data.windows(4).rposition(|w| w == b"elst").unwrap() - 4;
+    // The elst header read ends 16 bytes in, its body runs to 40: a block
+    // boundary 24 bytes in splits them.
+    let block = 64 * 1024;
+    let mut pad = (block - (elst + 24) % block) % block;
+    if pad < 8 {
+        pad += block;
+    }
+    let free = bx(b"free", &vec![0; pad - 8]);
+    let data = [&data[..ftyp], &free, &data[ftyp..]].concat();
+    let from = (elst + pad + 24) as u64;
+    assert_eq!(from % block as u64, 0);
+    assert_eq!(data.len(), elst + pad + 40, "edts is the last box");
+    let reader = Cut {
+        inner: mem(&data),
+        from,
+    };
+    let probed = run(&reader).await;
+    let found = subtitle_reference(&reader, &probed, &CancellationToken::new()).await;
+    assert_eq!(found, Err(ReferenceReason::Mp4EditListUnsupported));
+    // Read in full, the same file times its lines 7 s late.
+    let whole = mem(&data);
+    let probed = run(&whole).await;
+    let want: Vec<u32> = (0..30).map(|i| 8_000 + i * 2_000).collect();
+    assert_eq!(
+        subtitle_reference(&whole, &probed, &CancellationToken::new()).await,
+        Ok(InFile::Mp4(want))
+    );
 }
 
 fn hvcc(profile: u8, level: u8, bit_depth: u8, avg_fps_x256: u16) -> Vec<u8> {

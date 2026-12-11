@@ -594,9 +594,12 @@ async fn tx3g(
         .as_deref()
         .and_then(|b| sample_sizes(b, times.len()))
         .ok_or(unsupported.clone())?;
-    let edit = match elst.as_deref() {
-        Some(b) => Edit::read(b, movie_scale, scale),
-        None => Edit::read(&[0; 8], movie_scale, scale),
+    // An edit list that is there but was not read is not "no edits".
+    let present = l.iter().any(|x| &x.kind == b"elst");
+    let edit = match (elst.as_deref(), present) {
+        (Some(b), _) => Edit::read(b, movie_scale, scale),
+        (None, false) => Edit::read(&[0; 8], movie_scale, scale),
+        (None, true) => None,
     }
     .ok_or(unsupported.clone())?;
     times
@@ -614,8 +617,9 @@ fn decode_times(b: &[u8]) -> Option<Vec<u64>> {
     let mut out = Vec::new();
     let mut t = 0u64;
     for e in b.get(8..)?.as_chunks::<8>().0.iter().take(count) {
-        let (n, delta) = (be32(e, 0)? as usize, u64::from(be32(e, 4)?));
-        if out.len() + n > MAX_TEXT_SAMPLES {
+        let (n, delta) = (be32(e, 0)?, u64::from(be32(e, 4)?));
+        // Compared before adding: `out.len() + n` wraps on a 32-bit usize.
+        if n as u64 > (MAX_TEXT_SAMPLES - out.len()) as u64 {
             return None;
         }
         for _ in 0..n {
@@ -705,5 +709,33 @@ impl Edit {
         let lead = u128::from(self.lead) * 1000 / u128::from(self.movie_scale.max(1));
         let into = u128::from(into) * 1000 / u128::from(self.scale);
         u32::try_from(lead + into).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stts(runs: &[(u32, u32)]) -> Vec<u8> {
+        let mut b = vec![0; 4];
+        b.extend((runs.len() as u32).to_be_bytes());
+        for (n, delta) in runs {
+            b.extend(n.to_be_bytes());
+            b.extend(delta.to_be_bytes());
+        }
+        b
+    }
+
+    /// The cap holds whatever the counts: on a 32-bit usize (armv7) a small
+    /// run then a count near `u32::MAX` wrapped past it and grew the list
+    /// until allocation failed.
+    #[test]
+    fn the_sample_cap_holds_for_any_count() {
+        assert_eq!(decode_times(&stts(&[(2, 500)])), Some(vec![0, 500]));
+        assert_eq!(decode_times(&stts(&[(1, 1_000), (u32::MAX, 1)])), None);
+        let full = stts(&[(1, 1), (MAX_TEXT_SAMPLES as u32 - 1, 1)]);
+        assert_eq!(decode_times(&full).map(|t| t.len()), Some(MAX_TEXT_SAMPLES));
+        let over = stts(&[(1, 1), (MAX_TEXT_SAMPLES as u32, 1)]);
+        assert_eq!(decode_times(&over), None);
     }
 }
