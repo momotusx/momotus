@@ -222,6 +222,27 @@ fn a_table_version_moves_only_with_its_writes() {
     assert_ne!(lib.version(Table::Addons), addons);
 }
 
+/// Plans/2026-12-11-subtitle-timing-v2.md decision 21: a device tally
+/// counts per name and survives a reopen.
+#[test]
+fn a_device_tally_counts_and_survives_a_reopen() {
+    let dir = std::env::temp_dir().join(format!("mq-lib-tally-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("lib.sqlite");
+    {
+        let lib = Library::open(&path).unwrap();
+        for what in ["hash", "in-file text", "hash"] {
+            lib.count_device("tally", what).unwrap();
+        }
+    }
+    let lib = Library::open(&path).unwrap();
+    let counts: Vec<(String, u64)> = lib.device_counts("tally").unwrap().into_iter().collect();
+    assert_eq!(counts, [("hash".into(), 2), ("in-file text".into(), 1)]);
+    assert!(lib.device_counts("other").unwrap().is_empty());
+    drop(lib);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn reopen_persists_data() {
     let dir = std::env::temp_dir().join(format!("mq-lib-reopen-{}", std::process::id()));

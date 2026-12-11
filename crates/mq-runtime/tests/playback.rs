@@ -3754,6 +3754,10 @@ async fn timing_origin(
                     r.extend(body);
                     r
                 };
+                // A row that never answers, for the hash deadline.
+                if path == "/hang.srt" {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                }
                 let reply = if path.starts_with("/subtitles/") {
                     let list: Vec<_> = rows
                         .iter()
@@ -4081,17 +4085,28 @@ async fn the_files_own_subtitles_time_addon_tracks() {
     }
 }
 
+/// Lines of another subtitle made for the same timing: each 40 ms late or
+/// 60 ms early, one missing. Not a copy of `lines` (plans/2026-12-11-
+/// subtitle-timing-v2.md decision 7), and it fits them.
+fn retimed(lines: &[u32]) -> Vec<u32> {
+    let mut other: Vec<u32> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, t)| if i % 2 == 0 { t + 40 } else { t - 60 })
+        .collect();
+    other.remove(5);
+    other
+}
+
 /// Without a text track in the file, two rows OpenSubtitles made for this
 /// very file, which agree, are the reference for the others.
 #[tokio::test]
 async fn two_agreeing_hash_rows_time_the_other_tracks() {
     let lines = fixture_lines();
     let early: Vec<u32> = lines.iter().skip(2).map(|t| t - 3_000).collect();
-    let mut other: Vec<u32> = lines.iter().map(|t| t + 40).collect();
-    other.remove(5);
     let files = vec![
         ("/h1.srt", srt_at(&lines)),
-        ("/h2.srt", srt_at(&other)),
+        ("/h2.srt", srt_at(&retimed(&lines))),
         ("/early.srt", srt_at(&early)),
     ];
     let rows = vec![["1", "/h1.srt", "h"], ["2", "/h2.srt", "h"]];
@@ -4100,6 +4115,95 @@ async fn two_agreeing_hash_rows_time_the_other_tracks() {
     let view = timing_play(&core, &base, "org.stremio.opensubtitlesv3", &["/early.srt"]);
     until(&view, "the hash rows", |s| {
         s.subtitles.iter().filter(|t| t.hash_match).count() == 2
+    })
+    .await;
+    let s = shown_and_timed(&view, "/early.srt").await;
+    assert_eq!(
+        timing_of(&s, "/early.srt"),
+        (1.0, 3_000, Some((1.0, 3_000)))
+    );
+}
+
+/// Decision 7: a hash row that never answers counts as unread after 10 s,
+/// and two agreeing rows of three still hold the majority.
+#[tokio::test]
+async fn a_hash_row_that_never_answers_is_unread_after_the_deadline() {
+    let lines = fixture_lines();
+    let early: Vec<u32> = lines.iter().skip(2).map(|t| t - 3_000).collect();
+    let files = vec![
+        ("/h1.srt", srt_at(&lines)),
+        ("/h2.srt", srt_at(&retimed(&lines))),
+        ("/early.srt", srt_at(&early)),
+    ];
+    let rows = vec![
+        ["1", "/h1.srt", "h"],
+        ["2", "/hang.srt", "h"],
+        ["3", "/h2.srt", "h"],
+    ];
+    let base = timing_origin(video(), files, rows).await;
+    let core = Core::temporary("p").unwrap();
+    let view = timing_play(&core, &base, "org.stremio.opensubtitlesv3", &["/early.srt"]);
+    until(&view, "the hash rows", |s| {
+        s.subtitles.iter().filter(|t| t.hash_match).count() == 3
+    })
+    .await;
+    let at = std::time::Instant::now();
+    let s = shown_and_timed(&view, "/early.srt").await;
+    let took = at.elapsed();
+    assert_eq!(
+        timing_of(&s, "/early.srt"),
+        (1.0, 3_000, Some((1.0, 3_000)))
+    );
+    assert!(
+        took >= Duration::from_secs(9) && took < Duration::from_secs(16),
+        "{took:?}"
+    );
+}
+
+/// Decision 7: only the first six hash rows count. Four agreeing rows and
+/// two of another cut hold 4 of 6; three unreadable rows after them would
+/// make it 4 of 9.
+#[tokio::test]
+async fn only_six_hash_rows_count() {
+    let lines = fixture_lines();
+    let early: Vec<u32> = lines.iter().skip(2).map(|t| t - 3_000).collect();
+    let cut: Vec<u32> = lines
+        .iter()
+        .map(|&t| if t < 600_000 { t } else { t + 45_000 })
+        .collect();
+    // Each line moved by a pattern of its own: no two are one shift apart.
+    let jittered = |pattern: &[i32]| -> Vec<u32> {
+        lines
+            .iter()
+            .enumerate()
+            .map(|(i, &t)| t.saturating_add_signed(pattern[i % pattern.len()]))
+            .collect()
+    };
+    let files = vec![
+        ("/h1.srt", srt_at(&lines)),
+        ("/h2.srt", srt_at(&jittered(&[40, -60]))),
+        ("/h3.srt", srt_at(&jittered(&[50, -40, 0]))),
+        ("/h4.srt", srt_at(&jittered(&[-70, 30, 60, -20]))),
+        ("/c1.srt", srt_at(&cut)),
+        ("/c2.srt", srt_at(&retimed(&cut))),
+        ("/early.srt", srt_at(&early)),
+    ];
+    let rows = vec![
+        ["1", "/h1.srt", "h"],
+        ["2", "/h2.srt", "h"],
+        ["3", "/h3.srt", "h"],
+        ["4", "/h4.srt", "h"],
+        ["5", "/c1.srt", "h"],
+        ["6", "/c2.srt", "h"],
+        ["7", "/x7.srt", "h"],
+        ["8", "/x8.srt", "h"],
+        ["9", "/x9.srt", "h"],
+    ];
+    let base = timing_origin(video(), files, rows).await;
+    let core = Core::temporary("p").unwrap();
+    let view = timing_play(&core, &base, "org.stremio.opensubtitlesv3", &["/early.srt"]);
+    until(&view, "the hash rows", |s| {
+        s.subtitles.iter().filter(|t| t.hash_match).count() == 9
     })
     .await;
     let s = shown_and_timed(&view, "/early.srt").await;

@@ -20,7 +20,7 @@ use mq_protocol::{ResourcePath, Source, decode_subtitles};
 use mq_relparse::fit;
 use mq_rt::JoinHandle;
 use mq_rt::StdInstant as Instant;
-use mq_server::{Format, Lease, OpenWhy, SubtitleSlot, SubtitleTrouble, Upstream, Verdict};
+use mq_server::{Format, Lease, OpenWhy, SubtitleSlot, SubtitleTrouble, Upstream};
 use mq_streams::{DeviceCaps, ParsedStream};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -4176,28 +4176,10 @@ async fn resolve_next(
                             mq_rt::sleep(Duration::from_millis(500)).await;
                         }
                         let found = probed.clone().await;
-                        let starts = match in_file_reference(reader, &found).await {
-                            Ok(starts) => {
-                                tracing::info!("subtitle reference: in-file");
-                                Some(starts)
-                            }
-                            Err(in_file) => {
-                                listed.notified().await;
-                                match hash_reference(&slot, &state).await {
-                                    Ok(starts) => {
-                                        tracing::info!("subtitle reference: hash ({in_file})");
-                                        Some(starts)
-                                    }
-                                    Err(hash) => {
-                                        tracing::info!(
-                                            "subtitle reference: absent ({in_file}, {hash})"
-                                        );
-                                        None
-                                    }
-                                }
-                            }
-                        };
-                        slot.set_reference(starts.map(mq_server::Anchor::new));
+                        let lib = core.library();
+                        let anchor =
+                            timing_reference(lib, reader, &found, &slot, &state, &listed).await;
+                        slot.set_reference(anchor);
                     };
                     tokio::join!(pick, timeline);
                 };
@@ -6274,54 +6256,109 @@ fn listen_for_timing(
     });
 }
 
-/// The reference two hash-matched rows make (plans/2026-12-08-subtitle-
-/// auto-timing.md 3.2): the starts of the first two tracks OpenSubtitles
-/// made for this very file, when they are not one list twice and the
-/// second fits the first as it is.
+/// Picture codecs whose held-out gate passed (plans/2026-12-11-subtitle-
+/// timing-v2.md decision 6); the others are decided in shadow, logged and
+/// never applied.
+// ponytail: none until real ffmpeg and mkvmerge muxes of CC films with
+// picture subtitles are scored once (the phase 1 gate).
+const LIVE_PICTURES: [mq_media::SubtitleCodec; 0] = [];
+/// Hash rows read for the majority, in picker order, and how long they
+/// may take: a row still unread then counts as unread (decision 7).
+const HASH_ROWS: usize = 6;
+const HASH_DEADLINE: Duration = Duration::from_secs(10);
+/// The device tally of reference reasons (decision 21).
+pub(crate) const TALLY: &str = "subtitle_timing";
+
+/// The reference chain (decision 1): the file's own text or picture track,
+/// then the hash majority once every source has listed (`listed`). Each
+/// reason is logged and counted on the device. A picture track in shadow
+/// rides along with whatever the hash rows give.
+async fn timing_reference(
+    lib: &mq_library::Library,
+    reader: Option<&dyn mq_media::RangeReader>,
+    found: &Probed,
+    slot: &SubtitleSlot,
+    state: &Mutex<State>,
+    listed: &tokio::sync::Notify,
+) -> Option<mq_server::Anchor> {
+    let count = |what: String| {
+        let _ = lib.count_device(TALLY, &what);
+    };
+    let (shadow, in_file) = match in_file_reference(reader, found).await {
+        Ok((starts, reason, true)) => {
+            tracing::info!("subtitle reference: {reason}");
+            count(reason.kind());
+            return Some(mq_server::Anchor::new(starts));
+        }
+        Ok((starts, reason, false)) => {
+            count(format!("{} shadow", reason.kind()));
+            (starts, format!("{reason}, shadow"))
+        }
+        Err(reason) => {
+            count(reason.kind());
+            (Vec::new(), reason.to_string())
+        }
+    };
+    listed.notified().await;
+    let (hash, why) = hash_reference(slot, state).await;
+    count(why.kind());
+    match &hash {
+        Some(_) => tracing::info!("subtitle reference: {why} ({in_file})"),
+        None => tracing::info!("subtitle reference: absent ({in_file}, {why})"),
+    }
+    (hash.is_some() || !shadow.is_empty()).then(|| hash.unwrap_or_default().with_shadow(shadow))
+}
+
+/// The reference the hash rows make (decision 7): up to [`HASH_ROWS`] rows
+/// OpenSubtitles made for this very file, in picker order, read within
+/// [`HASH_DEADLINE`]; their majority, and the counts for the log.
 async fn hash_reference(
     slot: &SubtitleSlot,
     state: &Mutex<State>,
-) -> Result<Vec<u32>, &'static str> {
-    let rows: Vec<String> = lock(state)
+) -> (Option<mq_server::Anchor>, mq_media::ReferenceReason) {
+    let urls: Vec<String> = lock(state)
         .snapshot
         .subtitles
         .iter()
         .filter(|t| t.hash_match)
-        .take(2)
+        .take(HASH_ROWS)
         .map(|t| t.url.clone())
         .collect();
-    let [first, second] = rows.as_slice() else {
-        return Err("under two hash rows");
-    };
-    let (first, second) = tokio::join!(slot.starts(first), slot.starts(second));
-    let (Some(first), Some(second)) = (first, second) else {
-        return Err("hash row unread");
-    };
-    (first != second && mq_server::decide(&first, &second) == Verdict::Fits)
-        .then_some(first)
-        .ok_or("hash rows disagree")
+    let deadline = mq_rt::Instant::now() + HASH_DEADLINE;
+    let rows = futures_util::future::join_all(urls.iter().map(|url| async move {
+        mq_rt::timeout_at(deadline, slot.starts(url))
+            .await
+            .ok()
+            .flatten()
+    }))
+    .await;
+    mq_server::hash_majority(&rows)
 }
 
-/// The file's own subtitle starts (`mq_media::subtitle_reference`), or
-/// why not. The start probe has 1.5 s: a Matroska file whose index it did
-/// not reach (a torrent's tail still coming) is read again with the
-/// reference's own budget.
+/// The file's own reference (`mq_media::subtitle_reference`): its starts,
+/// why, and whether it applies (a picture codec in shadow does not); or
+/// why there is none. The start probe has 1.5 s: a Matroska file
+/// whose index it did not reach (a torrent's tail still coming) is read
+/// again with the reference's own budget.
 async fn in_file_reference(
     reader: Option<&dyn mq_media::RangeReader>,
     found: &Probed,
-) -> Result<Vec<u32>, &'static str> {
-    let reader = reader.ok_or("no reader")?;
+) -> Result<(Vec<u32>, mq_media::ReferenceReason, bool), mq_media::ReferenceReason> {
+    use mq_media::{Container, InFile, ReferenceReason};
+    let reader = reader.ok_or(ReferenceReason::NoReader)?;
     let cancel = mq_media::CancellationToken::new();
     let probe = match found.stream.as_deref() {
         Some(probe) if probe.seek_index.value.is_some() => probe.clone(),
         // A start probe that never read the head knows no container: read
-        // again, as for a Matroska file whose index it missed.
+        // again, as for a file whose index it missed.
         Some(probe)
-            if probe.container.value.as_ref().is_some_and(|c| {
-                !matches!(c, mq_media::Container::Matroska | mq_media::Container::WebM)
-            }) =>
+            if probe
+                .container
+                .value
+                .as_ref()
+                .is_some_and(|c| !matches!(c, Container::Matroska | Container::WebM)) =>
         {
-            return Err("not matroska");
+            return Err(ReferenceReason::NotMatroska);
         }
         _ => {
             let budget = mq_media::ProbeBudget {
@@ -6331,7 +6368,23 @@ async fn in_file_reference(
             mq_media::probe(reader, budget, &cancel).await
         }
     };
-    mq_media::subtitle_reference(reader, &probe, &cancel).await
+    Ok(
+        match mq_media::subtitle_reference(reader, &probe, &cancel).await? {
+            InFile::Text(starts) => (starts, ReferenceReason::InFileText, true),
+            InFile::Pictures(mut pictures) => {
+                let lists: Vec<Vec<u32>> = pictures.iter().map(|p| p.starts.clone()).collect();
+                let picked =
+                    mq_server::pick_picture(&lists).ok_or(ReferenceReason::PicturesDisagree)?;
+                let picture = pictures.swap_remove(picked);
+                let live = LIVE_PICTURES.contains(&picture.codec);
+                let reason = ReferenceReason::InFilePicture {
+                    lines: picture.starts.len(),
+                    codec: picture.codec,
+                };
+                (picture.starts, reason, live)
+            }
+        },
+    )
 }
 
 /// The note for a track the route could not serve; a file that cannot be
@@ -8281,22 +8334,27 @@ mod tests {
         for file in ["subtitled.mkv", "subtitled-mkvmerge.mkv"] {
             let path = format!("{}/tests/fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
             let reader = mq_media::FileRangeReader::new(path);
-            let starts = in_file_reference(Some(&reader), &blind).await;
-            assert_eq!(starts.map(|s| s.len()), Ok(447), "{file}");
+            let found = in_file_reference(Some(&reader), &blind).await;
+            let found = found.map(|(s, reason, live)| (s.len(), reason, live));
+            assert_eq!(
+                found,
+                Ok((447, mq_media::ReferenceReason::InFileText, true)),
+                "{file}"
+            );
         }
         let reader = mq_media::FileRangeReader::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/subtitled.mkv"
         ));
-        let mut mp4 = mq_media::StreamProbe::default();
-        mp4.container.value = Some(mq_media::Container::Mp4);
+        let mut mov = mq_media::StreamProbe::default();
+        mov.container.value = Some(mq_media::Container::QuickTime);
         let other = Probed {
-            stream: Some(Arc::new(mp4)),
+            stream: Some(Arc::new(mov)),
             ..Probed::default()
         };
         assert_eq!(
             in_file_reference(Some(&reader), &other).await,
-            Err("not matroska")
+            Err(mq_media::ReferenceReason::NotMatroska)
         );
     }
 
