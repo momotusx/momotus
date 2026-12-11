@@ -1,13 +1,17 @@
 import AVFoundation
 import MediaToolbox
+#if os(macOS)
+import CoreAudio
+#endif
 
 /// The viewer's Sound choices on AVPlayer (plans/audio-leveling.md 1, Phase 3 tap experiment): an `MTAudioProcessingTap`
 /// on the item's mix, which HLS accepts from OS 27. The tap gets what the system hands it, which on a stereo output is
 /// the system's own downmix (measured), so it levels that and does not mix. Mono is a last step: (L + R) / 2 into both.
 /// The player's volume is applied before the tap, so it is divided out here and put back after, or the detector would
-/// follow the volume slider. Off with Auto speakers attaches nothing, unless the subtitle timing listens: the same tap
-/// copies the item's audio, stamped with its media time, into a `SpeechRing` (SpeechTap.swift), so one `audioMix`
-/// holds both.
+/// follow the volume slider. Off with Auto speakers attaches nothing. While the subtitle timing listens, and only then,
+/// the same tap copies the item's audio, stamped with its media time, into a `SpeechRing` (SpeechTap.swift), so one
+/// `audioMix` holds both; it is never added on a passthrough or multichannel output, which a tap would turn into the
+/// system's PCM mix.
 enum LevelingTap {
     static let speakersKey = "mq.soundSpeakers"
     static let levelingKey = "mq.soundLeveling"
@@ -23,6 +27,43 @@ enum LevelingTap {
         if #available(iOS 27, macOS 27, tvOS 27, *) { return true }
         return false
     }
+
+    /// An item's tap: the viewer's choices, and the subtitle timing's ring only while the core listens and the output
+    /// plays plain stereo or mono (decision 15).
+    static func state(_ choice: (speakers: Speakers, leveling: Leveling), listening: Bool, multichannel: Bool) -> State {
+        let ring = listening && supported && !multichannel ? SpeechRing() : nil
+        return State(speakers: choice.speakers, leveling: choice.leveling, speech: ring)
+    }
+
+    /// The output plays more than two channels, or passes the stream on undecoded (an AV receiver).
+    static var multichannelOutput: Bool {
+        #if os(macOS)
+        outputChannels() > 2
+        #else
+        AVAudioSession.sharedInstance().maximumOutputNumberOfChannels > 2
+        #endif
+    }
+
+    #if os(macOS)
+    /// The default output device's channels; 2 when it cannot be read.
+    private static func outputChannels() -> Int {
+        var device = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr
+        else { return 2 }
+        address.mSelector = kAudioDevicePropertyStreamConfiguration
+        address.mScope = kAudioDevicePropertyScopeOutput
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return 2 }
+        let list = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { list.deallocate() }
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, list) == noErr else { return 2 }
+        let buffers = UnsafeMutableAudioBufferListPointer(list.assumingMemoryBound(to: AudioBufferList.self))
+        return buffers.reduce(0) { $0 + Int($1.mNumberChannels) }
+    }
+    #endif
 
     /// The mix for an item, or nil when there is nothing to do or this system cannot.
     static func mix(_ state: State) -> AVAudioMix? {

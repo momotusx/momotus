@@ -212,3 +212,21 @@ private func listening(_ track: String = "k#0", rate: Float = 1, playing: Bool =
     let reset = SpeechEpochs.Op.reset(gen: 2, track: "k#0")
     #expect(reset.onTimeline(fromFive) == reset)
 }
+
+/// App review r2: the subtitle timing taps an item only while the core listens, and never a passthrough or
+/// multichannel output (the tap would turn it into the system's PCM mix). With leveling off and Auto speakers an item
+/// that is not listened to gets no mix at all, as before the subtitle timing.
+@Test func onlyAListenedItemOnAStereoOutputIsTapped() {
+    let plain = (speakers: Speakers.auto, leveling: Leveling.off)
+    let quiet = LevelingTap.state(plain, listening: false, multichannel: false)
+    #expect(quiet.speech == nil)
+    #expect(LevelingTap.mix(quiet) == nil)
+    let receiver = LevelingTap.state(plain, listening: true, multichannel: true)
+    #expect(receiver.speech == nil)
+    #expect(LevelingTap.mix(receiver) == nil)
+    let listened = LevelingTap.state(plain, listening: true, multichannel: false)
+    #expect((listened.speech != nil) == LevelingTap.supported)
+    #expect((LevelingTap.mix(listened) != nil) == LevelingTap.supported)
+    let surround = LevelingTap.state((.surround, .off), listening: true, multichannel: false)
+    #expect(LevelingTap.mix(surround) == nil)
+}
