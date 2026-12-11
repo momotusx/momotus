@@ -46,6 +46,10 @@ const HEADER_MAX: usize = 12;
 /// A cluster found by scanning: its header, then a Timestamp header and an
 /// up to 8-byte value.
 const SYNC_NEED: usize = HEADER_MAX + 2 + 8;
+/// Bytes served with no Segment head read, after which the file counts as
+/// not Matroska: a player reads a Matroska file's head first, so these are
+/// another file opened past its start (an MP4 resumed at `bytes=N-`).
+const HEADLESS_MAX: u64 = 16 << 20;
 /// Separate runs of bytes followed at once (the player's connections,
 /// read-ahead, a seek); the oldest goes first.
 const RUNS: usize = 4;
@@ -53,7 +57,8 @@ const RUNS: usize = 4;
 /// What served bytes have shown of a Matroska file so far.
 #[derive(Default)]
 pub struct Blocks {
-    /// The bytes at offset 0 were not EBML: nothing more is read.
+    /// The bytes at offset 0 were not EBML, or [`HEADLESS_MAX`] came with
+    /// no head: nothing more is read.
     not_matroska: bool,
     /// Segment data start, and its end when the size is known.
     segment: Option<(u64, Option<u64>)>,
@@ -75,6 +80,8 @@ pub struct Blocks {
     clusters: BTreeMap<u64, Seen>,
     starts: BTreeMap<u64, BTreeSet<u32>>,
     runs: Vec<Run>,
+    /// Bytes fed so far.
+    fed: u64,
 }
 
 /// A cluster read whole: its time and its last block's, in ms.
@@ -187,7 +194,8 @@ impl Blocks {
         Self::default()
     }
 
-    /// The bytes at offset 0 were not Matroska: feeding more does nothing.
+    /// The bytes at offset 0 were not Matroska, or many were served and
+    /// none held its head: feeding more does nothing.
     pub fn not_matroska(&self) -> bool {
         self.not_matroska
     }
@@ -195,6 +203,12 @@ impl Blocks {
     /// Bytes served from offset `pos`.
     pub fn feed(&mut self, pos: u64, bytes: &[u8]) {
         if self.not_matroska || bytes.is_empty() {
+            return;
+        }
+        self.fed += bytes.len() as u64;
+        if self.segment.is_none() && self.fed > HEADLESS_MAX {
+            self.not_matroska = true;
+            self.runs.clear();
             return;
         }
         let end = pos + bytes.len() as u64;
@@ -960,5 +974,30 @@ mod tests {
         assert!(blocks.not_matroska());
         blocks.feed(12, &[0u8; 64]);
         assert!(blocks.starts().is_empty());
+    }
+
+    /// Code review r1: bytes served only past the start, with no head,
+    /// are no Matroska file once many came: the reader stops scanning.
+    #[test]
+    fn many_bytes_with_no_head_are_not_read() {
+        let mut blocks = Blocks::new();
+        let chunk = vec![0u8; 1 << 20];
+        for i in 0..16u64 {
+            blocks.feed(1_000 + (i << 20), &chunk);
+        }
+        assert!(
+            !blocks.not_matroska(),
+            "16 MiB may still come before a head"
+        );
+        blocks.feed(1_000 + (16 << 20), &chunk);
+        assert!(blocks.not_matroska());
+        // A head read first keeps a long play read.
+        let (bytes, at) = file(2, &lines(), false);
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes[..at[0] as usize]);
+        for i in 0..20u64 {
+            blocks.feed(1 << 30 | i << 20, &chunk);
+        }
+        assert!(!blocks.not_matroska());
     }
 }
