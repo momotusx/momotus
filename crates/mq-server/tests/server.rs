@@ -1,6 +1,6 @@
 use mq_http::{ClientConfig, HttpClient, RequestOptions, Url};
 use mq_server::{Anchor, Lease, OpenWhy, StreamServer, SubtitleTrouble, Upstream};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1207,6 +1207,35 @@ async fn a_late_fix_waits_out_a_sound_cue_on_screen() {
     slot.report_playhead(20_000, false);
     slot.report_playhead(20_000, true);
     assert_eq!(heard_n(&heard, 1).await.len(), 1, "then a gap");
+}
+
+/// Code review r1: a fix waiting for a gap while the play is paused sleeps
+/// on the playhead, not on a timer: no estimate comes by time alone.
+#[tokio::test]
+async fn a_late_fix_waits_on_the_playhead_while_paused() {
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
+    let slot = lease.subtitles();
+    let heard = hear(&slot);
+    let looks = Arc::new(AtomicUsize::new(0));
+    let looked = looks.clone();
+    slot.on_display(move |_, timing| {
+        looked.fetch_add(1, Ordering::Relaxed);
+        timing.unwrap_or(mq_server::Timing {
+            ratio: 1.0,
+            offset_ms: 0,
+        })
+    });
+    slot.report_playhead(5_000, false);
+    let (_url, _feed) = fixing(&http, &slot, srt_at(&early_by(2_400))).await;
+    assert_eq!(heard_after(&heard, 300).await, 0, "paused");
+    let before = looks.load(Ordering::Relaxed);
+    assert!(before > 0, "the fix waits for its gap");
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    assert_eq!(looks.load(Ordering::Relaxed), before, "no wake by time");
+    slot.report_playhead(5_000, true);
+    assert_eq!(heard_n(&heard, 1).await.len(), 1, "played on in a gap");
 }
 
 /// Code review r1: the gap is where the player draws the cues, with the
