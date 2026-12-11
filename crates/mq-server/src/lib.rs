@@ -25,6 +25,8 @@ mod file;
 // mq-rt: native-only
 #[cfg(not(target_arch = "wasm32"))]
 mod store;
+#[cfg(not(target_arch = "wasm32"))]
+mod streamed;
 // webOS uses only its detection: the player fetches a playlist itself.
 mod align;
 mod anchor;
@@ -228,6 +230,10 @@ struct Playback {
     /// Told when a subtitle could not be served (`SubtitleSlot::on_trouble`).
     trouble: Mutex<Option<Reporter>>,
     timing: AutoTiming,
+    /// The served bytes' subtitle blocks, a reference once the chain says
+    /// so (`SubtitleSlot::set_streamed`).
+    #[cfg(not(target_arch = "wasm32"))]
+    streamed: streamed::Streamed,
     /// File offsets of `hev1` and `dvhe` types and the types they are
     /// served as, found by the first body of a file (`relabels`).
     relabel: tokio::sync::OnceCell<Scan>,
@@ -391,6 +397,7 @@ pub struct Timing {
 /// Hears a subtitle's automatic timing: its URL, then the timing, or
 /// `None` when a timing given before is withdrawn.
 type TimingReporter = Arc<dyn Fn(&str, Option<Timing>) + Send + Sync>;
+type Counter = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Where a reference that grows as the film plays comes from
 /// (plans/2026-12-11-subtitle-timing-v2.md decision 2).
@@ -412,6 +419,9 @@ pub struct Partial {
     /// Every moment of the film is observed: the whole-file `decide` rules.
     pub complete: bool,
     pub source: PartialSource,
+    /// Its lines are a picture codec whose gate has not passed (decision
+    /// 6): decided for the log only.
+    pub shadow: bool,
 }
 
 impl Partial {
@@ -421,7 +431,28 @@ impl Partial {
             observed: Arc::default(),
             complete: false,
             source,
+            shadow: false,
         }
+    }
+
+    /// What it decides is applied: its source's gate passed, and its lines
+    /// are not in shadow.
+    fn applies(&self) -> bool {
+        !self.shadow
+            && match self.source {
+                PartialSource::Streamed => STREAMED_LIVE,
+                PartialSource::Audio => AUDIO_LIVE,
+            }
+    }
+
+    /// The source without its counts: the device tally's key.
+    fn kind(&self) -> String {
+        let source = match self.source {
+            PartialSource::Streamed => "streamed",
+            PartialSource::Audio => "audio",
+        };
+        let shadow = if self.applies() { "" } else { " shadow" };
+        format!("{source}{shadow}")
     }
 
     fn observed_ms(&self) -> u64 {
@@ -438,9 +469,21 @@ impl Partial {
             PartialSource::Audio => "audio",
         };
         let minutes = self.observed_ms() / 60_000;
-        format!("{source} ({} lines, {minutes} min)", self.starts.len())
+        let shadow = if self.applies() { "" } else { ", shadow" };
+        format!(
+            "{source} ({} lines, {minutes} min){shadow}",
+            self.starts.len()
+        )
     }
 }
+
+/// Streamed blocks apply what they decide: their held-out check passed with
+/// the frozen values (`align::tests::the_held_out_partial_check_passes`,
+/// decision 9). Audio logs its verdicts and applies nothing until its own
+/// gate (phase 5a) passes. A source in shadow logs `, shadow` after its
+/// reason.
+const STREAMED_LIVE: bool = true;
+const AUDIO_LIVE: bool = false;
 
 /// What the playing file's subtitles are timed against.
 #[derive(Clone)]
@@ -507,10 +550,14 @@ impl Playhead {
 struct AutoTiming {
     reference: tokio::sync::watch::Sender<Reference>,
     report: Mutex<Option<TimingReporter>>,
+    count: Mutex<Option<Counter>>,
     /// A subtitle was served converted: the runtime looks for a reference
     /// only then, so plays without subtitles do no such work.
     served: tokio::sync::watch::Sender<bool>,
     playhead: tokio::sync::watch::Sender<Option<Playhead>>,
+    /// A line was committed: a growing source keeps observing past its
+    /// limits for it.
+    committed: AtomicBool,
 }
 
 impl Default for AutoTiming {
@@ -518,8 +565,10 @@ impl Default for AutoTiming {
         Self {
             reference: tokio::sync::watch::Sender::new(Reference::Pending),
             report: Mutex::default(),
+            count: Mutex::default(),
             served: tokio::sync::watch::Sender::new(false),
             playhead: tokio::sync::watch::Sender::new(None),
+            committed: AtomicBool::new(false),
         }
     }
 }
@@ -899,6 +948,8 @@ impl StreamServer {
                     subtitles: Mutex::default(),
                     trouble: Mutex::default(),
                     timing: AutoTiming::default(),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    streamed: Default::default(),
                     relabel: Default::default(),
                     fault: Mutex::default(),
                     waits: Arc::default(),
@@ -1091,6 +1142,8 @@ impl StreamServer {
             subtitles: Mutex::default(),
             trouble: Mutex::default(),
             timing: AutoTiming::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            streamed: Default::default(),
             relabel: Default::default(),
             fault: Mutex::default(),
             waits: Arc::default(),
@@ -1542,6 +1595,14 @@ impl SubtitleSlot {
         }
     }
 
+    /// `count` hears each verdict with its source (`fixed (hash)`) and each
+    /// streamed source that gives up, for the device tally (decision 21).
+    pub fn on_count(&self, count: impl Fn(&str) + Send + Sync + 'static) {
+        if let Some(playback) = self.playback.upgrade() {
+            *lock(&playback.timing.count) = Some(Arc::new(count));
+        }
+    }
+
     /// The reference the subtitles are timed against (`Anchor`), or `None`
     /// when there is none. Subtitles served before it came are timed now.
     pub fn set_reference(&self, anchor: Option<Anchor>) {
@@ -1564,8 +1625,37 @@ impl SubtitleSlot {
         self.refer(Reference::Growing(unfed(PartialSource::Audio)));
     }
 
+    /// Subtitle blocks read from the bytes served to the player become the
+    /// reference: the best of `tracks` (`mq_media::rank_reference`, a
+    /// picture track by `pick_picture`), for a Matroska file whose index
+    /// leaves them out (decision 10). A picture codec outside `live` is
+    /// decided in shadow. Blocks are read from the first byte served, so
+    /// none served before this is missed. A playback with no tap (HLS,
+    /// webOS) goes on to audio.
+    pub fn set_streamed(
+        &self,
+        tracks: Vec<mq_media::SubtitleTrack>,
+        live: &[mq_media::SubtitleCodec],
+    ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(playback) = self.playback.upgrade()
+            && !matches!(playback.body, Content::Hls(_))
+            && !playback.streamed.gone()
+        {
+            playback
+                .streamed
+                .say(streamed::Say::Eligible(Arc::new((tracks, live.to_vec()))));
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (tracks, live);
+        self.set_audio();
+    }
+
     fn refer(&self, reference: Reference) {
         if let Some(playback) = self.playback.upgrade() {
+            #[cfg(not(target_arch = "wasm32"))]
+            playback.streamed.say(streamed::Say::Dropped);
             playback.timing.reference.send_replace(reference);
         }
     }
@@ -1674,7 +1764,7 @@ async fn follow(
                     Verdict::Fixed { ratio, offset_ms } => Some(Timing { ratio, offset_ms }),
                     _ => None,
                 };
-                verdict_line(verdict_word(verdict), timing, &source);
+                verdict_line(playback, verdict_word(verdict), timing, source, source);
                 if timing.is_some() {
                     report(playback, &line.track, timing);
                 }
@@ -1734,12 +1824,17 @@ async fn observe(
                 None => match judge(&p, &line.starts) {
                     Verdict::Fixed { ratio, offset_ms } => {
                         let timing = Timing { ratio, offset_ms };
-                        publish(playback, line, None, Some(timing)).await;
-                        verdict_line("fixed", Some(timing), &p.reason());
+                        if let Some(p) = playback.upgrade() {
+                            p.timing.committed.store(true, Ordering::Relaxed);
+                        }
+                        if p.applies() {
+                            publish(playback, line, None, Some(timing)).await;
+                        }
+                        verdict_line(playback, "fixed", Some(timing), &p.reason(), &p.kind());
                         committed = Some((timing, p.observed_ms()));
                     }
                     Verdict::Fits => {
-                        verdict_line("fits", None, &p.reason());
+                        verdict_line(playback, "fits", None, &p.reason(), &p.kind());
                         return Followed::Done;
                     }
                     Verdict::Unsure => {}
@@ -1753,8 +1848,10 @@ async fn observe(
                         timing.offset_ms,
                     );
                     if wrong {
-                        publish(playback, line, Some(timing), None).await;
-                        verdict_line("withdrawn", Some(timing), &p.reason());
+                        if p.applies() {
+                            publish(playback, line, Some(timing), None).await;
+                        }
+                        verdict_line(playback, "withdrawn", Some(timing), &p.reason(), &p.kind());
                         return Followed::Done;
                     }
                 }
@@ -1763,7 +1860,7 @@ async fn observe(
                 if committed.is_some() {
                     return Followed::Done;
                 }
-                verdict_line("unsure", None, &p.reason());
+                verdict_line(playback, "unsure", None, &p.reason(), &p.kind());
                 live = false;
             }
         }
@@ -1776,7 +1873,7 @@ async fn observe(
                         return Followed::Done;
                     }
                     if p.observed_ms() > 0 {
-                        verdict_line("unsure", None, &p.reason());
+                        verdict_line(playback, "unsure", None, &p.reason(), &p.kind());
                     }
                     live = false;
                 }
@@ -1807,7 +1904,7 @@ fn due(p: &Partial, decided: Option<(usize, u64)>) -> bool {
 /// once every moment is observed (decision 9's hand-over).
 fn judge(p: &Partial, candidate: &[u32]) -> Verdict {
     if p.complete {
-        decide(&p.starts, candidate)
+        Anchor::new(p.starts.to_vec()).decide(candidate)
     } else {
         decide_partial(&p.observed, &p.starts, candidate)
     }
@@ -1893,8 +1990,26 @@ fn verdict_word(verdict: Verdict) -> &'static str {
     }
 }
 
-/// The one line each decided track logs (decision 20), with no URL.
-fn verdict_line(word: &str, timing: Option<Timing>, source: &str) {
+/// One more of `what` in the device tally.
+pub(crate) fn count(playback: &Weak<Playback>, what: &str) {
+    let count = playback
+        .upgrade()
+        .and_then(|p| lock(&p.timing.count).clone());
+    if let Some(count) = count {
+        count(what);
+    }
+}
+
+/// The one line each decided track logs (decision 20), with no URL, and
+/// its count by source `kind`.
+fn verdict_line(
+    playback: &Weak<Playback>,
+    word: &str,
+    timing: Option<Timing>,
+    source: &str,
+    kind: &str,
+) {
+    count(playback, &format!("{word} ({kind})"));
     match timing {
         Some(Timing { ratio, offset_ms }) => {
             tracing::info!("subtitle timing: {word} {ratio} {offset_ms} ({source})");
@@ -1904,7 +2019,7 @@ fn verdict_line(word: &str, timing: Option<Timing>, source: &str) {
 }
 
 /// A growing reference nothing feeds (yet): lines wait on it.
-fn unfed(source: PartialSource) -> tokio::sync::watch::Receiver<Partial> {
+pub(crate) fn unfed(source: PartialSource) -> tokio::sync::watch::Receiver<Partial> {
     tokio::sync::watch::channel(Partial::new(source)).1
 }
 
@@ -2173,7 +2288,7 @@ async fn serve(
     };
     let range = range_of(&request);
     let head_only = request.method() == Method::HEAD;
-    match &playback.body {
+    let response = match &playback.body {
         Content::Http(source) => {
             let relabel = relabels(playback.clone());
             playback.note(serve_http(source.clone(), range, head_only, relabel).await)
@@ -2216,6 +2331,12 @@ async fn serve(
                 .await,
             )
         }
+    };
+    // Every body of the file, passthrough and kept torrent pieces included,
+    // feeds the subtitle block reader (decision 10).
+    match &playback.body {
+        Content::Hls(_) => response,
+        _ => streamed::tapped(&playback, response),
     }
 }
 

@@ -1109,6 +1109,7 @@ fn partial(reference: &[u32], observed: &[(u32, u32)]) -> mq_server::Partial {
         observed: Arc::new(observed.to_vec()),
         complete: false,
         source: mq_server::PartialSource::Streamed,
+        shadow: false,
     }
 }
 
@@ -1216,6 +1217,230 @@ async fn a_line_follows_the_hand_over_to_the_next_source() {
         offset_ms: -1_500,
     };
     assert_eq!(heard_n(&heard, 1).await, vec![(url, Some(fixed))]);
+}
+
+/// An EBML element: its ID's bytes, an eight-byte size, the body.
+fn el(id: u32, body: &[u8]) -> Vec<u8> {
+    let id = id.to_be_bytes();
+    let skip = id.iter().position(|&b| b != 0).unwrap_or(3);
+    let mut out = id[skip..].to_vec();
+    out.push(0x01);
+    out.extend_from_slice(&(body.len() as u64).to_be_bytes()[1..]);
+    out.extend_from_slice(body);
+    out
+}
+
+fn uint_el(id: u32, v: u64) -> Vec<u8> {
+    el(id, &v.to_be_bytes())
+}
+
+/// A Matroska file with no Cues: a video track 1 and a text track 2, a
+/// cluster every 5 s up to `minutes`, the text track's blocks at `lines`.
+fn mkv(minutes: u32, lines: &[u32]) -> Arc<Vec<u8>> {
+    let simple = |track: u8, rel: u32, payload: usize| {
+        let mut b = vec![0x80 | track];
+        b.extend_from_slice(&(rel as i16).to_be_bytes());
+        b.push(0x80);
+        b.extend(std::iter::repeat_n(0x2E, payload));
+        el(0xA3, &b)
+    };
+    let entry = |n: u64, kind: u64| el(0xAE, &[uint_el(0xD7, n), uint_el(0x83, kind)].concat());
+    let mut segment = [
+        el(0x1549_A966, &uint_el(0x2A_D7B1, 1_000_000)),
+        el(0x1654_AE6B, &[entry(1, 1), entry(2, 0x11)].concat()),
+    ]
+    .concat();
+    for time in (0..minutes * MIN).step_by(5_000) {
+        let mut kids = uint_el(0xE7, u64::from(time));
+        for f in 0..5 {
+            kids.extend(simple(1, f * 1_000, 200));
+        }
+        for &l in lines.iter().filter(|&&l| (time..time + 5_000).contains(&l)) {
+            kids.extend(simple(2, l - time, 12));
+        }
+        segment.extend(el(0x1F43_B675, &kids));
+    }
+    let ebml = el(0x1A45_DFA3, &el(0x4282, b"matroska"));
+    Arc::new([ebml, el(0x1853_8067, &segment)].concat())
+}
+
+/// The file's text track as the start probe lists it.
+fn text_track() -> Vec<mq_media::SubtitleTrack> {
+    vec![mq_media::SubtitleTrack {
+        number: Some(2),
+        codec: mq_media::Field::new(
+            mq_media::SubtitleCodec::Srt,
+            mq_media::Provenance::ContainerHeader,
+        ),
+        ..Default::default()
+    }]
+}
+
+/// A served subtitle 2.4 s early against an 8-minute file whose text
+/// track's blocks are not indexed: too short for two windows ten minutes
+/// apart, it is timed only once the whole file was served (the hand-over
+/// to the whole-file rule), not one cluster before; with no request of the
+/// reader's own, through the range cache and the plain proxy alike.
+#[tokio::test]
+async fn streamed_blocks_time_a_line_with_no_request_of_their_own() {
+    let reference = dialogue_for(8, 7);
+    let data = mkv(8, &reference);
+    let early: &'static [u8] =
+        srt_at(&reference.iter().map(|t| t - 2_400).collect::<Vec<_>>()).leak();
+    for how in [
+        Behaviour::default(),
+        Behaviour {
+            ignore_ranges: true,
+            ..Default::default()
+        },
+    ] {
+        let (_server, lease, seen, http) = serve(&data, how).await;
+        let slot = lease.subtitles();
+        let heard = hear(&slot);
+        let url = slot
+            .add_fetched(
+                "1:1",
+                "eng",
+                Arc::new(move || Box::pin(async move { Some(early.to_vec()) })),
+            )
+            .unwrap();
+        assert!(text_of(&http, &url).await.contains("Line 0"));
+        // The player opens the file before the chain decides (the plain
+        // proxy gives it all at once).
+        let _ = http
+            .get_range(&lease.url, 0, 4_096, &local())
+            .await
+            .unwrap();
+        slot.set_streamed(text_track(), &[]);
+        slot.report_playhead(5_000, true);
+        if !how.ignore_ranges {
+            assert_eq!(heard_after(&heard, 300).await, 0, "only the head read");
+            // All but the last cluster's final bytes.
+            let short = data.len() as u64 - 600;
+            let _ = http
+                .get_range(&lease.url, 0, short, &local())
+                .await
+                .unwrap();
+            assert_eq!(
+                heard_after(&heard, 300).await,
+                0,
+                "one cluster before the end"
+            );
+        }
+        let body = http.get(&lease.url, &local()).await.unwrap();
+        assert_eq!(body.body.len(), data.len());
+        let asked = seen.heads.lock().unwrap().len();
+        slot.report_playhead(5_000, true);
+        let fixed = mq_server::Timing {
+            ratio: 1.0,
+            offset_ms: 2_400,
+        };
+        assert_eq!(
+            heard_n(&heard, 1).await,
+            vec![(url.clone(), Some(fixed))],
+            "passthrough: {}",
+            how.ignore_ranges
+        );
+        assert_eq!(
+            seen.heads.lock().unwrap().len(),
+            asked,
+            "the reader asks the origin nothing"
+        );
+    }
+}
+
+/// The hash reference comes while the reader reads served bytes: it times
+/// the line at once, never held behind the streamed blocks.
+#[tokio::test]
+async fn a_whole_file_reference_is_never_held_behind_streamed_blocks() {
+    let reference = dialogue_for(15, 9);
+    let data = mkv(15, &reference);
+    let (_server, lease, _seen, http) = serve(&data, Behaviour::default()).await;
+    let slot = lease.subtitles();
+    let heard = hear(&slot);
+    let late: &'static [u8] =
+        srt_at(&reference.iter().map(|t| t + 1_000).collect::<Vec<_>>()).leak();
+    let url = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(late.to_vec()) })),
+        )
+        .unwrap();
+    assert!(text_of(&http, &url).await.contains("Line 0"));
+    let _ = http
+        .get_range(&lease.url, 0, 64 << 10, &local())
+        .await
+        .unwrap();
+    slot.set_reference(Some(Anchor::new(reference).with_source("hash")));
+    let fixed = mq_server::Timing {
+        ratio: 1.0,
+        offset_ms: -1_000,
+    };
+    assert_eq!(heard_n(&heard, 1).await, vec![(url, Some(fixed))]);
+}
+
+/// A second play served from the block store, out of order (the head, the
+/// end, then the rest, as a resumed play reads): its kept blocks feed the
+/// reader, and the origin is asked nothing more for it.
+#[tokio::test]
+async fn kept_blocks_of_a_resumed_play_feed_the_reader() {
+    let reference = dialogue_for(15, 11);
+    let data = mkv(15, &reference);
+    let dir = tempfile::tempdir().unwrap();
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let store = mq_server::DiskStore::open(dir.path().join("blocks"), 64 << 20).unwrap();
+    server.set_store(store.clone());
+    let (origin, seen) = range_origin(data.clone(), Behaviour::default()).await;
+    let upstream = || Upstream::Http {
+        url: origin.clone(),
+        headers: Vec::new(),
+        addon_url: Some(local_addon()),
+    };
+    const BLOCK: u64 = 64 << 10;
+    let len = data.len() as u64;
+    let first = server.register(upstream(), "video.mkv");
+    for at in (0..len).step_by(BLOCK as usize) {
+        let _ = range(&http, &first.url, at, BLOCK.min(len - at)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    drop(first);
+    for _ in 0..1000 {
+        if store.pending() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let before = seen.heads.lock().unwrap().len();
+    let second = server.register(upstream(), "video.mkv");
+    let slot = second.subtitles();
+    let heard = hear(&slot);
+    let early: &'static [u8] =
+        srt_at(&reference.iter().map(|t| t - 2_400).collect::<Vec<_>>()).leak();
+    let url = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(early.to_vec()) })),
+        )
+        .unwrap();
+    assert!(text_of(&http, &url).await.contains("Line 0"));
+    let mut order: Vec<u64> = (0..len).step_by(BLOCK as usize).collect();
+    order[1..].reverse();
+    let _ = range(&http, &second.url, 0, BLOCK).await;
+    slot.set_streamed(text_track(), &[]);
+    for &at in &order[1..] {
+        let _ = range(&http, &second.url, at, BLOCK.min(len - at)).await;
+    }
+    slot.report_playhead(5_000, true);
+    let fixed = mq_server::Timing {
+        ratio: 1.0,
+        offset_ms: 2_400,
+    };
+    assert_eq!(heard_n(&heard, 1).await, vec![(url, Some(fixed))]);
+    let asked = seen.heads.lock().unwrap().len() - before;
+    assert!(asked <= 1, "the origin was asked {asked} times");
 }
 
 /// A fetch still running when its playback ends: the route answers 404 and

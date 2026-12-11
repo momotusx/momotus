@@ -3943,6 +3943,10 @@ async fn resolve_next(
                 let slot = lease.subtitles();
                 listen_for_trouble(&slot, Arc::downgrade(&state), snapshot.clone(), run);
                 listen_for_timing(&slot, Arc::downgrade(&state), snapshot.clone(), run);
+                let tally = core.clone();
+                slot.on_count(move |what| {
+                    let _ = tally.library().count_device(TALLY, what);
+                });
                 let reader = lease.reader();
                 // Read before the playback's lock.
                 let own_tracks: Vec<SubtitleTrack> = stream
@@ -4205,9 +4209,7 @@ async fn resolve_next(
                         }
                         let found = probed.clone().await;
                         let lib = core.library();
-                        let anchor =
-                            timing_reference(lib, reader, &found, &slot, &state, &listed).await;
-                        slot.set_reference(anchor);
+                        timing_reference(lib, reader, &found, &slot, &state, &listed).await;
                     };
                     tokio::join!(pick, timeline);
                 };
@@ -6303,13 +6305,15 @@ const LIVE_PICTURES: [mq_media::SubtitleCodec; 1] = [mq_media::SubtitleCodec::Vo
 /// may take: a row still unread then counts as unread (decision 7).
 const HASH_ROWS: usize = 6;
 const HASH_DEADLINE: Duration = Duration::from_secs(10);
-/// The device tally of reference reasons (decision 21).
+/// The device tally of reference reasons and verdicts (decision 21).
 pub(crate) const TALLY: &str = "subtitle_timing";
 
 /// The reference chain (decision 1): the file's own text or picture track,
-/// then the hash majority once every source has listed (`listed`). Each
-/// reason is logged and counted on the device. A picture track in shadow
-/// rides along with whatever the hash rows give.
+/// then the hash majority once every source has listed (`listed`), then
+/// streamed blocks when the file's subtitle tracks are not indexed (or
+/// its best indexed one is a picture codec in shadow), else audio; set on
+/// `slot`. Each reason is logged and counted on the device. A picture
+/// track in shadow rides along with whatever the hash rows give.
 async fn timing_reference(
     lib: &mq_library::Library,
     reader: Option<&dyn mq_media::RangeReader>,
@@ -6317,15 +6321,18 @@ async fn timing_reference(
     slot: &SubtitleSlot,
     state: &Mutex<State>,
     listed: &tokio::sync::Notify,
-) -> Option<mq_server::Anchor> {
+) {
     let count = |what: String| {
         let _ = lib.count_device(TALLY, &what);
     };
-    let (shadow, in_file) = match in_file_reference(reader, found).await {
+    let reference = in_file_reference(reader, found).await;
+    let streams = streamed_tracks(found, &reference);
+    let (shadow, in_file) = match reference {
         Ok((starts, reason, true)) => {
             tracing::info!("subtitle reference: {reason}");
             count(reason.kind());
-            return Some(mq_server::Anchor::new(starts).with_source(reason.kind()));
+            let anchor = mq_server::Anchor::new(starts).with_source(reason.kind());
+            return slot.set_reference(Some(anchor));
         }
         Ok((starts, reason, false)) => {
             count(format!("{} shadow", reason.kind()));
@@ -6339,15 +6346,21 @@ async fn timing_reference(
     listed.notified().await;
     let (hash, why) = hash_reference(slot, state).await;
     count(why.kind());
-    match &hash {
-        Some(_) => tracing::info!("subtitle reference: {why} ({in_file})"),
-        None => tracing::info!("subtitle reference: absent ({in_file}, {why})"),
+    if let Some(hash) = hash {
+        tracing::info!("subtitle reference: {why} ({in_file})");
+        let anchor = hash.with_shadow(shadow).with_source(why.kind());
+        return slot.set_reference(Some(anchor));
     }
-    (hash.is_some() || !shadow.is_empty()).then(|| {
-        hash.unwrap_or_default()
-            .with_shadow(shadow)
-            .with_source(why.kind())
-    })
+    match streams {
+        Some(tracks) => {
+            tracing::info!("subtitle reference: streamed ({in_file}, {why})");
+            slot.set_streamed(tracks, &LIVE_PICTURES);
+        }
+        None => {
+            tracing::info!("subtitle reference: audio ({in_file}, {why})");
+            slot.set_audio();
+        }
+    }
 }
 
 /// The reference the hash rows make (decision 7): up to [`HASH_ROWS`] rows
@@ -6376,6 +6389,34 @@ async fn hash_reference(
     mq_server::hash_majority(&rows)
 }
 
+/// The subtitle tracks whose blocks, read from the bytes served to the
+/// player, stand in for the file's own reference
+/// (plans/2026-12-11-subtitle-timing-v2.md decision 2): a Matroska file
+/// whose subtitle tracks its index leaves out, or whose best indexed one
+/// is a picture codec in shadow (PGS and DVB clears are cue points; served
+/// blocks show their sizes, 8.5). Any other outcome goes on to audio.
+fn streamed_tracks(
+    found: &Probed,
+    in_file: &InFileReference,
+) -> Option<Vec<mq_media::SubtitleTrack>> {
+    use mq_media::ReferenceReason::{NoIndex, PictureNotIndexed, TextNotIndexed};
+    let probe = found.stream.as_deref()?;
+    let matroska = matches!(
+        probe.container.value,
+        Some(mq_media::Container::Matroska | mq_media::Container::WebM)
+    );
+    let eligible = matches!(
+        in_file,
+        Ok((_, _, false)) | Err(NoIndex | TextNotIndexed(_) | PictureNotIndexed(_))
+    );
+    (matroska && eligible && !probe.subtitles.is_empty()).then(|| probe.subtitles.clone())
+}
+
+/// The file's own reference: its starts, why, and whether it applies; or
+/// why there is none.
+type InFileReference =
+    Result<(Vec<u32>, mq_media::ReferenceReason, bool), mq_media::ReferenceReason>;
+
 /// The file's own reference (`mq_media::subtitle_reference`): its starts,
 /// why, and whether it applies (a picture codec in shadow does not); or
 /// why there is none. The start probe has 1.5 s: a Matroska or MP4 file
@@ -6384,7 +6425,7 @@ async fn hash_reference(
 async fn in_file_reference(
     reader: Option<&dyn mq_media::RangeReader>,
     found: &Probed,
-) -> Result<(Vec<u32>, mq_media::ReferenceReason, bool), mq_media::ReferenceReason> {
+) -> InFileReference {
     use mq_media::{Container, InFile, ReferenceReason};
     let reader = reader.ok_or(ReferenceReason::NoReader)?;
     let cancel = mq_media::CancellationToken::new();
@@ -8405,6 +8446,57 @@ mod tests {
         use mq_media::SubtitleCodec::{DvbSub, Pgs, VobSub};
         assert!(LIVE_PICTURES.contains(&VobSub));
         assert!(!LIVE_PICTURES.contains(&Pgs) && !LIVE_PICTURES.contains(&DvbSub));
+    }
+
+    /// Streamed blocks stand in only for a Matroska file's subtitle tracks
+    /// that its index leaves out, or for a picture track in shadow; every
+    /// other outcome goes on to audio.
+    #[test]
+    fn streamed_blocks_stand_in_only_for_tracks_the_index_leaves_out() {
+        use mq_media::ReferenceReason::*;
+        let probed = |container: mq_media::Container, tracks: usize| {
+            let mut probe = mq_media::StreamProbe::default();
+            probe.container.value = Some(container);
+            probe.subtitles = vec![mq_media::SubtitleTrack::default(); tracks];
+            Probed {
+                stream: Some(Arc::new(probe)),
+                ..Probed::default()
+            }
+        };
+        let mkv = probed(mq_media::Container::Matroska, 2);
+        let pgs = InFilePicture {
+            codec: mq_media::SubtitleCodec::Pgs,
+            lines: 30,
+        };
+        let shadow: InFileReference = Ok((vec![1; 30], pgs.clone(), false));
+        let eligible = [
+            Err(NoIndex),
+            Err(TextNotIndexed(1)),
+            Err(PictureNotIndexed(2)),
+            shadow.clone(),
+        ];
+        for why in &eligible {
+            let tracks = streamed_tracks(&mkv, why).map(|t| t.len());
+            assert_eq!(tracks, Some(2), "{why:?}");
+        }
+        let refused = [
+            Ok((vec![1; 30], InFileText, true)),
+            Ok((vec![1; 30], pgs, true)),
+            Err(TooFewLines),
+            Err(NoSubtitleTrack),
+            Err(IndexUnread),
+            Err(NotMatroska),
+            Err(NoReader),
+            Err(PicturesDisagree),
+        ];
+        for why in &refused {
+            assert_eq!(streamed_tracks(&mkv, why), None, "{why:?}");
+        }
+        let bare = probed(mq_media::Container::Matroska, 0);
+        assert_eq!(streamed_tracks(&bare, &Err(NoIndex)), None);
+        let mp4 = probed(mq_media::Container::Mp4, 2);
+        assert_eq!(streamed_tracks(&mp4, &Err(NoIndex)), None);
+        assert_eq!(streamed_tracks(&Probed::default(), &shadow), None);
     }
 
     /// Core backlog C35: the playing file's probe marks it described when
