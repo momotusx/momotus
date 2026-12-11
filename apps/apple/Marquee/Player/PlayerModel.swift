@@ -25,6 +25,7 @@ final class PlayerModel {
             levelingTap?.volume = volume.level
             player.isMuted = silent
             aether?.engine.volume = heard
+            engineTap?.volume = heard
         }
     }
     /// Muted by the menu, or a walk (`-MQMute YES`), which never makes a sound whatever the menu says.
@@ -114,6 +115,9 @@ final class PlayerModel {
         didSet {
             if backend == .aether { aether?.setRate(rate) } else { player.defaultRate = rate; if playing { player.rate = rate } }
             publishNowPlaying()
+            // The core's playhead takes the new speed at once; the audio sends only at 1.
+            report()
+            updateSpeech()
         }
     }
 
@@ -176,6 +180,15 @@ final class PlayerModel {
     @ObservationIgnored private var legibleSink: LegibleSink?
     /// The current item's leveling tap, if the viewer's Sound choices ask for one (LevelingTap.swift).
     @ObservationIgnored private var levelingTap: LevelingTap.State?
+    /// The subtitle timing's audio (SpeechTap.swift): made on first use, sent while the core's snapshot says `listen`.
+    @ObservationIgnored private var speechFeed: SpeechFeed?
+    /// The current source has a tap (nil while the second engine has not settled on a path): when it has none and the
+    /// core listens, the core hears `unavailable`.
+    @ObservationIgnored private var speechTapped: Bool?
+    /// On the second engine: its software tap's stream, and the tap on its own AVPlayer's item.
+    @ObservationIgnored private var engineTapTask: Task<Void, Never>?
+    @ObservationIgnored private var engineTap: LevelingTap.State?
+    @ObservationIgnored private weak var engineTapItem: AVPlayerItem?
     /// Bumped when the log changes, so the overlay reads it again.
     private(set) var legibleLines = 0
     @ObservationIgnored private var edgesQueued = false
@@ -381,11 +394,13 @@ final class PlayerModel {
             guard engineAudioIDs.indices.contains(index) else { return }
             aether?.selectAudio(id: engineAudioIDs[index])
             audioTrack = index
+            updateSpeech()
             return
         }
         guard let group = audioGroup, group.options.indices.contains(index) else { return }
         player.currentItem?.select(group.options[index], in: group)
         audioTrack = index
+        updateSpeech()
     }
 
     /// Turns one of the file's own subtitles on, in place of an addon's: the
@@ -929,6 +944,7 @@ final class PlayerModel {
             // As on AVPlayer: the clock's old point does not come back before the seek lands, and only the last
             // seek's landing hands over.
             pendingStart = target
+            seeked()
             linesChanged()
             seekToken += 1
             let (token, generation) = (seekToken, generation)
@@ -948,6 +964,7 @@ final class PlayerModel {
         // The viewer's seek replaces a start that has not landed yet, and stays pending itself.
         pendingStart = target.seconds
         ended = false
+        seeked()
         // The log drops its open frontier; the output delivers again from the landing on (MP4 and HLS, bench AFS4, AFS7).
         legibleLog.seek()
         linesChanged()
@@ -1309,6 +1326,7 @@ final class PlayerModel {
         }
         let startAudioChanged = snapshot.audioLanguages != playback?.audioLanguages
         playback = snapshot
+        updateSpeech()
         if snapshot.phase == "ready" { sourceReady = true }
         holdNext()
         showTraktNotice(snapshot.trakt)
@@ -1433,10 +1451,17 @@ final class PlayerModel {
         let item = AVPlayerItem(url: address)
         textSize(item)
         let sound = LevelingTap.choice()
-        let tapState = LevelingTap.State(speakers: sound.speakers, leveling: sound.leveling)
+        // The subtitle timing's tap rides on the leveling tap, from the item's start (OS 27 and later).
+        let ring = LevelingTap.supported ? SpeechRing() : nil
+        let tapState = LevelingTap.State(speakers: sound.speakers, leveling: sound.leveling, speech: ring)
         tapState.volume = volume.level
         item.audioMix = LevelingTap.mix(tapState)
         levelingTap = item.audioMix == nil ? nil : tapState
+        stopEngineTap()
+        let tapped = item.audioMix != nil && ring != nil
+        speechTapped = tapped
+        speech.attach(tapped ? ring : nil)
+        updateSpeech()
         // Made with the item and never removed: an output added later gets no delivery, and any legible output stops
         // the player drawing the track (bench AFS2, AFS3), so the app draws the item's legible text itself.
         let sink = LegibleSink { [weak self] cues, time in
@@ -1578,6 +1603,15 @@ final class PlayerModel {
             tracks: { [weak self] tracks in if mine() { self?.engineTracks(tracks) } },
             cues: { [weak self] text, images in if mine(), let self { (self.engineCues, self.engineImages) = (text, images) } },
             videoSize: { [weak self] size in if mine() { self?.videoSize = size } }))
+        stopEngineTap()
+        speech.attach(nil)
+        speechTapped = nil
+        // The engine's path and its AVPlayer item settle after the load, and change on a reload.
+        session.engine.$playbackBackend.combineLatest(session.engine.$currentAVPlayerItem)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { if mine() { self?.engineSpeech() } } }
+            .store(in: &itemBag)
+        updateSpeech()
         NowPlaying.activate()
     }
 
@@ -1601,6 +1635,7 @@ final class PlayerModel {
 
     private func engineState(playing: Bool, waiting: Bool) {
         (self.playing, self.waiting) = (playing, waiting)
+        updateSpeech()
         // Playing without a pause or a stall: buffering is not a missing picture.
         playingSince = playing ? playingSince ?? .now : nil
         publishNowPlaying()
@@ -1769,6 +1804,7 @@ final class PlayerModel {
                     guard let self, self.backend == .avPlayer else { return }
                     self.playing = status == .playing
                     self.waiting = status == .waitingToPlayAtSpecifiedRate
+                    self.updateSpeech()
                     // Versions over the player paused it: the stall stays as it was until Back.
                     if !self.covered { self.sendStall(self.stall.see(playing: self.playing, waiting: self.waiting, position: self.position)) }
                     // Playing without a pause or a stall: buffering is not a missing picture.
@@ -1855,6 +1891,102 @@ final class PlayerModel {
         nowPlaying.update(title: target.title, episode: episode, duration: duration, position: position, rate: playing ? rate : 0)
     }
 
+    // MARK: Subtitle timing from the audio (plans/2026-12-11-subtitle-timing-v2.md decisions 11 and 15)
+
+    private var speech: SpeechFeed {
+        if let speechFeed { return speechFeed }
+        let feed = SpeechFeed { [weak self] command in
+            guard let self, let sub = self.sub else { return }
+            self.core.commandNow(sub, command)
+        }
+        speechFeed = feed
+        return feed
+    }
+
+    /// The audio track the chunks belong to: this source's, so another source or track starts the core's timeline over.
+    private var speechTrack: String? {
+        guard let key = loadedKey ?? loadedURL else { return nil }
+        return "\(key)#\(audioTrack.map(String.init) ?? "default")"
+    }
+
+    /// Anything the epochs follow changed (a new `gen` when it did), or the core started listening to a source with no
+    /// tap.
+    private func updateSpeech() {
+        let listening = playback?.listen == true
+        speech.set(SpeechEpochs.State(track: speechTrack, listening: listening, playing: playing, waiting: waiting, rate: rate))
+        if backend == .aether { engineSpeech() }
+        if listening, speechTapped == false { speech.unavailable(.noTap) }
+    }
+
+    /// A seek: a new `gen`, and the core's playhead moves at once rather than at the landing.
+    private func seeked() {
+        speech.bump()
+        report()
+    }
+
+    /// The second engine's tap, by its path (decision 15): the software sink's stream while the core listens; on its
+    /// native path, the same tap as AVPlayer's on its own item, set again on every new item (a reload); never the
+    /// loopback or remote HLS readers, which decode or fetch on their own.
+    private func engineSpeech() {
+        guard backend == .aether, let engine = aether?.engine else { return }
+        switch engine.playbackBackend {
+        case .software:
+            engineTap = nil
+            speechTapped = true
+            if playback?.listen == true { startEngineStream(engine) } else if engineTapTask != nil { stopEngineTap() }
+        case .native where LevelingTap.supported:
+            guard let item = engine.currentAVPlayerItem, item !== engineTapItem else { return }
+            // Only the subtitle timing's copy: no leveling on the engine, and nothing under the Surround choice.
+            let ring = SpeechRing()
+            let surround = LevelingTap.choice().speakers == .surround
+            let tap = LevelingTap.State(speakers: surround ? .surround : .auto, leveling: .off, speech: ring)
+            tap.volume = heard
+            engineTapItem = item
+            guard let mix = LevelingTap.mix(tap) else {
+                speechTapped = false
+                return
+            }
+            item.audioMix = mix
+            engineTap = tap
+            speechTapped = true
+            speech.attach(ring)
+        case .none:
+            break // not settled yet
+        default:
+            speechTapped = false
+        }
+    }
+
+    private func startEngineStream(_ engine: AetherEngine) {
+        guard engineTapTask == nil else { return }
+        let ring = SpeechRing()
+        let stream = engine.installAudioTap()
+        guard engine.audioTapHasDeliverySource else {
+            engine.removeAudioTap()
+            speechTapped = false
+            return
+        }
+        speech.attach(ring)
+        engineTapTask = Task { [weak self] in
+            for await tapped in stream {
+                guard let data = tapped.buffer.floatChannelData else { continue }
+                let samples = UnsafeBufferPointer(start: data[0], count: Int(tapped.buffer.frameLength))
+                ring.write(mono: samples, stamp: tapped.sourceTime, rate: tapped.buffer.format.sampleRate)
+            }
+            // A session-preserving reload (an audio track switch) ends the stream: install it again on the new session.
+            guard let self, !Task.isCancelled else { return }
+            self.engineTapTask = nil
+            self.engineSpeech()
+        }
+    }
+
+    private func stopEngineTap() {
+        engineTapTask?.cancel()
+        engineTapTask = nil
+        if engineTap != nil || engineTapItem != nil { (engineTap, engineTapItem) = (nil, nil) }
+        aether?.engine.removeAudioTap()
+    }
+
     /// Saves the position before the view goes away (Back, close).
     func close() {
         flushDelay()
@@ -1871,6 +2003,9 @@ final class PlayerModel {
         itemBag = []
         player.pause()
         player.replaceCurrentItem(with: nil)
+        stopEngineTap()
+        speechFeed?.stop()
+        speechFeed = nil
         aether?.stop()
         backend = .avPlayer
         sub = nil
