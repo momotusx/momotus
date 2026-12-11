@@ -66,6 +66,8 @@ export const BAR_PORT = 17840 + shift;
 export const ZAP_PORT = 17841 + shift;
 /** The subtitle timing spec's own: a core whose one addon serves a film with its own subtitle track and a late file. */
 export const TIMING_PORT = 17842 + shift;
+/** The speech tap spec's own: a core whose one addon serves a film with two tone audio tracks, its first version failing part way. */
+export const SPEECH_PORT = 17843 + shift;
 /** The zoom spec's saved zooms, each on its own host in one Chrome profile (Chrome keeps a zoom per host and sends every
  * *.localhost to this machine): the core lets these pages open its socket too. */
 export const ZOOM_HOSTS = new Map([1, 1.25, 1.75, 2, 2.5].map((zoom) => [zoom, `z${zoom * 100}.localhost`]));
