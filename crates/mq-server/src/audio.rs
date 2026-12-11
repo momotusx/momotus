@@ -112,8 +112,12 @@ pub fn spans(mut cues: Vec<(u64, u64)>) -> Vec<(u32, u32)> {
 }
 
 /// A timeline ready to score: speech less its running mean (0 where not
-/// observed) and the observed mask.
+/// observed) and the observed mask, from the first observed frame (`base`)
+/// to the last. Unobserved frames count for nothing, so the frames outside
+/// are left out: a play resumed late holds what it heard, not the film
+/// before it.
 pub struct Heard {
+    base: usize,
     speech: Vec<f64>,
     observed: Vec<bool>,
 }
@@ -121,6 +125,13 @@ pub struct Heard {
 impl Heard {
     pub fn new(probs: &[u8], observed: &[bool]) -> Self {
         let n = probs.len().min(observed.len());
+        let base = observed[..n].iter().position(|&o| o).unwrap_or(n);
+        let end = observed[..n]
+            .iter()
+            .rposition(|&o| o)
+            .map_or(base, |l| l + 1);
+        let (probs, observed) = (&probs[base..end], &observed[base..end]);
+        let n = end - base;
         let mut sum = vec![0.0; n + 1];
         let mut seen = vec![0u32; n + 1];
         for i in 0..n {
@@ -140,33 +151,50 @@ impl Heard {
             })
             .collect();
         Self {
+            base,
             speech,
-            observed: observed[..n].to_vec(),
+            observed: observed.to_vec(),
         }
+    }
+
+    /// The media frames it holds.
+    fn frames(&self) -> std::ops::Range<usize> {
+        self.base..self.base + self.speech.len()
+    }
+
+    fn observed_at(&self, frame: usize) -> bool {
+        self.observed[frame - self.base]
     }
 
     /// The first and one past the last observed frame of `range`.
     fn span(&self, range: std::ops::Range<usize>) -> Option<(i64, i64)> {
-        let first = range.clone().find(|&i| self.observed[i])?;
-        let last = range.rev().find(|&i| self.observed[i])?;
+        let first = range.clone().find(|&i| self.observed_at(i))?;
+        let last = range.rev().find(|&i| self.observed_at(i))?;
         Some((first as i64, last as i64 + 1))
     }
 
+    /// Running sums over `range` (media frames inside [`Heard::frames`]):
+    /// only its frames count, so only they are held.
     fn prefix(&self, range: std::ops::Range<usize>) -> Prefix {
-        let n = self.speech.len();
+        let n = range.len();
         let mut sum = vec![0.0; n + 1];
         let mut seen = vec![0u32; n + 1];
-        for i in 0..n {
-            let o = self.observed[i] && range.contains(&i);
-            sum[i + 1] = sum[i] + if o { self.speech[i] } else { 0.0 };
-            seen[i + 1] = seen[i] + u32::from(o);
+        for (k, i) in range.clone().enumerate() {
+            let o = self.observed_at(i);
+            sum[k + 1] = sum[k] + if o { self.speech[i - self.base] } else { 0.0 };
+            seen[k + 1] = seen[k] + u32::from(o);
         }
-        Prefix { sum, seen }
+        Prefix {
+            base: range.start as i64,
+            sum,
+            seen,
+        }
     }
 }
 
-/// Running sums over the frames that count.
+/// Running sums over the frames that count, from media frame `base`.
 struct Prefix {
+    base: i64,
     sum: Vec<f64>,
     seen: Vec<u32>,
 }
@@ -176,17 +204,17 @@ impl Prefix {
         self.seen.len() as i64 - 1
     }
 
-    /// Speech sum and observed frames over `[s, e)`, clamped to the
-    /// timeline.
+    /// Speech sum and observed frames over media frames `[s, e)`; none
+    /// count outside its range.
     fn over(&self, (s, e): (i64, i64)) -> (f64, u32) {
-        let clamp = |x: i64| x.clamp(0, self.len()) as usize;
+        let clamp = |x: i64| (x - self.base).clamp(0, self.len()) as usize;
         let (s, e) = (clamp(s), clamp(e));
         (self.sum[e] - self.sum[s], self.seen[e] - self.seen[s])
     }
 
     /// Whether every frame of `[s, e)` counts.
     fn inside(&self, (s, e): (i64, i64)) -> bool {
-        s >= 0 && e <= self.len() && e > s && self.over((s, e)).1 as i64 == e - s
+        e > s && self.over((s, e)).1 as i64 == e - s
     }
 }
 
@@ -320,7 +348,7 @@ pub struct Measure {
 /// ratio's best and rival, and leaving the subtitle alone) is scored on
 /// their common support.
 pub fn measure(heard: &Heard, cues: &[(u32, u32)], r25: Option<f64>) -> Option<Measure> {
-    let all = 0..heard.speech.len();
+    let all = heard.frames();
     let ratios: Vec<f64> = std::iter::once(1.0).chain(r25).collect();
     let cues = &reachable(cues, &ratios, heard.span(all.clone())?);
     let p = heard.prefix(all);
@@ -384,10 +412,11 @@ pub struct Window {
 pub fn windows(heard: &Heard, cues: &[(u32, u32)], ratio: f64, offset_ms: i64) -> Vec<Window> {
     let mut out = Vec::new();
     let (mut start, mut count) = (0, 0);
-    for (i, &o) in heard.observed.iter().enumerate() {
+    for (k, &o) in heard.observed.iter().enumerate() {
         if !o {
             continue;
         }
+        let i = heard.base + k;
         if count == 0 || i - start >= WINDOW_SPAN_FRAMES {
             (start, count) = (i, 0);
         }
@@ -749,6 +778,34 @@ mod tests {
         );
     }
 
+    /// Code review r2 (the Fire TV): a play resumed at 2 h 30 holds only
+    /// the frames it heard, and decides as the same audio heard from the
+    /// start does.
+    #[test]
+    fn a_late_resume_holds_what_it_heard() {
+        let speech = film(30, 3);
+        let p = probs(&speech, 30, 4);
+        let late = moved(&speech, 1.0, -7_000);
+        let early = heard(&p, &[(0, 20)]);
+        let lead = 150 * 6_000;
+        let resumed: Vec<u8> = std::iter::repeat_n(0, lead)
+            .chain(p.iter().copied())
+            .collect();
+        let observed: Vec<bool> = (0..resumed.len())
+            .map(|f| (lead..lead + 20 * 6_000).contains(&f))
+            .collect();
+        let h = Heard::new(&resumed, &observed);
+        assert_eq!(h.frames(), lead..lead + 20 * 6_000);
+        let shifted: Vec<(u32, u32)> = late
+            .iter()
+            .map(|&(s, e)| (s + 150 * MIN, e + 150 * MIN))
+            .collect();
+        assert_eq!(assess(&h, &shifted, None), assess(&early, &late, None));
+        assert_eq!(assess(&h, &shifted, None).verdict, fixed(1.0, -7_000));
+        let window = windows(&h, &shifted, 1.0, -7_000 + LAG_MS);
+        assert_eq!(window.first().map(|w| w.start), Some(lead));
+    }
+
     #[test]
     fn a_seek_leaves_two_windows_far_apart() {
         let speech = film(120, 5);
@@ -777,7 +834,7 @@ mod tests {
         // Its cues are the ones inside the heard frames under every map
         // compared: both ratios' best and rival, and leaving it alone.
         let m = measure(&h, &converted, r25(23.976)).unwrap();
-        let all = 0..h.speech.len();
+        let all = h.frames();
         let near = reachable(&converted, &[1.0, ratio], h.span(all.clone()).unwrap());
         let p = h.prefix(all);
         let (one, at) = (frames_at(&near, 1.0), frames_at(&near, ratio));
