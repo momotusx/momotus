@@ -81,6 +81,12 @@ struct Leaf {
 }
 
 async fn boxes(src: &mut Src<'_>, start: u64, end: u64) -> Vec<Leaf> {
+    boxes_all(src, start, end).await.0
+}
+
+/// The boxes of `[start, end)`, and whether every one was read: a header
+/// that failed to read or the box cap leaves the rest unknown.
+async fn boxes_all(src: &mut Src<'_>, start: u64, end: u64) -> (Vec<Leaf>, bool) {
     let mut out = Vec::new();
     let mut pos = start;
     while pos < end && out.len() < MAX_BOXES {
@@ -98,16 +104,25 @@ async fn boxes(src: &mut Src<'_>, start: u64, end: u64) -> Vec<Leaf> {
         });
         pos = next;
     }
-    out
+    (out, pos >= end)
 }
 
 /// Leaf boxes of a `trak`, descending through the plain container boxes.
 async fn leaves(src: &mut Src<'_>, start: u64, end: u64) -> Vec<Leaf> {
+    leaves_all(src, start, end).await.0
+}
+
+/// Leaf boxes of a `trak`, and whether all of it was read: a box that was
+/// not can hide any leaf, so its absence proves nothing.
+async fn leaves_all(src: &mut Src<'_>, start: u64, end: u64) -> (Vec<Leaf>, bool) {
     let mut stack = vec![(start, end)];
     let mut out = Vec::new();
+    let mut whole = true;
     for _ in 0..32 {
         let Some((s, e)) = stack.pop() else { break };
-        for leaf in boxes(src, s, e).await {
+        let (found, read) = boxes_all(src, s, e).await;
+        whole &= read;
+        for leaf in found {
             if CONTAINERS.contains(&&leaf.kind) {
                 stack.push((leaf.start, leaf.end));
             } else {
@@ -115,7 +130,7 @@ async fn leaves(src: &mut Src<'_>, start: u64, end: u64) -> Vec<Leaf> {
             }
         }
     }
-    out
+    (out, whole && stack.is_empty())
 }
 
 async fn read_leaf(src: &mut Src<'_>, leaves: &[Leaf], kind: &Kind, max: u64) -> Option<Bytes> {
@@ -554,12 +569,12 @@ pub(crate) async fn text_starts(
         .map_or(0, |(scale, _)| scale);
     let mut best: Result<Vec<u32>, ReferenceReason> = Err(ReferenceReason::NoSubtitleTrack);
     for t in kids.iter().filter(|l| &l.kind == b"trak") {
-        let l = leaves(src, t.start, t.end).await;
+        let (l, whole) = leaves_all(src, t.start, t.end).await;
         let entry = read_leaf(src, &l, b"stsd", 4096).await;
         if entry.as_deref().and_then(sample_entry).map(|(k, _)| k) != Some(*b"tx3g") {
             continue;
         }
-        match (&best, tx3g(src, &l, movie_scale).await) {
+        match (&best, tx3g(src, &l, whole, movie_scale).await) {
             (Ok(a), Ok(b)) if b.len() <= a.len() => {}
             (Ok(_), Err(_)) => {}
             (_, starts) => best = starts,
@@ -568,10 +583,12 @@ pub(crate) async fn text_starts(
     best
 }
 
-/// One `tx3g` track's line starts on the movie timeline.
+/// One `tx3g` track's line starts on the movie timeline. `whole`: every
+/// box of the track was read, so a missing edit list is truly absent.
 async fn tx3g(
     src: &mut Src<'_>,
     l: &[Leaf],
+    whole: bool,
     movie_scale: u32,
 ) -> Result<Vec<u32>, ReferenceReason> {
     let unsupported = ReferenceReason::Mp4EditListUnsupported;
@@ -594,12 +611,13 @@ async fn tx3g(
         .as_deref()
         .and_then(|b| sample_sizes(b, times.len()))
         .ok_or(unsupported.clone())?;
-    // An edit list that is there but was not read is not "no edits".
+    // An edit list that is there but was not read is not "no edits", nor
+    // is one the track's unread boxes may hold.
     let present = l.iter().any(|x| &x.kind == b"elst");
     let edit = match (elst.as_deref(), present) {
         (Some(b), _) => Edit::read(b, movie_scale, scale),
-        (None, false) => Edit::read(&[0; 8], movie_scale, scale),
-        (None, true) => None,
+        (None, false) if whole => Edit::read(&[0; 8], movie_scale, scale),
+        (None, _) => None,
     }
     .ok_or(unsupported.clone())?;
     times
