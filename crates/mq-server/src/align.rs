@@ -26,7 +26,7 @@ const MAX_OFFSET_MS: i64 = 60_000;
 /// Offsets tried, and the distance at which a line start meets a reference
 /// start.
 const STEP_MS: i64 = 100;
-const MATCH_MS: i64 = 250;
+pub(crate) const MATCH_MS: i64 = 250;
 /// Starts closer than this are one line (ASS layers, a line split in two).
 const SAME_LINE_MS: u32 = 100;
 /// The fewest lines a subtitle and its reference need.
@@ -60,7 +60,7 @@ const FAR_MARGIN: f64 = 0.4;
 /// no known conversion explains comes closest to one of them by little.
 const RATIO_MARGIN: f64 = 0.15;
 /// A map closer to nothing than this means the subtitle fits.
-const FITS_MS: i64 = 200;
+pub(crate) const FITS_MS: i64 = 200;
 /// The steppers' grid: an offset lands on it so Reset meets it exactly.
 const GRID_MS: i64 = 50;
 

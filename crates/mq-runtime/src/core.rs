@@ -341,6 +341,12 @@ impl Device {
         #[cfg(not(target_arch = "wasm32"))]
         let library = Library::open(path.join("library.sqlite"))?;
         let device = Self::new(library, config.device_id, incognito.clone())?;
+        // Plans/2026-12-11-subtitle-timing-v2.md decision 21: counts only.
+        if let Ok(tally) = device.library.device_counts(crate::views::playback::TALLY)
+            && !tally.is_empty()
+        {
+            tracing::info!("subtitle timing tally: {tally:?}");
+        }
         // What a killed run's Incognito left (plans/batch-10-incognito.md
         // 2.3): the first session shows the ended line. webOS scopes never
         // touch files, so nothing is left there.

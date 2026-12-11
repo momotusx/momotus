@@ -326,62 +326,225 @@ const REFERENCE_MIN_STARTS: usize = 20;
 /// Starts closer than this are one line (ASS layers, a line split in two).
 const SAME_LINE_MS: u32 = 100;
 
-/// When the file's own subtitle lines start, in ms, from the index alone
-/// (MKV Cues; no text is read): the text track a timing reference is best
-/// taken from. Not forced, not commentary or signs, plain before hearing
-/// impaired, a plain text track before an ASS one, then the most lines;
-/// else why not, in a few words for the log (not Matroska, no index, no
-/// text track, the index not read within its budget, too few lines).
+/// Why a play's subtitles are, or are not, timed against a reference
+/// (plans/2026-12-11-subtitle-timing-v2.md decision 19): one per source
+/// tried, said in the log and counted on the device. The hash reasons live
+/// here too, so one type names them all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReferenceReason {
+    /// The file's own text track (Matroska Cues).
+    InFileText,
+    /// The file's own picture track, and its lines.
+    InFilePicture {
+        codec: SubtitleCodec,
+        lines: usize,
+    },
+    /// Text tracks whose blocks the Cues do not name.
+    TextNotIndexed(usize),
+    /// Picture tracks whose blocks the Cues do not name.
+    PictureNotIndexed(usize),
+    /// Picture tracks with no majority among them (decision 6).
+    PicturesDisagree,
+    NoSubtitleTrack,
+    /// The MP4's own `tx3g` track.
+    Mp4Text,
+    /// An MP4 text track whose edits or tables are not one plain map.
+    Mp4EditListUnsupported,
+    NotMatroska,
+    NoIndex,
+    IndexUnread,
+    TooFewLines,
+    NoReader,
+    /// Hash rows read (with those unread), distinct sources among them, and
+    /// the largest group that agrees.
+    Hash {
+        rows: usize,
+        distinct: usize,
+        agree: usize,
+    },
+}
+
+impl ReferenceReason {
+    /// The reason without its counts: the device tally's key.
+    pub fn kind(&self) -> String {
+        match self {
+            Self::InFilePicture { codec, .. } => format!("in-file picture {}", picture(codec)),
+            Self::TextNotIndexed(_) => "text tracks not indexed".into(),
+            Self::PictureNotIndexed(_) => "picture tracks not indexed".into(),
+            Self::Hash { .. } => "hash".into(),
+            other => other.to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for ReferenceReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InFileText => f.write_str("in-file text"),
+            Self::InFilePicture { codec, lines } => {
+                write!(f, "in-file picture ({} {lines})", picture(codec))
+            }
+            Self::TextNotIndexed(n) => write!(f, "text tracks not indexed ({n})"),
+            Self::PictureNotIndexed(n) => write!(f, "picture tracks not indexed ({n})"),
+            Self::PicturesDisagree => f.write_str("picture tracks disagree"),
+            Self::NoSubtitleTrack => f.write_str("no subtitle track"),
+            Self::Mp4Text => f.write_str("mp4 text"),
+            Self::Mp4EditListUnsupported => f.write_str("mp4 edit list unsupported"),
+            Self::NotMatroska => f.write_str("not matroska"),
+            Self::NoIndex => f.write_str("no index"),
+            Self::IndexUnread => f.write_str("index unread"),
+            Self::TooFewLines => f.write_str("too few lines"),
+            Self::NoReader => f.write_str("no reader"),
+            Self::Hash {
+                rows,
+                distinct,
+                agree,
+            } => write!(f, "hash rows {rows}, distinct {distinct}, agree {agree}"),
+        }
+    }
+}
+
+/// A picture codec's short name.
+fn picture(codec: &SubtitleCodec) -> &'static str {
+    match codec {
+        SubtitleCodec::Pgs => "pgs",
+        SubtitleCodec::VobSub => "vobsub",
+        SubtitleCodec::DvbSub => "dvb",
+        _ => "other",
+    }
+}
+
+/// The file's own lines a timing reference is taken from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InFile {
+    /// The text track v1 picks, from the Matroska Cues.
+    Text(Vec<u32>),
+    /// Picture tracks with enough starts, the most lines first: the caller
+    /// picks one (decision 6).
+    Pictures(Vec<Picture>),
+}
+
+/// A picture subtitle track's starts: every cue point, clears included.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picture {
+    pub codec: SubtitleCodec,
+    pub starts: Vec<u32>,
+}
+
+/// When the file's own subtitle lines start, from the index alone (MKV
+/// Cues; no text is read). A text track first: not
+/// forced, not commentary or signs, plain before hearing impaired, a plain
+/// text track before an ASS one, then the most lines. Else the picture
+/// tracks, for the caller to pick from. Else why not.
 pub async fn subtitle_reference(
     reader: &dyn RangeReader,
     probe: &StreamProbe,
     cancel: &CancellationToken,
-) -> Result<Vec<u32>, &'static str> {
-    if !matches!(
-        probe.container.value,
-        Some(Container::Matroska | Container::WebM)
-    ) {
-        return Err("not matroska");
+) -> Result<InFile, ReferenceReason> {
+    let mut src = io::Src::new(reader, REFERENCE_BUDGET, cancel);
+    match probe.container.value {
+        Some(Container::Matroska | Container::WebM) => {}
+        _ => return Err(ReferenceReason::NotMatroska),
     }
-    let span = probe.seek_index.value.ok_or("no index")?;
     let text: Vec<&SubtitleTrack> = probe
         .subtitles
         .iter()
-        .filter(|t| text_reference(t))
+        .filter(|t| usable(t, &TEXT))
         .collect();
-    let numbers: Vec<u64> = text.iter().filter_map(|t| t.number).collect();
+    let pictures: Vec<&SubtitleTrack> = probe
+        .subtitles
+        .iter()
+        .filter(|t| usable(t, &PICTURE))
+        .collect();
+    let numbers: Vec<u64> = text
+        .iter()
+        .chain(&pictures)
+        .filter_map(|t| t.number)
+        .collect();
     if numbers.is_empty() {
-        return Err("no text track");
+        return Err(ReferenceReason::NoSubtitleTrack);
     }
-    let mut src = io::Src::new(reader, REFERENCE_BUDGET, cancel);
+    let span = probe.seek_index.value.ok_or(ReferenceReason::NoIndex)?;
     src.load_len().await;
     let cues = mkv::element(&mut src, span.offset, mkv::CUES)
         .await
-        .ok_or("index unread")?;
+        .ok_or(ReferenceReason::IndexUnread)?;
     let scale = probe.timestamp_scale_ns.unwrap_or(1_000_000);
-    mkv::cue_starts(&cues, scale, &numbers)
-        .into_iter()
-        .map(|(number, starts)| {
-            let track = text.iter().find(|t| t.number == Some(number));
-            let hearing = track.is_some_and(|t| t.hearing_impaired.value == Some(true));
+    let found = mkv::cue_starts(&cues, scale, &numbers);
+    let (text, pictures) = (starts_of(&found, &text), starts_of(&found, &pictures));
+    if let Some(starts) = best_text(&text) {
+        return Ok(InFile::Text(starts));
+    }
+    let mut indexed: Vec<Picture> = pictures
+        .iter()
+        .filter_map(|(t, starts)| {
+            Some(Picture {
+                codec: t.codec.value.clone()?,
+                starts: one_per_picture(starts),
+            })
+        })
+        .filter(|p| p.starts.len() >= REFERENCE_MIN_STARTS)
+        .collect();
+    if !indexed.is_empty() {
+        indexed.sort_by_key(|p| std::cmp::Reverse(p.starts.len()));
+        return Ok(InFile::Pictures(indexed));
+    }
+    // Nothing in the Cues at all: the tracks are there, their blocks are
+    // not indexed (streamed blocks may read them, decision 2).
+    let silent = |t: &[(&SubtitleTrack, Vec<u32>)]| t.iter().all(|(_, s)| s.is_empty());
+    Err(match (silent(&text) && silent(&pictures), text.len()) {
+        (true, 0) => ReferenceReason::PictureNotIndexed(pictures.len()),
+        (true, n) => ReferenceReason::TextNotIndexed(n),
+        (false, _) => ReferenceReason::TooFewLines,
+    })
+}
+
+/// Each of `tracks` with its starts.
+fn starts_of<'a>(
+    found: &[(u64, Vec<u32>)],
+    tracks: &[&'a SubtitleTrack],
+) -> Vec<(&'a SubtitleTrack, Vec<u32>)> {
+    found
+        .iter()
+        .filter_map(|(n, starts)| {
+            let track = tracks.iter().find(|t| t.number == Some(*n))?;
+            Some((*track, starts.clone()))
+        })
+        .collect()
+}
+
+/// The text track v1 takes, when one has enough lines.
+fn best_text(text: &[(&SubtitleTrack, Vec<u32>)]) -> Option<Vec<u32>> {
+    text.iter()
+        .map(|(track, starts)| {
+            let hearing = track.hearing_impaired.value == Some(true);
             // An ASS track may be typeset (signs, karaoke) with many more
             // lines than speech: a plain one first.
-            let styled = track.is_some_and(|t| t.codec.value == Some(SubtitleCodec::Ass));
-            ((!hearing, !styled), one_per_line(starts))
+            let styled = track.codec.value == Some(SubtitleCodec::Ass);
+            ((!hearing, !styled), one_per_line(starts.clone()))
         })
         .filter(|(_, starts)| starts.len() >= REFERENCE_MIN_STARTS)
         .max_by_key(|(rank, starts)| (*rank, starts.len()))
         .map(|(_, starts)| starts)
-        .ok_or("too few lines")
 }
 
-/// A text track that can stand for when lines are spoken.
-fn text_reference(t: &SubtitleTrack) -> bool {
+const TEXT: [SubtitleCodec; 3] = [
+    SubtitleCodec::Srt,
+    SubtitleCodec::Ass,
+    SubtitleCodec::WebVtt,
+];
+const PICTURE: [SubtitleCodec; 3] = [
+    SubtitleCodec::Pgs,
+    SubtitleCodec::VobSub,
+    SubtitleCodec::DvbSub,
+];
+
+/// A track of one of `codecs` that can stand for when lines are spoken:
+/// not forced, not commentary, signs or songs.
+fn usable(t: &SubtitleTrack, codecs: &[SubtitleCodec]) -> bool {
     let title = t.title.value.as_deref();
-    matches!(
-        t.codec.value,
-        Some(SubtitleCodec::Srt | SubtitleCodec::Ass | SubtitleCodec::WebVtt)
-    ) && t.forced.value != Some(true)
+    t.codec.value.as_ref().is_some_and(|c| codecs.contains(c))
+        && t.forced.value != Some(true)
         && !["commentary", "signs", "songs"]
             .iter()
             .any(|w| codec::name_has(title, w))
@@ -393,6 +556,20 @@ fn one_per_line(starts: Vec<u32>) -> Vec<u32> {
     for s in starts {
         if out.last().is_none_or(|&last| s >= last + SAME_LINE_MS) {
             out.push(s);
+        }
+    }
+    out
+}
+
+/// Picture events with those of one moment merged into the last: a clear
+/// two frames before the next line's show stands for that show, so its
+/// time is the show's.
+fn one_per_picture(starts: &[u32]) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::with_capacity(starts.len());
+    for &s in starts {
+        match out.last_mut() {
+            Some(last) if s < *last + SAME_LINE_MS => *last = s,
+            _ => out.push(s),
         }
     }
     out

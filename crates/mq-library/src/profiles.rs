@@ -326,6 +326,31 @@ impl Library {
         })
     }
 
+    /// One more of `what` in the device's tally under `key`: a JSON object of
+    /// counts kept with the device values (never synced), counted in one
+    /// write so two plays never lose one.
+    pub fn count_device(&self, key: &str, what: &str) -> Result<(), LibraryError> {
+        self.write(|c| {
+            let mut tally = device_counts(c, key)?;
+            *tally.entry(what.to_owned()).or_default() += 1;
+            let value = serde_json::to_string(&tally).unwrap_or_default();
+            c.execute(
+                "INSERT INTO device_state (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )
+            .map(drop)
+        })
+    }
+
+    /// The device's tally under `key` (`count_device`).
+    pub fn device_counts(
+        &self,
+        key: &str,
+    ) -> Result<std::collections::BTreeMap<String, u64>, LibraryError> {
+        self.read(|c| device_counts(c, key))
+    }
+
     pub fn set_device_value(&self, key: &str, value: &str) -> Result<(), LibraryError> {
         self.write(|c| {
             c.execute(
@@ -667,4 +692,21 @@ mod verify_round {
         lib.apply(&[gone]).unwrap();
         assert_ne!(lib.removals(), before);
     }
+}
+
+/// A tally kept as a device value; a missing or unreadable one is empty.
+fn device_counts(
+    c: &rusqlite::Connection,
+    key: &str,
+) -> rusqlite::Result<std::collections::BTreeMap<String, u64>> {
+    let value: Option<String> = c
+        .query_row(
+            "SELECT value FROM device_state WHERE key = ?1",
+            params![key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(value
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default())
 }

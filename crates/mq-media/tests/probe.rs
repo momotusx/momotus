@@ -220,12 +220,18 @@ fn lines(from: u64, every: u64, n: u64) -> Vec<u64> {
     (0..n).map(|i| from + i * every).collect()
 }
 
-async fn reference(data: &[u8]) -> Option<Vec<u32>> {
+async fn found(data: &[u8]) -> Result<InFile, ReferenceReason> {
     let reader = mem(data);
     let probed = run(&reader).await;
-    subtitle_reference(&reader, &probed, &CancellationToken::new())
-        .await
-        .ok()
+    subtitle_reference(&reader, &probed, &CancellationToken::new()).await
+}
+
+/// The text track's starts, when the reference is one.
+async fn reference(data: &[u8]) -> Option<Vec<u32>> {
+    match found(data).await {
+        Ok(InFile::Text(starts)) => Some(starts),
+        _ => None,
+    }
 }
 
 #[tokio::test]
@@ -357,8 +363,11 @@ async fn starts_of_one_line_merge_and_files_without_cues_or_text_have_none() {
         vec![],
     );
     assert_eq!(reference(&video_only).await, None);
-    // An MP4 never gives one in v1.
-    assert_eq!(reference(&mp4_dv_tail(4)).await, None);
+    // An MP4 is not read for its text yet.
+    assert_eq!(
+        found(&mp4_dv_tail(4)).await,
+        Err(ReferenceReason::NotMatroska)
+    );
 }
 
 #[tokio::test]
@@ -373,7 +382,7 @@ async fn cues_past_the_budget_or_with_no_seek_head_give_none() {
         points,
     );
     assert!(huge.len() > 8 << 20, "{}", huge.len());
-    assert_eq!(reference(&huge).await, None);
+    assert_eq!(found(&huge).await, Err(ReferenceReason::IndexUnread));
     // No SeekHead: nothing says where the Cues are.
     let info = em(INFO, &[eu(0x2A_D7B1, 1_000_000)]);
     let entries = vec![
@@ -385,7 +394,195 @@ async fn cues_past_the_budget_or_with_no_seek_head_give_none() {
         .map(|t| cue_point(t, &[2]))
         .collect();
     let headless = mkv_cues(info, em(TRACKS, &entries), None, 1024, false, points);
-    assert_eq!(reference(&headless).await, None);
+    assert_eq!(found(&headless).await, Err(ReferenceReason::NoIndex));
+}
+
+/// Plans/2026-12-11-subtitle-timing-v2.md decision 19: each reason reads as
+/// the log line names it, and counts under its name without the numbers.
+#[test]
+fn every_reference_reason_reads_as_logged() {
+    use ReferenceReason as R;
+    let picture = |codec, lines| R::InFilePicture { codec, lines };
+    for (reason, line, kind) in [
+        (R::InFileText, "in-file text", "in-file text"),
+        (
+            picture(SubtitleCodec::Pgs, 412),
+            "in-file picture (pgs 412)",
+            "in-file picture pgs",
+        ),
+        (
+            picture(SubtitleCodec::VobSub, 30),
+            "in-file picture (vobsub 30)",
+            "in-file picture vobsub",
+        ),
+        (
+            picture(SubtitleCodec::DvbSub, 25),
+            "in-file picture (dvb 25)",
+            "in-file picture dvb",
+        ),
+        (
+            R::TextNotIndexed(10),
+            "text tracks not indexed (10)",
+            "text tracks not indexed",
+        ),
+        (
+            R::PictureNotIndexed(2),
+            "picture tracks not indexed (2)",
+            "picture tracks not indexed",
+        ),
+        (
+            R::PicturesDisagree,
+            "picture tracks disagree",
+            "picture tracks disagree",
+        ),
+        (R::NoSubtitleTrack, "no subtitle track", "no subtitle track"),
+        (R::Mp4Text, "mp4 text", "mp4 text"),
+        (
+            R::Mp4EditListUnsupported,
+            "mp4 edit list unsupported",
+            "mp4 edit list unsupported",
+        ),
+        (R::NotMatroska, "not matroska", "not matroska"),
+        (R::NoIndex, "no index", "no index"),
+        (R::IndexUnread, "index unread", "index unread"),
+        (R::TooFewLines, "too few lines", "too few lines"),
+        (R::NoReader, "no reader", "no reader"),
+        (
+            R::Hash {
+                rows: 6,
+                distinct: 3,
+                agree: 2,
+            },
+            "hash rows 6, distinct 3, agree 2",
+            "hash",
+        ),
+    ] {
+        assert_eq!(reason.to_string(), line);
+        assert_eq!(reason.kind(), kind);
+    }
+}
+
+/// Each way the file's own index gives no reference names its reason.
+#[tokio::test]
+async fn each_refusal_of_the_file_names_its_reason() {
+    use ReferenceReason as R;
+    let text = |n| subtitle_entry(n, "S_TEXT/UTF8", vec![]);
+    let bare = mkv_subtitled(1_000_000, vec![], vec![]);
+    assert_eq!(found(&bare).await, Err(R::NoSubtitleTrack));
+    // Text tracks the Cues do not name, as Sintel's durian/ release.
+    let unindexed = mkv_subtitled(
+        1_000_000,
+        vec![text(2), subtitle_entry(3, "S_TEXT/ASS", vec![])],
+        vec![],
+    );
+    assert_eq!(found(&unindexed).await, Err(R::TextNotIndexed(2)));
+    let pictures = mkv_subtitled(
+        1_000_000,
+        vec![subtitle_entry(2, "S_HDMV/PGS", vec![])],
+        vec![],
+    );
+    assert_eq!(found(&pictures).await, Err(R::PictureNotIndexed(1)));
+    let points = lines(5_000, 2_000, 19)
+        .into_iter()
+        .map(|t| cue_point(t, &[2]))
+        .collect();
+    let short = mkv_subtitled(1_000_000, vec![text(2)], points);
+    assert_eq!(found(&short).await, Err(R::TooFewLines));
+    assert_eq!(found(&mov_avc_head()).await, Err(R::NotMatroska));
+}
+
+/// Decision 6: with no text track to take, the picture tracks are the
+/// candidates, every cue point a start (clears included), the most lines
+/// first; a forced or signs track is not one, however dense.
+#[tokio::test]
+async fn picture_tracks_are_the_candidates_when_no_text_track_has_lines() {
+    let mut points = Vec::new();
+    // PGS 2: 30 shows, each cleared 2.5 s later.
+    for t in lines(10_000, 6_000, 30) {
+        points.push(cue_point(t, &[2]));
+        points.push(cue_point(t + 2_500, &[2]));
+    }
+    // VobSub 3: 25 shows, each block carrying its own stop.
+    for t in lines(11_000, 4_000, 25) {
+        points.push(cue_point(t, &[3]));
+    }
+    // Forced DVB 4 and a PGS 5 named signs, denser; a text track 6 too
+    // short to be a reference.
+    for t in lines(500, 1_000, 80) {
+        points.push(cue_point(t, &[4]));
+    }
+    for t in lines(700, 1_000, 90) {
+        points.push(cue_point(t, &[5]));
+    }
+    for t in lines(900, 5_000, 10) {
+        points.push(cue_point(t, &[6]));
+    }
+    let data = mkv_subtitled(
+        1_000_000,
+        vec![
+            subtitle_entry(2, "S_HDMV/PGS", vec![]),
+            subtitle_entry(3, "S_VOBSUB", vec![]),
+            subtitle_entry(4, "S_DVBSUB", vec![eu(0x55AA, 1)]),
+            subtitle_entry(5, "S_HDMV/PGS", vec![es(0x536E, "Signs")]),
+            subtitle_entry(6, "S_TEXT/UTF8", vec![]),
+        ],
+        points,
+    );
+    let Ok(InFile::Pictures(pictures)) = found(&data).await else {
+        panic!("picture candidates");
+    };
+    let kinds: Vec<_> = pictures
+        .iter()
+        .map(|p| (p.codec.clone(), p.starts.len()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [(SubtitleCodec::Pgs, 60), (SubtitleCodec::VobSub, 25)]
+    );
+    assert_eq!(pictures[0].starts[..3], [10_000, 12_500, 16_000]);
+    // A text track with enough lines still comes first, as in v1.
+    let mut points: Vec<Vec<u8>> = lines(500, 1_000, 60)
+        .into_iter()
+        .map(|t| cue_point(t, &[2]))
+        .collect();
+    points.extend(
+        lines(900, 5_000, 20)
+            .into_iter()
+            .map(|t| cue_point(t, &[3])),
+    );
+    let data = mkv_subtitled(
+        1_000_000,
+        vec![
+            subtitle_entry(2, "S_HDMV/PGS", vec![]),
+            subtitle_entry(3, "S_TEXT/UTF8", vec![]),
+        ],
+        points,
+    );
+    assert_eq!(reference(&data).await.map(|s| s.len()), Some(20));
+}
+
+/// Phase 1 gate: a clear two frames before the next show is one moment,
+/// timed as the show, since a line starts when it is seen.
+#[tokio::test]
+async fn a_clear_just_before_a_show_takes_the_shows_time() {
+    let mut points = Vec::new();
+    for t in lines(10_000, 3_000, 25) {
+        points.push(cue_point(t - 83, &[2]));
+        points.push(cue_point(t, &[2]));
+    }
+    let data = mkv_subtitled(
+        1_000_000,
+        vec![subtitle_entry(2, "S_HDMV/PGS", vec![])],
+        points,
+    );
+    let Ok(InFile::Pictures(pictures)) = found(&data).await else {
+        panic!("picture candidates");
+    };
+    let want: Vec<u32> = lines(10_000, 3_000, 25)
+        .into_iter()
+        .map(|t| t as u32)
+        .collect();
+    assert_eq!(pictures[0].starts, want);
 }
 
 fn hvcc(profile: u8, level: u8, bit_depth: u8, avg_fps_x256: u16) -> Vec<u8> {
