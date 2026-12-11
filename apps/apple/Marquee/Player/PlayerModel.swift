@@ -186,7 +186,6 @@ final class PlayerModel {
     /// core listens, the core hears `unavailable`.
     @ObservationIgnored private var speechTapped: Bool?
     /// On the second engine: its software tap's stream, and the tap on its own AVPlayer's item.
-    @ObservationIgnored private var engineTapTask: Task<Void, Never>?
     @ObservationIgnored private var engineTap: LevelingTap.State?
     @ObservationIgnored private weak var engineTapItem: AVPlayerItem?
     /// Bumped when the log changes, so the overlay reads it again.
@@ -1895,12 +1894,20 @@ final class PlayerModel {
 
     private var speech: SpeechFeed {
         if let speechFeed { return speechFeed }
-        let feed = SpeechFeed { [weak self] command in
+        let feed = SpeechFeed { [weak self] op in
             guard let self, let sub = self.sub else { return }
-            self.core.commandNow(sub, command)
+            self.core.commandNow(sub, op.onTimeline(self.shownSeconds).fields)
         }
         speechFeed = feed
         return feed
+    }
+
+    /// Where a tapped item's media second sits on the timeline the subtitles are drawn on. The second engine's native
+    /// path plays its item on the playlist axis while its subtitles follow the display axis, which a source's
+    /// presentation origin moves (one that starts at 5 s presents from 0).
+    private func shownSeconds(_ itemSeconds: Double) -> Double {
+        guard backend == .aether, let engine = aether?.engine, engine.playbackBackend == .native else { return itemSeconds }
+        return engine.displaySeconds(forPlaylistSeconds: itemSeconds)
     }
 
     /// The audio track the chunks belong to: this source's, so another source or track starts the core's timeline over.
@@ -1924,16 +1931,16 @@ final class PlayerModel {
         report()
     }
 
-    /// The second engine's tap, by its path (decision 15): the software sink's stream while the core listens; on its
-    /// native path, the same tap as AVPlayer's on its own item, set again on every new item (a reload); never the
-    /// loopback or remote HLS readers, which decode or fetch on their own.
+    /// The second engine's tap, by its path (decision 15): on its native path, the same tap as AVPlayer's on its own
+    /// item, set again on every new item (a reload). Never its software path, whose tap converts and resamples under a
+    /// lock on the playback feed thread (the core hears "no tap"), nor the loopback or remote HLS readers, which decode
+    /// or fetch on their own.
     private func engineSpeech() {
         guard backend == .aether, let engine = aether?.engine else { return }
         switch engine.playbackBackend {
         case .software:
-            engineTap = nil
-            speechTapped = true
-            if playback?.listen == true { startEngineStream(engine) } else if engineTapTask != nil { stopEngineTap() }
+            stopEngineTap()
+            speechTapped = false
         case .native where LevelingTap.supported:
             guard let item = engine.currentAVPlayerItem, item !== engineTapItem else { return }
             // Only the subtitle timing's copy: no leveling on the engine, and nothing under the Surround choice.
@@ -1957,34 +1964,8 @@ final class PlayerModel {
         }
     }
 
-    private func startEngineStream(_ engine: AetherEngine) {
-        guard engineTapTask == nil else { return }
-        let ring = SpeechRing()
-        let stream = engine.installAudioTap()
-        guard engine.audioTapHasDeliverySource else {
-            engine.removeAudioTap()
-            speechTapped = false
-            return
-        }
-        speech.attach(ring)
-        engineTapTask = Task { [weak self] in
-            for await tapped in stream {
-                guard let data = tapped.buffer.floatChannelData else { continue }
-                let samples = UnsafeBufferPointer(start: data[0], count: Int(tapped.buffer.frameLength))
-                ring.write(mono: samples, stamp: tapped.sourceTime, rate: tapped.buffer.format.sampleRate)
-            }
-            // A session-preserving reload (an audio track switch) ends the stream: install it again on the new session.
-            guard let self, !Task.isCancelled else { return }
-            self.engineTapTask = nil
-            self.engineSpeech()
-        }
-    }
-
     private func stopEngineTap() {
-        engineTapTask?.cancel()
-        engineTapTask = nil
         if engineTap != nil || engineTapItem != nil { (engineTap, engineTapItem) = (nil, nil) }
-        aether?.engine.removeAudioTap()
     }
 
     /// Saves the position before the view goes away (Back, close).
