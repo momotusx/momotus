@@ -401,4 +401,30 @@ mod tests {
         );
         eprintln!("{rebuilt} rebuilds (bound {bound}), slowest {slowest:?}, checks {asked:?}");
     }
+
+    /// Code review r1: the reader lets go of its parser and channel once
+    /// the chain picks another reference, and once the served bytes prove
+    /// no Matroska file, though none of them was at offset 0.
+    #[tokio::test]
+    async fn the_reader_closes_once_another_source_rules_or_the_file_is_not_matroska() {
+        let wait = std::time::Duration::from_secs(5);
+        let playback = crate::bare_playback();
+        let tx = sender(&playback);
+        tx.send((0, Bytes::from(film(10)))).await.unwrap();
+        playback.streamed.say(Say::Dropped);
+        tokio::time::timeout(wait, tx.closed())
+            .await
+            .expect("another source rules");
+
+        let playback = crate::bare_playback();
+        let tx = sender(&playback);
+        for i in 0..17u64 {
+            let _ = tx
+                .send((1_000 + (i << 20), Bytes::from(vec![0u8; 1 << 20])))
+                .await;
+        }
+        tokio::time::timeout(wait, tx.closed())
+            .await
+            .expect("no head in 17 MiB");
+    }
 }
