@@ -3673,6 +3673,9 @@ impl Session {
                     .get("paused")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
+                if let Some(rate) = command.get("rate").and_then(Value::as_f64) {
+                    playback.report_rate(rate);
+                }
                 playback.report_progress(ms("positionMs")?, ms("durationMs")?, paused);
                 // A film playing on (Picture in Picture, audio behind a
                 // locked screen) is not time away (Apple journey review r2

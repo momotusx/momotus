@@ -531,24 +531,28 @@ impl Playhead {
         Some(self.pos_ms as i64 + (age.as_millis() as f64 * rate) as i64)
     }
 
-    fn next(before: Option<Playhead>, pos_ms: u64, playing: bool) -> Playhead {
-        Self::next_at(before, pos_ms, playing, mq_rt::Instant::now())
+    fn next(before: Option<Playhead>, pos_ms: u64, playing: bool, rate: Option<f64>) -> Playhead {
+        Self::next_at(before, pos_ms, playing, rate, mq_rt::Instant::now())
     }
 
-    /// The report at `pos_ms` made `at`. After a report that did not play,
-    /// the rate is a player's usual 1 (the runtime reports a long or
-    /// backward seek as not playing). Between two playing reports the step
-    /// must match the wall time at the rate known so far; one that does not
-    /// is a short seek (a 10 s skip), and the rate stays unknown, with no
-    /// estimate, until the next steady step gives it again (a speed change
-    /// costs one report).
+    /// The report at `pos_ms` made `at`, with the rate the player said it
+    /// plays at, if it did: that is the rate. Without one, after a report
+    /// that did not play, the rate is a player's usual 1 (the runtime
+    /// reports a long or backward seek as not playing). Between two playing
+    /// reports the step must match the wall time at the rate known so far;
+    /// one that does not is a short seek (a 10 s skip), and the rate stays
+    /// unknown, with no estimate, until the next steady step gives it again
+    /// (a speed change costs one report).
     fn next_at(
         before: Option<Playhead>,
         pos_ms: u64,
         playing: bool,
+        said: Option<f64>,
         at: mq_rt::Instant,
     ) -> Playhead {
+        let said = said.filter(|r| PLAYHEAD_RATES.contains(r));
         let rate = match before {
+            _ if playing && said.is_some() => said,
             Some(b) if b.playing && playing => {
                 let wall = at.saturating_duration_since(b.at).as_millis() as f64;
                 let step = pos_ms as f64 - b.pos_ms as f64;
@@ -1921,14 +1925,15 @@ impl SubtitleSlot {
     }
 
     /// The player is at `pos_ms` of the film, and `playing` when the play
-    /// advances (not paused, seeking or stalled): a growing reference's
-    /// late change waits for a gap between lines (decision 5).
-    pub fn report_playhead(&self, pos_ms: u64, playing: bool) {
+    /// advances (not paused, seeking or stalled), at `rate` film ms per
+    /// wall ms when the player said: a growing reference's late change
+    /// waits for a gap between lines (decision 5).
+    pub fn report_playhead(&self, pos_ms: u64, playing: bool, rate: Option<f64>) {
         if let Some(playback) = self.playback.upgrade() {
             playback
                 .timing
                 .playhead
-                .send_modify(|p| *p = Some(Playhead::next(*p, pos_ms, playing)));
+                .send_modify(|p| *p = Some(Playhead::next(*p, pos_ms, playing, rate)));
         }
     }
 
@@ -4469,23 +4474,40 @@ mod tests {
     fn a_short_skip_while_playing_is_never_taken_as_a_rate() {
         let t0 = mq_rt::Instant::now();
         let s = |n: u64| t0 + Duration::from_secs(n);
-        let head = Playhead::next_at(None, 60_000, true, s(0));
-        let head = Playhead::next_at(Some(head), 62_000, true, s(2));
+        let head = Playhead::next_at(None, 60_000, true, None, s(0));
+        let head = Playhead::next_at(Some(head), 62_000, true, None, s(2));
         assert_eq!(head.estimate_at(s(3)), Some(63_000));
-        let skipped = Playhead::next_at(Some(head), 74_000, true, s(4));
+        let skipped = Playhead::next_at(Some(head), 74_000, true, None, s(4));
         assert_eq!(skipped.estimate_at(s(5)), None, "{skipped:?}");
-        let steady = Playhead::next_at(Some(skipped), 76_000, true, s(6));
+        let steady = Playhead::next_at(Some(skipped), 76_000, true, None, s(6));
         assert_eq!(steady.estimate_at(s(7)), Some(77_000));
         // A change of speed costs one report, then holds.
-        let faster = Playhead::next_at(Some(steady), 80_000, true, s(8));
+        let faster = Playhead::next_at(Some(steady), 80_000, true, None, s(8));
         assert_eq!(faster.estimate_at(s(9)), None);
-        let faster = Playhead::next_at(Some(faster), 84_000, true, s(10));
+        let faster = Playhead::next_at(Some(faster), 84_000, true, None, s(10));
         assert_eq!(faster.estimate_at(s(11)), Some(86_000));
         // Paused, then resumed: a player's usual rate at once.
-        let paused = Playhead::next_at(Some(faster), 84_000, false, s(12));
+        let paused = Playhead::next_at(Some(faster), 84_000, false, None, s(12));
         assert_eq!(paused.estimate_at(s(13)), None);
-        let resumed = Playhead::next_at(Some(paused), 84_000, true, s(20));
+        let resumed = Playhead::next_at(Some(paused), 84_000, true, None, s(20));
         assert_eq!(resumed.estimate_at(s(21)), Some(85_000));
+    }
+
+    /// Code review r2: the rate the player reports is the playhead's rate,
+    /// after a pause and at 4x, where 5 s reports step 20 s on.
+    #[test]
+    fn a_reported_rate_is_the_playheads_rate() {
+        let t0 = mq_rt::Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let paused = Playhead::next_at(None, 60_000, false, Some(2.0), s(0));
+        let resumed = Playhead::next_at(Some(paused), 60_000, true, Some(2.0), s(1));
+        assert_eq!(resumed.estimate_at(s(3)), Some(64_000));
+        let fast = Playhead::next_at(Some(resumed), 60_000, true, Some(4.0), s(4));
+        let fast = Playhead::next_at(Some(fast), 80_000, true, Some(4.0), s(9));
+        assert_eq!(fast.estimate_at(s(10)), Some(84_000));
+        // A rate no player plays at says nothing.
+        let odd = Playhead::next_at(None, 60_000, true, Some(40.0), s(0));
+        assert_eq!(odd.estimate_at(s(1)), Some(61_000));
     }
 
     /// A file whose `hev1` type sits at offset 10, served in every split:
