@@ -107,6 +107,18 @@ pub fn line_spans(vtt: &str) -> Vec<(u32, u32)> {
     spans
 }
 
+/// When every cue of a WebVTT is drawn, sound cues ([MUSIC]) too, in ms,
+/// sorted by start.
+pub(crate) fn cue_spans(vtt: &str) -> Vec<(u32, u32)> {
+    let mut spans: Vec<(u32, u32)> = vtt
+        .split("\n\n")
+        .filter_map(cue)
+        .filter_map(|(start, end, _)| Some((u32::try_from(start).ok()?, u32::try_from(end).ok()?)))
+        .collect();
+    spans.sort_unstable();
+    spans
+}
+
 /// The known ratio nearest `ratio` (within 1e-4), else 1: a ratio sent back
 /// by an app as a 32-bit float, or read from memory, means one of these.
 pub fn known_ratio(ratio: f64) -> f64 {

@@ -398,6 +398,7 @@ pub struct Timing {
 /// `None` when a timing given before is withdrawn.
 type TimingReporter = Arc<dyn Fn(&str, Option<Timing>) + Send + Sync>;
 type Counter = Arc<dyn Fn(&str) + Send + Sync>;
+type Display = Arc<dyn Fn(&str, Option<Timing>) -> Timing + Send + Sync>;
 
 /// Where a reference that grows as the film plays comes from
 /// (plans/2026-12-11-subtitle-timing-v2.md decision 2).
@@ -552,6 +553,7 @@ struct AutoTiming {
     report: Mutex<Option<TimingReporter>>,
     count: Mutex<Option<Counter>>,
     stage: Mutex<Option<Counter>>,
+    display: Mutex<Option<Display>>,
     /// A subtitle was served converted: the runtime looks for a reference
     /// only then, so plays without subtitles do no such work.
     served: tokio::sync::watch::Sender<bool>,
@@ -568,6 +570,7 @@ impl Default for AutoTiming {
             report: Mutex::default(),
             count: Mutex::default(),
             stage: Mutex::default(),
+            display: Mutex::default(),
             served: tokio::sync::watch::Sender::new(false),
             playhead: tokio::sync::watch::Sender::new(None),
             committed: AtomicBool::new(false),
@@ -1615,6 +1618,19 @@ impl SubtitleSlot {
         }
     }
 
+    /// `display` gives the map the player draws a subtitle (its URL) with
+    /// when its automatic timing is the one given (`None`: none), the
+    /// viewer's own timing in it: a late change waits for a gap in what is
+    /// drawn (decision 5). Without it the automatic timing is drawn as is.
+    pub fn on_display(
+        &self,
+        display: impl Fn(&str, Option<Timing>) -> Timing + Send + Sync + 'static,
+    ) {
+        if let Some(playback) = self.playback.upgrade() {
+            *lock(&playback.timing.display) = Some(Arc::new(display));
+        }
+    }
+
     /// The reference the subtitles are timed against (`Anchor`), or `None`
     /// when there is none. Subtitles served before it came are timed now.
     pub fn set_reference(&self, anchor: Option<Anchor>) {
@@ -1734,7 +1750,7 @@ fn time(playback: &Arc<Playback>, timed: &AtomicBool, track: String, vtt: &str) 
     let line = Line {
         track,
         starts,
-        spans: line_spans(vtt),
+        spans: align::cue_spans(vtt),
     };
     let reference = playback.timing.reference.subscribe();
     let released = playback.released.clone();
@@ -1746,7 +1762,8 @@ fn time(playback: &Arc<Playback>, timed: &AtomicBool, track: String, vtt: &str) 
     });
 }
 
-/// One subtitle line being timed: its URL, its starts, and its spoken cues.
+/// One subtitle line being timed: its URL, its starts, and when each of
+/// its cues is drawn.
 struct Line {
     track: String,
     starts: Vec<u32>,
@@ -1986,18 +2003,28 @@ async fn publish(
     before: Option<Timing>,
     after: Option<Timing>,
 ) {
-    let Some((mut playhead, stage)) = playback
-        .upgrade()
-        .map(|p| (p.timing.playhead.subscribe(), lock(&p.timing.stage).clone()))
-    else {
+    let Some((mut playhead, stage, display)) = playback.upgrade().map(|p| {
+        (
+            p.timing.playhead.subscribe(),
+            lock(&p.timing.stage).clone(),
+            lock(&p.timing.display).clone(),
+        )
+    }) else {
         return;
     };
     if let Some(stage) = stage {
         stage(&line.track);
     }
+    let drawn = |timing: Option<Timing>| match &display {
+        Some(display) => display(&line.track, timing),
+        None => timing.unwrap_or(Timing {
+            ratio: 1.0,
+            offset_ms: 0,
+        }),
+    };
     loop {
         let head = *playhead.borrow_and_update();
-        if head.is_some_and(|h| in_gap(&line.spans, h, [before, after])) {
+        if head.is_some_and(|h| in_gap(&line.spans, h, [drawn(before), drawn(after)])) {
             break;
         }
         tokio::select! {
@@ -2008,18 +2035,14 @@ async fn publish(
     report(playback, &line.track, after);
 }
 
-/// No spoken cue is drawn under any of `timings` (none: as the file has
-/// it) near where the player is estimated to be now.
-fn in_gap(spans: &[(u32, u32)], head: Playhead, timings: [Option<Timing>; 2]) -> bool {
+/// No cue is drawn under either map near where the player is estimated
+/// to be now.
+fn in_gap(spans: &[(u32, u32)], head: Playhead, maps: [Timing; 2]) -> bool {
     let Some(now) = head.estimate() else {
         return false;
     };
     let (from, to) = (now - GAP_BEFORE_MS, now + GAP_AFTER_MS);
-    timings.into_iter().all(|timing| {
-        let Timing { ratio, offset_ms } = timing.unwrap_or(Timing {
-            ratio: 1.0,
-            offset_ms: 0,
-        });
+    maps.into_iter().all(|Timing { ratio, offset_ms }| {
         let at = |t: u32| (f64::from(t) * ratio) as i64 + i64::from(offset_ms);
         !spans.iter().any(|&(a, b)| at(a) < to && at(b) > from)
     })

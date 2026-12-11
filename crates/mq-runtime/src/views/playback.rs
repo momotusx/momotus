@@ -6281,6 +6281,11 @@ fn listen_for_timing(
     snapshot: SharedObservable<PlaybackSnapshot>,
     run: u64,
 ) {
+    let showing = state.clone();
+    slot.on_display(move |url, timing| match showing.upgrade() {
+        Some(state) => drawn(&lock(&state), url, timing),
+        None => drawn_as_is(timing),
+    });
     let staging = state.clone();
     slot.on_stage(move |url| {
         if let Some(state) = staging.upgrade() {
@@ -6314,6 +6319,29 @@ fn listen_for_timing(
         (t.ratio, t.delay_ms) = applied(delay, t);
         snapshot.set(s.snapshot.clone());
     });
+}
+
+/// The map the player draws track `url` with when its automatic timing is
+/// `timing`: the viewer's remembered pair, a legacy offset with the
+/// automatic ratio, else the automatic timing (`applied`).
+fn drawn(s: &State, url: &str, timing: Option<mq_server::Timing>) -> mq_server::Timing {
+    let Some(t) = s.snapshot.subtitles.iter().find(|t| t.url == url) else {
+        return drawn_as_is(timing);
+    };
+    let mut t = t.clone();
+    t.timing = timing.map(|t| SubtitleTiming {
+        ratio: t.ratio,
+        offset_ms: t.offset_ms,
+    });
+    let (ratio, offset_ms) = applied(&s.delay, &t);
+    mq_server::Timing { ratio, offset_ms }
+}
+
+fn drawn_as_is(timing: Option<mq_server::Timing>) -> mq_server::Timing {
+    timing.unwrap_or(mq_server::Timing {
+        ratio: 1.0,
+        offset_ms: 0,
+    })
 }
 
 /// The line a track is on (first or second, `None` for neither) and how
@@ -8503,6 +8531,42 @@ mod tests {
             in_file_reference(Some(&reader), &other).await,
             Err(mq_media::ReferenceReason::NotMatroska)
         );
+    }
+
+    /// Code review r1: a late change waits for a gap in what the player
+    /// draws: the viewer's exact pair, or a legacy offset with the new
+    /// automatic ratio, else the automatic timing itself.
+    #[test]
+    fn a_late_change_is_checked_against_the_map_the_player_draws() {
+        use mq_server::Timing;
+        let mut s = State::new(Vec::new(), None);
+        let mut t = SubtitleTrack::new("a".into(), "eng", None, "Subs", None);
+        t.origin = "o".into();
+        s.snapshot.subtitles = vec![t];
+        let pal = Some(Timing {
+            ratio: 25.0 / 24.0,
+            offset_ms: 300,
+        });
+        let kept = |offset_ms, exact| Kept {
+            origin: "o".into(),
+            ratio: 1.0,
+            offset_ms,
+            exact,
+        };
+        assert_eq!(drawn(&s, "a", pal), pal.unwrap(), "no pair of the viewer's");
+        s.delay = vec![kept(-20_000, false)];
+        let legacy = Timing {
+            ratio: 25.0 / 24.0,
+            offset_ms: -20_000,
+        };
+        assert_eq!(drawn(&s, "a", pal), legacy, "a legacy offset");
+        s.delay = vec![kept(1_500, true)];
+        let exact = Timing {
+            ratio: 1.0,
+            offset_ms: 1_500,
+        };
+        assert_eq!(drawn(&s, "a", pal), exact, "the viewer's exact pair");
+        assert_eq!(drawn(&s, "b", None), drawn_as_is(None), "another track");
     }
 
     /// Decision 5: a late timing is applied only to a track still on the

@@ -1162,6 +1162,73 @@ async fn a_contradiction_while_a_fix_waits_for_a_gap_cancels_it() {
     );
 }
 
+/// A slot serving `body` as one subtitle, timed by a growing reference
+/// that fixes it at +2.4 s at once (`dialogue_for(60, 3)`).
+async fn fixing(
+    http: &HttpClient,
+    slot: &mq_server::SubtitleSlot,
+    body: Vec<u8>,
+) -> (String, tokio::sync::watch::Sender<mq_server::Partial>) {
+    let body: &'static [u8] = body.leak();
+    let url = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(body.to_vec()) })),
+        )
+        .unwrap();
+    assert!(text_of(http, &url).await.contains("Line 0"));
+    let reference = dialogue_for(60, 3);
+    let (feed, growing) =
+        tokio::sync::watch::channel(partial(&reference, &[(0, 6 * MIN), (12 * MIN, 18 * MIN)]));
+    slot.set_growing(growing);
+    (url, feed)
+}
+
+fn early_by(ms: u32) -> Vec<u32> {
+    dialogue_for(60, 3).iter().map(|&t| t - ms).collect()
+}
+
+/// Code review r1: the gap is between every cue drawn, a sound cue such as
+/// [MUSIC] too, not only the spoken ones.
+#[tokio::test]
+async fn a_late_fix_waits_out_a_sound_cue_on_screen() {
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
+    let slot = lease.subtitles();
+    let heard = hear(&slot);
+    let mut body = b"0\r\n00:00:02,000 --> 00:00:09,000\r\n[MUSIC]\r\n\r\n".to_vec();
+    body.extend(srt_at(&early_by(2_400)));
+    slot.report_playhead(5_000, true);
+    let (_url, _feed) = fixing(&http, &slot, body).await;
+    assert_eq!(heard_after(&heard, 600).await, 0, "[MUSIC] is on screen");
+    slot.report_playhead(20_000, true);
+    assert_eq!(heard_n(&heard, 1).await.len(), 1, "then a gap");
+}
+
+/// Code review r1: the gap is where the player draws the cues, with the
+/// map it shows (`on_display`), a remembered offset of the viewer's in it.
+#[tokio::test]
+async fn a_late_fix_waits_for_a_gap_in_the_map_the_player_shows() {
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
+    let slot = lease.subtitles();
+    let heard = hear(&slot);
+    // The viewer's remembered offset, 20 s earlier, under any ratio.
+    slot.on_display(|_, timing| mq_server::Timing {
+        ratio: timing.map_or(1.0, |t| t.ratio),
+        offset_ms: -20_000,
+    });
+    // Drawn from 7.6 s on; the file's own times start at 27.6 s.
+    slot.report_playhead(8_000, true);
+    let (_url, _feed) = fixing(&http, &slot, srt_at(&early_by(2_400))).await;
+    assert_eq!(heard_after(&heard, 500).await, 0, "a line is drawn there");
+    slot.report_playhead(1_000, true);
+    assert_eq!(heard_n(&heard, 1).await.len(), 1, "then a gap");
+}
+
 /// A served subtitle whose lines are 2.4 s early and, from 25 minutes on,
 /// 40 s further early (a cut): a growing reference commits on its early
 /// windows, publishes only in a gap between lines while the player plays,
