@@ -1172,7 +1172,7 @@ class PlaybackController(
             CoreLog.d("progress ${it.positionMs} of ${it.durationMs} ms${if (it.paused) ", paused" else ""}")
             // What the player saw rides along at most every 30 s, and on the last report before close.
             val seen = if (closing || telemetry.due()) telemetryNow() else null
-            playback.progress(it.positionMs, it.durationMs, it.paused, seen)
+            playback.progress(it.positionMs, it.durationMs, it.paused, seen, player.playbackParameters.speed)
         }
     }
 

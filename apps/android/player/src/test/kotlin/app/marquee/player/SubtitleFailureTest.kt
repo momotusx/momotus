@@ -636,6 +636,12 @@ class SubtitleFailureTest {
         val then = positions().size
         player.setPlaybackSpeed(1.5f)
         until("the speed change is told") { positions().size > then }
+        val rate =
+            commands("progress")
+                .last()["command"]!!
+                .jsonObject["rate"]!!
+                .jsonPrimitive.content
+        assertEquals("1.5", rate, "the speed goes with the report")
         controller.release()
     }
 
