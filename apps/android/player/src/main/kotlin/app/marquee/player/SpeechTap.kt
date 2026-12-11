@@ -6,6 +6,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import app.marquee.core.client.CoreLog
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.LockSupport
@@ -56,8 +57,8 @@ sealed interface SpeechOp {
  *
  * An epoch (`gen`) is one stretch of continuous media time: [bump] starts a new one on every seek, track switch,
  * reload, rate change, pause, play, wait and stall, and the next drain says [SpeechOp.Reset] before its first chunk. A
- * chunk's `atMs` follows the samples from the epoch's first buffer; a buffer more than 100 ms off that count starts a
- * new epoch too.
+ * chunk's `atMs` follows the samples from the epoch's first buffer; a buffer more than 100 ms off that count, or one
+ * dropped for a full ring, starts a new epoch too. A failure on the worker stops the tap, never the app.
  */
 class SpeechTap(
     private val ringBytes: Int = RING_BYTES,
@@ -68,6 +69,7 @@ class SpeechTap(
         set(on) {
             if (on && !field) {
                 if (ring == null) ring = PcmRing(ringBytes)
+                fresh.incrementAndGet()
                 bump()
             }
             field = on
@@ -78,9 +80,12 @@ class SpeechTap(
     @Volatile
     var track = ""
         set(id) {
-            if (id == field) return
-            field = id
-            bump()
+            synchronized(stamping) {
+                if (id == field) return
+                field = id
+                fresh.incrementAndGet()
+                bump()
+            }
         }
 
     /** Where the ops go, while the core's view is open. */
@@ -92,6 +97,17 @@ class SpeechTap(
     internal var unavailable: String? = null
 
     private val gen = AtomicLong()
+
+    /** Held while the track changes with its epoch, and while [stamp] reads the two as one. */
+    private val stamping = Any()
+
+    /** A listen or a track the core has not yet been told it cannot tap. */
+    private val fresh = AtomicLong()
+
+    /** The tap failed on its worker and stopped. */
+    @Volatile
+    internal var broken = false
+        private set
 
     @Volatile
     private var ring: PcmRing? = null
@@ -109,8 +125,9 @@ class SpeechTap(
         channels: Int,
         rate: Int,
     ) {
-        if (!listen) return
-        ring?.offer(src, mediaUs, gen.get(), encoding, channels, rate)
+        if (!listen || broken) return
+        // A dropped buffer is a hole in the samples: the epoch ends there.
+        if (ring?.offer(src, mediaUs, gen.get(), encoding, channels, rate) == false) bump()
     }
 
     /** Buffers dropped for a full ring. */
@@ -119,7 +136,7 @@ class SpeechTap(
     // The worker's own state: touched by [drain] only.
     private val entry = PcmRing.Entry()
     private var sentGen = -1L
-    private var toldUnavailable = false
+    private var toldAt = -1L
     private var epoch: Epoch? = null
 
     /** The epoch a stray buffer started ([strayTo]), and the stamp of the buffers queued after it ([strayFrom]). */
@@ -131,34 +148,40 @@ class SpeechTap(
     internal fun drain() {
         val ring = ring ?: return
         val out = output
-        val on = listen && out != null
+        val on = listen && out != null && !broken
         while (ring.poll(entry)) {
-            val now = gen.get()
+            val (now, label) = stamp()
             // A buffer of an older epoch never counts (those after a stray buffer are of the epoch it started);
             // nothing is sent while the core does not listen.
             val stamped = if (entry.gen == strayFrom && now == strayTo) now else entry.gen
             if (!on || stamped != now) continue
-            heard(out!!, now)
+            heard(out!!, now, label)
         }
         if (!on) return
+        val (now, label) = stamp()
         val why = unavailable
         if (why != null) {
-            if (!toldUnavailable) {
-                toldUnavailable = true
-                out!!(SpeechOp.Unavailable(gen.get(), track, why))
+            val asked = fresh.get()
+            if (toldAt != asked) {
+                toldAt = asked
+                out!!(SpeechOp.Unavailable(now, label, why))
             }
             return
         }
         // A change with no audio since (a pause) is said at once.
-        begin(out!!, gen.get())
+        begin(out!!, now, label)
     }
+
+    /** The epoch and the track it plays, read as one: a track set since has a later epoch. */
+    private fun stamp(): Pair<Long, String> = synchronized(stamping) { gen.get() to track }
 
     private fun heard(
         out: (SpeechOp) -> Unit,
         now: Long,
+        label: String,
     ) {
         var current = now
-        begin(out, current)
+        begin(out, current, label)
         val e = epoch
         val stray = e != null && (e.format != entry.format() || abs(entry.mediaUs - e.expectedUs()) > STRAY_US)
         if (e == null || stray) {
@@ -166,22 +189,23 @@ class SpeechTap(
                 strayFrom = entry.gen
                 current = gen.incrementAndGet()
                 strayTo = current
-                begin(out, current)
+                begin(out, current, label)
             }
             epoch = Epoch(entry.format(), entry.mediaUs, entry.rate, entry.channels, entry.encoding)
         }
-        epoch!!.feed(entry, current, track, out)
+        epoch!!.feed(entry, current, label, out)
     }
 
     /** Says [SpeechOp.Reset] for an epoch not yet said, and starts counting it afresh. */
     private fun begin(
         out: (SpeechOp) -> Unit,
         now: Long,
+        label: String,
     ) {
         if (now == sentGen) return
         sentGen = now
         epoch = null
-        out(SpeechOp.Reset(now, track))
+        out(SpeechOp.Reset(now, label))
     }
 
     @Volatile
@@ -196,9 +220,15 @@ class SpeechTap(
             if (worker != null) return
             worker =
                 Thread({
-                    while (!released) {
-                        drain()
-                        LockSupport.parkNanos(DRAIN_NS)
+                    try {
+                        while (!released) {
+                            drain()
+                            LockSupport.parkNanos(DRAIN_NS)
+                        }
+                    } catch (e: Exception) {
+                        // The subtitle timing does without the audio; the play goes on.
+                        broken = true
+                        CoreLog.w("speech tap stopped", e)
                     }
                 }, "speech-tap").apply {
                     isDaemon = true
