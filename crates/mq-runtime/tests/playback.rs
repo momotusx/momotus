@@ -3893,6 +3893,181 @@ fn timing_of(s: &PlaybackSnapshot, file: &str) -> (f64, i32, Option<(f64, i32)>)
     )
 }
 
+/// One spoken line, 2.05 s of 16 kHz mono s16le: `say -o line.aiff "Where
+/// did you put the keys this morning"`, then `ffmpeg -i line.aiff -ar 16000
+/// -ac 1 -f s16le spoken-line.pcm`. earshot calls it speech.
+fn spoken_line() -> Vec<i16> {
+    std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/spoken-line.pcm"
+    ))
+    .unwrap()
+    .as_chunks::<2>()
+    .0
+    .iter()
+    .map(|&b| i16::from_le_bytes(b))
+    .collect()
+}
+
+/// Where the film's speech starts: a line every 4 to 8 s over 30 minutes.
+fn speech_onsets() -> Vec<u32> {
+    let (mut t, mut x, mut out) = (3_000u32, 11u32, Vec::new());
+    while t < 1_790_000 {
+        out.push(t);
+        x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        t += 4_000 + (x >> 8) % 4_000;
+    }
+    out
+}
+
+/// One second of the film's audio from `at_ms`: the spoken line at each
+/// onset, a quiet tone earshot does not call speech between them.
+fn film_second(line: &[i16], onsets: &[u32], at_ms: u64) -> Vec<i16> {
+    (0..16_000u64)
+        .map(|j| {
+            let n = at_ms * 16 + j;
+            let ms = (n / 16) as u32;
+            let i = onsets.partition_point(|&t| t <= ms);
+            let into = i
+                .checked_sub(1)
+                .map(|i| n - u64::from(onsets[i]) * 16)
+                .filter(|&k| k < line.len() as u64);
+            match into {
+                Some(k) => line[k as usize],
+                None => ((n as f64 * 0.07).sin() * 300.0) as i16,
+            }
+        })
+        .collect()
+}
+
+/// The app's chunks of `from_s..to_s` under `gen`, after its reset, a
+/// minute at a time with a pause between, as a play gives the scorer time
+/// to evaluate each growth step.
+async fn speak(view: &PlaybackView, generation: u64, from_s: u64, to_s: u64) {
+    use mq_runtime::speech::Op;
+    let (line, onsets) = (spoken_line(), speech_onsets());
+    let track = "en".to_owned();
+    view.speech(&Op::Reset {
+        generation,
+        track: track.clone(),
+    });
+    for k in from_s..to_s {
+        if k % 60 == 0 {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        let pcm = film_second(&line, &onsets, k * 1_000);
+        view.speech(&Op::Chunk {
+            generation,
+            track: track.clone(),
+            at_ms: k * 1_000,
+            pcm,
+        });
+    }
+}
+
+/// An SRT whose lines last as long as the spoken line, from `starts`.
+fn spoken_srt(starts: &[u32]) -> String {
+    let at = |ms: u32| {
+        format!(
+            "{:02}:{:02}:{:02},{:03}",
+            ms / 3_600_000,
+            ms / 60_000 % 60,
+            ms / 1_000 % 60,
+            ms % 1_000
+        )
+    };
+    starts
+        .iter()
+        .enumerate()
+        .map(|(i, &t)| format!("{}\n{} --> {}\nLine {i}\n\n", i + 1, at(t), at(t + 2_000)))
+        .collect()
+}
+
+/// An origin whose file has no subtitles and no hash rows, so the chain
+/// ends at audio, with one addon file whose lines come 3 s late.
+async fn audio_origin() -> String {
+    let late: Vec<u32> = speech_onsets().iter().map(|t| t + 3_000).collect();
+    timing_origin(
+        vec![0; 1 << 16],
+        vec![("/late.srt", spoken_srt(&late))],
+        vec![],
+    )
+    .await
+}
+
+/// A play of the audio origin at `base`: the file is put on the first line
+/// and the video plays.
+async fn audio_play(core: &Core, base: &str) -> (PlaybackView, String) {
+    let view = timing_play(core, base, "subs", &["/late.srt"]);
+    shown(&view, "/late.srt").await;
+    let url = track_url(&view.snapshot(), "/late.srt");
+    view.subtitle_chosen(Some(&url), None);
+    for at in [1_000, 2_000] {
+        view.report_progress(at, 1_800_000, false);
+    }
+    (view, url)
+}
+
+/// Plans/2026-12-11-subtitle-timing-v2.md decision 13: the core listens to
+/// the played audio once the chain falls to it, for a line on screen; a
+/// press on the line's stepper stops it, and a line the viewer timed on an
+/// earlier play is never listened to.
+#[tokio::test]
+async fn the_core_listens_when_the_chain_falls_to_audio() {
+    let core = Core::temporary("p").unwrap();
+    let base = audio_origin().await;
+    let (view, url) = audio_play(&core, &base).await;
+    until(&view, "listening", |s| s.listen).await;
+    view.subtitle_delay(&url, 500, None);
+    assert!(!view.snapshot().listen, "the viewer's own timing");
+    drop(view);
+
+    let (view, _) = audio_play(&core, &base).await;
+    // The chain ended at audio again (no hash rows, the reason counted).
+    until(&view, "the audio reference", |_| {
+        core.library()
+            .device_counts("subtitle_timing")
+            .unwrap()
+            .get("hash")
+            == Some(&2)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!view.snapshot().listen, "a line the viewer timed before");
+}
+
+/// Plans/2026-12-11-subtitle-timing-v2.md decisions 9 and 11: speech ops
+/// through the view time the line against the audio, two windows ten
+/// minutes apart and a second evaluation agreeing; audio is in shadow, so
+/// the verdict is counted and nothing is applied.
+#[tokio::test]
+async fn audio_decides_in_shadow_from_speech_ops() {
+    let core = Core::temporary("p").unwrap();
+    let (view, url) = audio_play(&core, &audio_origin().await).await;
+    until(&view, "listening", |s| s.listen).await;
+    // Six minutes, then a seek ten minutes on and seven more.
+    speak(&view, 1, 0, 360).await;
+    speak(&view, 2, 960, 1_380).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let tally = loop {
+        let tally = core.library().device_counts("subtitle_timing").unwrap();
+        if tally.keys().any(|k| k.ends_with("(audio shadow)")) {
+            break tally;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no verdict: {tally:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(tally.get("fixed (audio shadow)"), Some(&1), "{tally:?}");
+    // Nothing applies: the line keeps its own timing.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let s = view.snapshot();
+    let t = s.subtitles.iter().find(|t| t.url == url).unwrap();
+    assert_eq!((t.timing, t.delay_ms), (None, 0));
+}
+
 /// Plans/2026-12-08-subtitle-auto-timing.md: the file's own subtitle
 /// index times addon tracks, a shift and a frame-rate conversion, once a
 /// subtitle is shown and the video plays. The viewer's pair wins over it

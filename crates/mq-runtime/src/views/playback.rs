@@ -825,6 +825,10 @@ struct State {
     /// A late automatic timing waiting for a gap, per track: the line it
     /// was on and its edits when it was decided (decision 5's recheck).
     staged: HashMap<String, Stamp>,
+    /// The tracks (`url`) the audio source follows now (`on_listen`): the
+    /// snapshot's `listen` is any of them on a line with no timing of the
+    /// viewer's (decision 13).
+    listened: HashSet<String>,
     /// The start's progress when the source starting now began, and when
     /// it began (`start`).
     start_base: f32,
@@ -933,9 +937,6 @@ pub struct PlaybackView {
     /// Counted as a play while it is open (Home's Continue Watching waits
     /// for its end, `watch_continue`).
     _playing: crate::core::Playing,
-    /// The speech in the audio the app plays (decision 11 of
-    /// plans/2026-12-11-subtitle-timing-v2.md), for the audio reference.
-    speech: Arc<Mutex<mq_server::speech::SpeechTimeline>>,
 }
 
 impl State {
@@ -1036,6 +1037,7 @@ impl State {
             chosen: [None, None],
             edits: HashMap::new(),
             staged: HashMap::new(),
+            listened: HashSet::new(),
             start_base: 0.0,
             source_since: mq_rt::Instant::now(),
             languages: Vec::new(),
@@ -1198,7 +1200,6 @@ impl PlaybackView {
                 trakt: None,
                 denied: true,
                 _playing: core.playing(),
-                speech: Arc::default(),
             };
         }
         let progress = core
@@ -1261,7 +1262,6 @@ impl PlaybackView {
             trakt,
             denied: false,
             _playing: core.playing(),
-            speech: Arc::default(),
         };
         view.spawn_resolve();
         view
@@ -1765,7 +1765,7 @@ impl PlaybackView {
         let failed = std::mem::take(&mut s.snapshot.start_subtitle_failed);
         let first = s.snapshot.auto_subtitle.take().is_some() || failed;
         // The first line changed: the second follows it (never one language twice).
-        if decide_second(&mut s) || first {
+        if decide_second(&mut s) | first | relisten(&mut s) {
             self.snapshot.set(s.snapshot.clone());
         }
         let binge_group = s.snapshot.binge_group.clone();
@@ -1805,7 +1805,7 @@ impl PlaybackView {
         };
         s.second_picked = true;
         s.chosen[1] = url.map(str::to_owned);
-        if s.snapshot.auto_second_subtitle.take().is_some() {
+        if s.snapshot.auto_second_subtitle.take().is_some() | relisten(&mut s) {
             self.snapshot.set(s.snapshot.clone());
         }
         drop(s);
@@ -1885,6 +1885,7 @@ impl PlaybackView {
         for t in &mut s.snapshot.subtitles {
             (t.ratio, t.delay_ms) = applied(&delay, t);
         }
+        relisten(&mut s);
         self.snapshot.set(s.snapshot.clone());
         let binge_group = s.snapshot.binge_group.clone();
         drop(s);
@@ -1942,14 +1943,14 @@ impl PlaybackView {
         }
     }
 
-    /// A `speech` op: earshot runs on the chunk here, inline. An app that
-    /// cannot tap is logged as `audio unavailable`.
+    /// A `speech` op, for the audio reference of the source playing
+    /// (decision 11): earshot runs on the chunk inline. An app that cannot
+    /// tap is logged as `audio unavailable` and stops the audio source.
     pub fn speech(&self, op: &mq_server::speech::Op) {
-        if let mq_server::speech::Op::Unavailable { why, .. } = op {
-            tracing::info!("subtitle reference: audio unavailable ({why})");
-            return;
+        let slot = lock(&self.state).lease.as_ref().map(|l| l.subtitles());
+        if let Some(slot) = slot {
+            slot.speech(op);
         }
-        lock(&self.speech).apply(op);
     }
 
     /// The player knows the duration of the version `key`: look its skip
@@ -6295,6 +6296,23 @@ fn listen_for_timing(
             .upgrade()
             .is_some_and(|state| on_a_line(&lock(&state), run, url))
     });
+    let listening = state.clone();
+    let shown = snapshot.clone();
+    slot.on_listen(move |url, on| {
+        let Some(state) = listening.upgrade() else {
+            return;
+        };
+        let mut s = lock(&state);
+        // An older run's lines only let go.
+        if on && current(&s, run) {
+            s.listened.insert(url.to_owned());
+        } else if !s.listened.remove(url) {
+            return;
+        }
+        if relisten(&mut s) {
+            shown.set(s.snapshot.clone());
+        }
+    });
     let staging = state.clone();
     slot.on_stage(move |url| {
         if let Some(state) = staging.upgrade() {
@@ -6328,6 +6346,24 @@ fn listen_for_timing(
         (t.ratio, t.delay_ms) = applied(delay, t);
         snapshot.set(s.snapshot.clone());
     });
+}
+
+/// Sets the snapshot's `listen`: a track the audio source follows is on a
+/// line, and the viewer set no timing of their own for it (decision 13).
+/// Whether it changed.
+fn relisten(s: &mut State) -> bool {
+    let listen = s.listened.iter().any(|url| {
+        let viewer_timed = s
+            .snapshot
+            .subtitles
+            .iter()
+            .find(|t| t.url == *url)
+            .is_some_and(|t| s.delay.iter().any(|k| k.origin == t.origin));
+        stamp(s, url).0.is_some() && !viewer_timed
+    });
+    let changed = s.snapshot.listen != listen;
+    s.snapshot.listen = listen;
+    changed
 }
 
 /// The picture stands at `position_ms` (a stall): a late subtitle change
@@ -6441,6 +6477,7 @@ async fn timing_reference(
     let count = |what: String| {
         let _ = lib.count_device(TALLY, &what);
     };
+    slot.set_frame_rate(found.fps);
     let reference = in_file_reference(reader, found).await;
     let streams = streamed_tracks(found, &reference);
     let (shadow, in_file) = match reference {
