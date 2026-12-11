@@ -6356,6 +6356,17 @@ fn unchanged(s: &mut State, url: &str) -> bool {
 /// clears are cue points too, moved one already correct row by 300 ms and
 /// missed 4 of 8 frame-rate conversions.
 const LIVE_PICTURES: [mq_media::SubtitleCodec; 1] = [mq_media::SubtitleCodec::VobSub];
+/// Picture codecs that apply through streamed blocks, which keep only PGS
+/// and DVB shows (section 8.5). Gate of 2026-12-11, the same 18 and 30
+/// MKVs read through `Blocks::starts_in`: every codec and muxer kept
+/// 108/108 and 68/68 correct rows `Fits`, fixed 40/40 and 1/1 shifted rows
+/// right (Sintel +30 s 8/8, the 25 fps rows 8/8), and refused 318/318
+/// unrelated, 795/795 unrelated and 292/292 other-episode rows.
+const LIVE_STREAMED_PICTURES: [mq_media::SubtitleCodec; 3] = [
+    mq_media::SubtitleCodec::VobSub,
+    mq_media::SubtitleCodec::Pgs,
+    mq_media::SubtitleCodec::DvbSub,
+];
 /// Hash rows read for the majority, in picker order, and how long they
 /// may take: a row still unread then counts as unread (decision 7).
 const HASH_ROWS: usize = 6;
@@ -6409,7 +6420,7 @@ async fn timing_reference(
     match streams {
         Some(tracks) => {
             tracing::info!("subtitle reference: streamed ({in_file}, {why})");
-            slot.set_streamed(tracks, &LIVE_PICTURES);
+            slot.set_streamed(tracks, &LIVE_STREAMED_PICTURES);
         }
         None => {
             tracing::info!("subtitle reference: audio ({in_file}, {why})");
@@ -8531,12 +8542,14 @@ mod tests {
     }
 
     /// The phase 1 gate of 2026-12-11 (`LIVE_PICTURES`): VobSub passed and
-    /// applies; PGS and DVB failed and stay in shadow.
+    /// applies; PGS and DVB failed and stay in shadow on the Cues. Their
+    /// shows read from streamed blocks passed (`LIVE_STREAMED_PICTURES`).
     #[test]
     fn only_vobsub_pictures_apply() {
         use mq_media::SubtitleCodec::{DvbSub, Pgs, VobSub};
         assert!(LIVE_PICTURES.contains(&VobSub));
         assert!(!LIVE_PICTURES.contains(&Pgs) && !LIVE_PICTURES.contains(&DvbSub));
+        assert_eq!(LIVE_STREAMED_PICTURES, [VobSub, Pgs, DvbSub]);
     }
 
     /// Streamed blocks stand in only for a Matroska file's subtitle tracks
