@@ -5,6 +5,7 @@
 //! provenance. Reads are block aligned so they can share a [`ByteCache`] with
 //! the loopback server. [`opensubtitles_hash`] computes the classic movie hash.
 
+mod blocks;
 mod cache;
 mod codec;
 // mq-rt: native-only
@@ -19,6 +20,7 @@ use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use std::time::Duration;
 
+pub use blocks::Blocks;
 pub use cache::{BLOCK_SIZE, ByteCache};
 #[cfg(not(target_arch = "wasm32"))]
 pub use file::FileRangeReader;
@@ -481,9 +483,34 @@ pub async fn subtitle_reference(
         .ok_or(ReferenceReason::IndexUnread)?;
     let scale = probe.timestamp_scale_ns.unwrap_or(1_000_000);
     let found = mkv::cue_starts(&cues, scale, &numbers);
-    let (text, pictures) = (starts_of(&found, &text), starts_of(&found, &pictures));
+    if let Some(reference) = rank_reference(&probe.subtitles, &found) {
+        return Ok(reference);
+    }
+    // Nothing in the Cues at all: the tracks are there, their blocks are
+    // not indexed (streamed blocks may read them, decision 2).
+    let silent = found.iter().all(|(_, s)| s.is_empty());
+    let named = |t: &[&SubtitleTrack]| t.iter().filter(|t| t.number.is_some()).count();
+    Err(match (silent, named(&text)) {
+        (true, 0) => ReferenceReason::PictureNotIndexed(named(&pictures)),
+        (true, n) => ReferenceReason::TextNotIndexed(n),
+        (false, _) => ReferenceReason::TooFewLines,
+    })
+}
+
+/// The file's own lines a timing reference is taken from, of `found`
+/// starts per track number (sorted ms, from the index or from served
+/// blocks) of `tracks`: the text track v1 takes, else the picture tracks
+/// with enough starts, the most lines first. Tracks are never pooled.
+pub fn rank_reference(tracks: &[SubtitleTrack], found: &[(u64, Vec<u32>)]) -> Option<InFile> {
+    let of = |codecs: &[SubtitleCodec]| -> Vec<&SubtitleTrack> {
+        tracks.iter().filter(|t| usable(t, codecs)).collect()
+    };
+    let (text, pictures) = (
+        starts_of(found, &of(&TEXT)),
+        starts_of(found, &of(&PICTURE)),
+    );
     if let Some(starts) = best_text(&text) {
-        return Ok(InFile::Text(starts));
+        return Some(InFile::Text(starts));
     }
     let mut indexed: Vec<Picture> = pictures
         .iter()
@@ -495,18 +522,8 @@ pub async fn subtitle_reference(
         })
         .filter(|p| p.starts.len() >= REFERENCE_MIN_STARTS)
         .collect();
-    if !indexed.is_empty() {
-        indexed.sort_by_key(|p| std::cmp::Reverse(p.starts.len()));
-        return Ok(InFile::Pictures(indexed));
-    }
-    // Nothing in the Cues at all: the tracks are there, their blocks are
-    // not indexed (streamed blocks may read them, decision 2).
-    let silent = |t: &[(&SubtitleTrack, Vec<u32>)]| t.iter().all(|(_, s)| s.is_empty());
-    Err(match (silent(&text) && silent(&pictures), text.len()) {
-        (true, 0) => ReferenceReason::PictureNotIndexed(pictures.len()),
-        (true, n) => ReferenceReason::TextNotIndexed(n),
-        (false, _) => ReferenceReason::TooFewLines,
-    })
+    indexed.sort_by_key(|p| std::cmp::Reverse(p.starts.len()));
+    (!indexed.is_empty()).then_some(InFile::Pictures(indexed))
 }
 
 /// Each of `tracks` with its starts.

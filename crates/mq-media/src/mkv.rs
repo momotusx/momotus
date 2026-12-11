@@ -10,20 +10,20 @@ use crate::{
 };
 use std::collections::HashMap;
 
-const EBML: u32 = 0x1A45_DFA3;
+pub(crate) const EBML: u32 = 0x1A45_DFA3;
 const DOC_TYPE: u32 = 0x4282;
-const SEGMENT: u32 = 0x1853_8067;
-const SEEK_HEAD: u32 = 0x114D_9B74;
+pub(crate) const SEGMENT: u32 = 0x1853_8067;
+pub(crate) const SEEK_HEAD: u32 = 0x114D_9B74;
 const SEEK: u32 = 0x4DBB;
 const SEEK_ID: u32 = 0x53AB;
 const SEEK_POSITION: u32 = 0x53AC;
-const INFO: u32 = 0x1549_A966;
+pub(crate) const INFO: u32 = 0x1549_A966;
 const TIMESTAMP_SCALE: u32 = 0x2A_D7B1;
 const DURATION: u32 = 0x4489;
-const TRACKS: u32 = 0x1654_AE6B;
-const TRACK_ENTRY: u32 = 0xAE;
-const TRACK_NUMBER: u32 = 0xD7;
-const TRACK_TYPE: u32 = 0x83;
+pub(crate) const TRACKS: u32 = 0x1654_AE6B;
+pub(crate) const TRACK_ENTRY: u32 = 0xAE;
+pub(crate) const TRACK_NUMBER: u32 = 0xD7;
+pub(crate) const TRACK_TYPE: u32 = 0x83;
 const FLAG_DEFAULT: u32 = 0x88;
 const FLAG_FORCED: u32 = 0x55AA;
 const FLAG_HEARING_IMPAIRED: u32 = 0x55AB;
@@ -46,16 +46,16 @@ const CHANNELS: u32 = 0x9F;
 const BLOCK_ADDITION_MAPPING: u32 = 0x41E4;
 const BLOCK_ADD_ID_TYPE: u32 = 0x41E7;
 const BLOCK_ADD_ID_EXTRA_DATA: u32 = 0x41ED;
-const ATTACHMENTS: u32 = 0x1941_A469;
+pub(crate) const ATTACHMENTS: u32 = 0x1941_A469;
 const ATTACHED_FILE: u32 = 0x61A7;
 const FILE_NAME: u32 = 0x466E;
 const FILE_MEDIA_TYPE: u32 = 0x4660;
 pub(crate) const CUES: u32 = 0x1C53_BB6B;
-const CUE_POINT: u32 = 0xBB;
+pub(crate) const CUE_POINT: u32 = 0xBB;
 const CUE_TIME: u32 = 0xB3;
-const CUE_TRACK_POSITIONS: u32 = 0xB7;
+pub(crate) const CUE_TRACK_POSITIONS: u32 = 0xB7;
 const CUE_TRACK: u32 = 0xF7;
-const CLUSTER: u32 = 0x1F43_B675;
+pub(crate) const CLUSTER: u32 = 0x1F43_B675;
 
 /// Element walks stop here so malformed files cannot loop for long.
 const MAX_ELEMENTS: usize = 1024;
@@ -65,15 +65,15 @@ pub(crate) fn sniff(head: &[u8]) -> bool {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Header {
-    id: u32,
+pub(crate) struct Header {
+    pub(crate) id: u32,
     /// `None` for the reserved "unknown size" value.
-    size: Option<u64>,
-    len: u64,
+    pub(crate) size: Option<u64>,
+    pub(crate) len: u64,
 }
 
 impl Header {
-    fn end(&self, pos: u64) -> Option<u64> {
+    pub(crate) fn end(&self, pos: u64) -> Option<u64> {
         pos.checked_add(self.len)?.checked_add(self.size?)
     }
 }
@@ -94,7 +94,7 @@ fn vint(b: &[u8], keep_marker: bool) -> Option<(u64, usize)> {
     Some((v, len))
 }
 
-fn header(b: &[u8]) -> Option<Header> {
+pub(crate) fn header(b: &[u8]) -> Option<Header> {
     let (id, id_len) = vint(b, true).filter(|(_, l)| *l <= 4)?;
     let (size, size_len) = vint(b.get(id_len..)?, false)?;
     let unknown = size == (1u64 << (7 * size_len)) - 1;
@@ -107,7 +107,7 @@ fn header(b: &[u8]) -> Option<Header> {
 
 /// Children of an in-memory master element; a truncated last child is
 /// yielded as far as it goes.
-struct Children<'a>(&'a [u8]);
+pub(crate) struct Children<'a>(pub(crate) &'a [u8]);
 
 impl<'a> Iterator for Children<'a> {
     type Item = (u32, &'a [u8]);
@@ -124,7 +124,7 @@ impl<'a> Iterator for Children<'a> {
     }
 }
 
-fn uint(b: &[u8]) -> Option<u64> {
+pub(crate) fn uint(b: &[u8]) -> Option<u64> {
     (b.len() <= 8).then(|| b.iter().fold(0u64, |v, &x| v << 8 | u64::from(x)))
 }
 
@@ -141,7 +141,7 @@ fn string(b: &[u8]) -> String {
     String::from_utf8_lossy(&b[..end]).into_owned()
 }
 
-fn child(b: &[u8], id: u32) -> Option<&[u8]> {
+pub(crate) fn child(b: &[u8], id: u32) -> Option<&[u8]> {
     Children(b).find(|(i, _)| *i == id).map(|(_, b)| b)
 }
 
@@ -266,7 +266,7 @@ impl Index {
     }
 }
 
-fn seeks(b: &[u8]) -> impl Iterator<Item = (u32, u64)> + '_ {
+pub(crate) fn seeks(b: &[u8]) -> impl Iterator<Item = (u32, u64)> + '_ {
     Children(b)
         .filter(|(id, _)| *id == SEEK)
         .filter_map(|(_, s)| {
