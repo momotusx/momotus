@@ -564,7 +564,10 @@ fn usable(t: &SubtitleTrack, codecs: &[SubtitleCodec]) -> bool {
 fn one_per_line(starts: Vec<u32>) -> Vec<u32> {
     let mut out: Vec<u32> = Vec::with_capacity(starts.len());
     for s in starts {
-        if out.last().is_none_or(|&last| s >= last + SAME_LINE_MS) {
+        if out
+            .last()
+            .is_none_or(|&last| s.saturating_sub(last) >= SAME_LINE_MS)
+        {
             out.push(s);
         }
     }
@@ -578,7 +581,7 @@ fn one_per_picture(starts: &[u32]) -> Vec<u32> {
     let mut out: Vec<u32> = Vec::with_capacity(starts.len());
     for &s in starts {
         match out.last_mut() {
-            Some(last) if s < *last + SAME_LINE_MS => *last = s,
+            Some(last) if s.saturating_sub(*last) < SAME_LINE_MS => *last = s,
             _ => out.push(s),
         }
     }
@@ -605,4 +608,18 @@ pub async fn opensubtitles_hash(reader: &dyn RangeReader) -> Result<(String, u64
         .chain(tail.as_chunks::<8>().0)
         .fold(size, |acc, w| acc.wrapping_add(u64::from_le_bytes(*w)));
     Ok((format!("{hash:016x}"), size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Starts within 100 ms of `u32::MAX` (a malformed file) merge without
+    /// overflowing.
+    #[test]
+    fn starts_at_the_end_of_the_range_merge() {
+        let end = u32::MAX;
+        assert_eq!(one_per_line(vec![1, end - 50, end]), vec![1, end - 50]);
+        assert_eq!(one_per_picture(&[1, end - 50, end]), vec![1, end]);
+    }
 }
