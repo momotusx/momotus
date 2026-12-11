@@ -1143,7 +1143,7 @@ async fn a_contradiction_while_a_fix_waits_for_a_gap_cancels_it() {
         .unwrap();
     assert!(text_of(&http, &url).await.contains("Line 0"));
     // Mid-dialogue: the fix waits for a gap.
-    slot.report_playhead(u64::from(15 * MIN), true);
+    slot.report_playhead(u64::from(15 * MIN), true, None);
     let (feed, growing) =
         tokio::sync::watch::channel(partial(&reference, &[(0, 6 * MIN), (12 * MIN, 18 * MIN)]));
     slot.set_growing(growing);
@@ -1154,7 +1154,7 @@ async fn a_contradiction_while_a_fix_waits_for_a_gap_cancels_it() {
     ));
     tokio::time::sleep(Duration::from_millis(200)).await;
     // Then the gap.
-    slot.report_playhead(5_000, true);
+    slot.report_playhead(5_000, true, None);
     assert_eq!(
         heard_after(&heard, 800).await,
         0,
@@ -1192,7 +1192,7 @@ async fn a_contradiction_ready_with_the_gap_is_read_first() {
             )
             .unwrap();
         assert!(text_of(&http, &url).await.contains("Line 0"));
-        slot.report_playhead(u64::from(15 * MIN), true);
+        slot.report_playhead(u64::from(15 * MIN), true, None);
         let (feed, growing) =
             tokio::sync::watch::channel(partial(&reference, &[(0, 6 * MIN), (12 * MIN, 18 * MIN)]));
         slot.set_growing(growing);
@@ -1202,8 +1202,8 @@ async fn a_contradiction_ready_with_the_gap_is_read_first() {
             &reference,
             &[(0, 6 * MIN), (12 * MIN, 18 * MIN), (30 * MIN, 36 * MIN)],
         ));
-        slot.report_playhead(5_000, false);
-        slot.report_playhead(5_000, true);
+        slot.report_playhead(5_000, false, None);
+        slot.report_playhead(5_000, true, None);
         assert_eq!(heard_after(&heard, 300).await, 0, "trial {trial}");
     }
 }
@@ -1229,12 +1229,12 @@ async fn a_late_whole_file_reference_waits_for_a_gap() {
         )
         .unwrap();
     assert!(text_of(&http, &url).await.contains("Line 0"));
-    slot.report_playhead(u64::from(reference[3]), true);
+    slot.report_playhead(u64::from(reference[3]), true, None);
     slot.set_reference(Some(Anchor::new(reference).with_source("hash")));
     assert_eq!(heard_after(&heard, 500).await, 0, "a line is on screen");
     // Past the last line.
-    slot.report_playhead(u64::from(23 * MIN), false);
-    slot.report_playhead(u64::from(23 * MIN), true);
+    slot.report_playhead(u64::from(23 * MIN), false, None);
+    slot.report_playhead(u64::from(23 * MIN), true, None);
     let fixed = mq_server::Timing {
         ratio: 1.0,
         offset_ms: -3_000,
@@ -1280,12 +1280,12 @@ async fn a_late_fix_waits_out_a_sound_cue_on_screen() {
     let heard = hear(&slot);
     let mut body = b"0\r\n00:00:02,000 --> 00:00:09,000\r\n[MUSIC]\r\n\r\n".to_vec();
     body.extend(srt_at(&early_by(2_400)));
-    slot.report_playhead(5_000, true);
+    slot.report_playhead(5_000, true, None);
     let (_url, _feed) = fixing(&http, &slot, body).await;
     assert_eq!(heard_after(&heard, 600).await, 0, "[MUSIC] is on screen");
     // A seek on, then the play goes on there.
-    slot.report_playhead(20_000, false);
-    slot.report_playhead(20_000, true);
+    slot.report_playhead(20_000, false, None);
+    slot.report_playhead(20_000, true, None);
     assert_eq!(heard_n(&heard, 1).await.len(), 1, "then a gap");
 }
 
@@ -1307,14 +1307,14 @@ async fn a_late_fix_waits_on_the_playhead_while_paused() {
             offset_ms: 0,
         })
     });
-    slot.report_playhead(5_000, false);
+    slot.report_playhead(5_000, false, None);
     let (_url, _feed) = fixing(&http, &slot, srt_at(&early_by(2_400))).await;
     assert_eq!(heard_after(&heard, 300).await, 0, "paused");
     let before = looks.load(Ordering::Relaxed);
     assert!(before > 0, "the fix waits for its gap");
     tokio::time::sleep(Duration::from_millis(1_000)).await;
     assert_eq!(looks.load(Ordering::Relaxed), before, "no wake by time");
-    slot.report_playhead(5_000, true);
+    slot.report_playhead(5_000, true, None);
     assert_eq!(heard_n(&heard, 1).await.len(), 1, "played on in a gap");
 }
 
@@ -1333,11 +1333,11 @@ async fn a_late_fix_waits_for_a_gap_in_the_map_the_player_shows() {
         offset_ms: -20_000,
     });
     // Drawn from 7.6 s on; the file's own times start at 27.6 s.
-    slot.report_playhead(8_000, true);
+    slot.report_playhead(8_000, true, None);
     let (_url, _feed) = fixing(&http, &slot, srt_at(&early_by(2_400))).await;
     assert_eq!(heard_after(&heard, 500).await, 0, "a line is drawn there");
-    slot.report_playhead(1_000, false);
-    slot.report_playhead(1_000, true);
+    slot.report_playhead(1_000, false, None);
+    slot.report_playhead(1_000, true, None);
     assert_eq!(heard_n(&heard, 1).await.len(), 1, "then a gap");
 }
 
@@ -1385,7 +1385,7 @@ async fn a_growing_reference_commits_in_a_gap_and_withdraws_on_a_contradiction()
     feed.send_replace(partial(&reference, &[(0, 6 * MIN), (12 * MIN, 18 * MIN)]));
     assert_eq!(heard_after(&heard, 300).await, 0, "no playhead yet");
     // Mid-dialogue a line is always drawn under one timing or the other.
-    slot.report_playhead(u64::from(15 * MIN), true);
+    slot.report_playhead(u64::from(15 * MIN), true, None);
     assert_eq!(heard_after(&heard, 600).await, 0, "inside the lines");
     assert_eq!(
         *staged.lock().unwrap(),
@@ -1393,9 +1393,9 @@ async fn a_growing_reference_commits_in_a_gap_and_withdraws_on_a_contradiction()
         "staged for the runtime's recheck before the gap"
     );
     // The first 28 s hold no line: paused there, it still waits.
-    slot.report_playhead(5_000, false);
+    slot.report_playhead(5_000, false, None);
     assert_eq!(heard_after(&heard, 400).await, 0, "paused");
-    slot.report_playhead(5_000, true);
+    slot.report_playhead(5_000, true, None);
     let fixed = mq_server::Timing {
         ratio: 1.0,
         offset_ms: 2_400,
@@ -1406,7 +1406,7 @@ async fn a_growing_reference_commits_in_a_gap_and_withdraws_on_a_contradiction()
         &reference,
         &[(0, 6 * MIN), (12 * MIN, 18 * MIN), (30 * MIN, 36 * MIN)],
     ));
-    slot.report_playhead(5_000, true);
+    slot.report_playhead(5_000, true, None);
     assert_eq!(
         heard_n(&heard, 2).await,
         vec![(url.clone(), Some(fixed)), (url.clone(), None)],
@@ -1419,7 +1419,7 @@ async fn a_growing_reference_commits_in_a_gap_and_withdraws_on_a_contradiction()
     );
     // The half past the cut alone would fix it at 42.4 s.
     feed.send_replace(partial(&reference, &[(30 * MIN, 60 * MIN)]));
-    slot.report_playhead(5_000, true);
+    slot.report_playhead(5_000, true, None);
     assert_eq!(heard_after(&heard, 600).await, 2, "never timed again");
 }
 
@@ -1446,13 +1446,13 @@ async fn a_line_follows_the_hand_over_to_the_next_source() {
     assert!(text_of(&http, &url).await.contains("Line 0"));
     let (feed, growing) = tokio::sync::watch::channel(partial(&reference, &[(0, 6 * MIN)]));
     slot.set_growing(growing);
-    slot.report_playhead(5_000, true);
+    slot.report_playhead(5_000, true, None);
     assert_eq!(heard_after(&heard, 300).await, 0);
     drop(feed);
     let (_audio, growing) =
         tokio::sync::watch::channel(partial(&reference, &[(0, 6 * MIN), (20 * MIN, 26 * MIN)]));
     slot.set_growing(growing);
-    slot.report_playhead(5_000, true);
+    slot.report_playhead(5_000, true, None);
     let fixed = mq_server::Timing {
         ratio: 1.0,
         offset_ms: -1_500,
@@ -1553,7 +1553,7 @@ async fn streamed_blocks_time_a_line_with_no_request_of_their_own() {
             .await
             .unwrap();
         slot.set_streamed(text_track(), &[]);
-        slot.report_playhead(5_000, true);
+        slot.report_playhead(5_000, true, None);
         if !how.ignore_ranges {
             assert_eq!(heard_after(&heard, 300).await, 0, "only the head read");
             // All but the last cluster's final bytes.
@@ -1571,7 +1571,7 @@ async fn streamed_blocks_time_a_line_with_no_request_of_their_own() {
         let body = http.get(&lease.url, &local()).await.unwrap();
         assert_eq!(body.body.len(), data.len());
         let asked = seen.heads.lock().unwrap().len();
-        slot.report_playhead(5_000, true);
+        slot.report_playhead(5_000, true, None);
         let fixed = mq_server::Timing {
             ratio: 1.0,
             offset_ms: 2_400,
@@ -1723,7 +1723,7 @@ async fn kept_blocks_of_a_resumed_play_feed_the_reader() {
     for &at in &order[1..] {
         let _ = range(&http, &second.url, at, BLOCK.min(len - at)).await;
     }
-    slot.report_playhead(5_000, true);
+    slot.report_playhead(5_000, true, None);
     let fixed = mq_server::Timing {
         ratio: 1.0,
         offset_ms: 2_400,

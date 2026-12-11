@@ -717,6 +717,10 @@ struct State {
     /// a resume point is not playback, code review 2026-10-20 r2 P3-1).
     reported_ms: Option<u64>,
     played_ms: u64,
+    /// When that position was reported, and the rate the player last said
+    /// it plays at (film ms per wall ms).
+    reported_at: Option<Instant>,
+    rate: Option<f64>,
     /// When a "Try again" run gives up, however many sources are left
     /// (code review 2026-10-20 r3 P3-11); none once a source plays.
     retry_until: Option<mq_rt::Instant>,
@@ -1006,6 +1010,8 @@ impl State {
             progressed: false,
             reported_ms: None,
             played_ms: 0,
+            reported_at: None,
+            rate: None,
             retry_until: None,
             lease: None,
             streaming: None,
@@ -2022,6 +2028,15 @@ impl PlaybackView {
         }
     }
 
+    /// The rate the player plays at, film ms per wall ms (`progress`'s
+    /// `rate`): what a step between reports should cover, and the subtitle
+    /// playhead's rate. A rate no player plays at is not taken.
+    pub fn report_rate(&self, rate: f64) {
+        if rate.is_finite() && rate > 0.0 {
+            lock(&self.state).rate = Some(rate);
+        }
+    }
+
     /// Player position report, `paused` when the player is paused. Saved at
     /// most every few seconds; the last report is always saved when the
     /// view closes. Trakt gets start and pause from it.
@@ -2071,7 +2086,20 @@ impl PlaybackView {
             // on, though it is past the report before the stall (QA r5 Q5
             // row 17: the web's 5 s report after a stall ended its watcher).
             let frozen = s.stall_on == Some(s.stall) && position_ms <= s.stall_at;
-            s.advancing = step.is_some() && !paused && !frozen;
+            let now = Instant::now();
+            let on = s
+                .reported_ms
+                .filter(|&before| position_ms > before)
+                .zip(s.reported_at)
+                .is_some_and(|(before, at)| {
+                    steps_on(
+                        position_ms - before,
+                        now.saturating_duration_since(at),
+                        s.rate,
+                    )
+                });
+            s.advancing = on && !paused && !frozen;
+            s.reported_at = Some(now);
             // A paused network play holds no download; playing on holds
             // them again.
             if let Some(torrent) = &s.network {
@@ -2114,7 +2142,9 @@ impl PlaybackView {
             // lines where the player is (plans/2026-12-11-subtitle-timing-v2.md
             // decision 5).
             if let Some(lease) = &s.lease {
-                lease.subtitles().report_playhead(position_ms, s.advancing);
+                lease
+                    .subtitles()
+                    .report_playhead(position_ms, s.advancing, s.rate);
             }
             if s.played_ms >= PLAYED_PAST_START.as_millis() as u64 {
                 if !s.progressed {
@@ -3533,6 +3563,7 @@ fn adopt(s: &mut State, run: u64, lease: Lease) -> bool {
         s.played_ms = 0;
         s.play.new_source();
     }
+    s.reported_at = None;
     // A source plays: the "Try again" run is over, its patience and its
     // budget with it (code review 2026-10-20 r4 P3-2).
     s.retry_until = None;
@@ -4375,6 +4406,20 @@ const REFERENCE_AFTER: Duration = Duration::from_secs(20);
 /// The apps report progress every few seconds; a larger step forward is a
 /// seek or a source that started further on, not playback.
 const PLAYED_STEP: Duration = Duration::from_secs(15);
+
+/// A step forward of `step_ms` over `wall` since the last report is the
+/// play going on: at the rate the player said, within a tenth and a
+/// second of what that rate covers in the wall time (up to
+/// [`PLAYED_STEP`] of it); with no rate said, up to [`PLAYED_STEP`].
+fn steps_on(step_ms: u64, wall: Duration, rate: Option<f64>) -> bool {
+    match rate {
+        Some(rate) => {
+            let covered = wall.min(PLAYED_STEP).as_millis() as f64 * rate;
+            (step_ms as f64) <= covered * 1.1 + 1_000.0
+        }
+        None => step_ms <= PLAYED_STEP.as_millis() as u64,
+    }
+}
 
 /// A played file more than this many times longer or shorter than the
 /// title's runtime is taken for another title, and its position is not
@@ -6404,7 +6449,7 @@ fn relisten(s: &mut State) -> bool {
 /// stops estimating the playhead on until the next progress report.
 fn hold_playhead(s: &State, position_ms: u64) {
     if let Some(lease) = &s.lease {
-        lease.subtitles().report_playhead(position_ms, false);
+        lease.subtitles().report_playhead(position_ms, false, None);
     }
 }
 
@@ -8628,6 +8673,21 @@ mod tests {
         );
     }
 
+    /// Code review r2: a step is the play going on when it is what the
+    /// rate the player said covers in the wall time: 20 s in 5 s at 4x,
+    /// not 20 s in 5 s at 1x; with no rate said, 15 s as before.
+    #[test]
+    fn a_step_plays_on_at_the_rate_the_player_said() {
+        let five = Duration::from_secs(5);
+        assert!(steps_on(20_000, five, Some(4.0)));
+        assert!(!steps_on(20_000, five, Some(1.0)));
+        assert!(steps_on(5_400, five, Some(1.0)), "report jitter");
+        assert!(steps_on(15_000, five, None));
+        assert!(!steps_on(16_000, five, None));
+        // A long pause before the report covers no more than 15 s.
+        assert!(!steps_on(40_000, Duration::from_secs(600), Some(2.0)));
+    }
+
     /// Code review r1: a stall holds the playhead where the picture stands,
     /// so a late change never takes a gap the frozen frame did not reach.
     #[tokio::test]
@@ -8643,7 +8703,7 @@ mod tests {
         let run = s.run;
         assert!(adopt(&mut s, run, server.register(upstream, "v.mkv")));
         let slot = s.lease.as_ref().unwrap().subtitles();
-        slot.report_playhead(10_500, true);
+        slot.report_playhead(10_500, true, None);
         hold_playhead(&s, 10_600);
         assert_eq!(slot.playhead(), Some((10_600, false)));
     }

@@ -168,11 +168,11 @@ async fn a_real_file_is_timed_by_its_served_blocks_at_full_coverage_only() {
         // the 107 s before the first line.
         let _ = http.get_range(&lease.url, 0, 4_096, &player).await.unwrap();
         slot.set_streamed(probe.subtitles.clone(), &[]);
-        slot.report_playhead(5_000, true);
+        slot.report_playhead(5_000, true, None);
         // All but the last cluster's final bytes.
         let short = http.get_range(&lease.url, 0, cut, &player).await.unwrap();
         assert_eq!(short.body.len() as u64, cut);
-        slot.report_playhead(5_500, true);
+        slot.report_playhead(5_500, true, None);
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert!(
             heard.lock().unwrap().is_empty(),
@@ -185,7 +185,7 @@ async fn a_real_file_is_timed_by_its_served_blocks_at_full_coverage_only() {
             .await
             .unwrap();
         assert_eq!(tail.body.len() as u64, len - cut);
-        slot.report_playhead(6_000, true);
+        slot.report_playhead(6_000, true, None);
         for _ in 0..50 {
             if !heard.lock().unwrap().is_empty() {
                 break;
