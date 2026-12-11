@@ -230,10 +230,14 @@ fn score(p: &Prefix, cues: &Frames, offset: i64, which: Option<&[usize]>) -> Opt
     (seen > 0).then(|| sum / seen as f64)
 }
 
-/// The cues whose interval lies inside counted frames under every offset.
-fn support(p: &Prefix, cues: &Frames, offsets: &[i64]) -> Vec<usize> {
-    (0..cues.len())
-        .filter(|&i| offsets.iter().all(|&o| p.inside(shifted(cues[i], o))))
+/// The cues whose interval lies inside counted frames under every map
+/// (decision 9's common support): maps are only ever compared on these,
+/// so none gains by pushing badly matched cues out of the observed frames.
+/// Every map lays out the same cues (one ratio's frames each).
+fn support(p: &Prefix, maps: &[(&Frames, i64)]) -> Vec<usize> {
+    let n = maps.first().map_or(0, |m| m.0.len());
+    (0..n)
+        .filter(|&i| maps.iter().all(|&(f, o)| p.inside(shifted(f[i], o))))
         .collect()
 }
 
@@ -312,28 +316,39 @@ pub struct Measure {
 }
 
 /// The best map for `cues` over `heard`, searching ratio 1 and `r25`; the
-/// 25-family ratio wins only by [`RATIO_MARGIN`].
+/// 25-family ratio wins only by [`RATIO_MARGIN`]. Every map compared (each
+/// ratio's best and rival, and leaving the subtitle alone) is scored on
+/// their common support.
 pub fn measure(heard: &Heard, cues: &[(u32, u32)], r25: Option<f64>) -> Option<Measure> {
     let all = 0..heard.speech.len();
     let ratios: Vec<f64> = std::iter::once(1.0).chain(r25).collect();
     let cues = &reachable(cues, &ratios, heard.span(all.clone())?);
     let p = heard.prefix(all);
     let one = frames_at(cues, 1.0);
-    let plain = search(&p, &one)?;
-    let converted = r25.and_then(|r| {
-        let at = frames_at(cues, r);
-        search(&p, &at).map(|s| (r, at, s))
-    });
-    let (ratio, at, found) = match converted {
-        Some((r, at, s)) if s.best.1 - plain.best.1 >= RATIO_MARGIN => (r, at, s),
-        _ => (1.0, one.clone(), plain),
+    let plain = (1.0, &one, search(&p, &one)?);
+    let at = r25.map(|r| (r, frames_at(cues, r)));
+    let converted = at
+        .as_ref()
+        .and_then(|(r, at)| search(&p, at).map(|s| (*r, at, s)));
+    let mut maps = vec![(&one, LAG_MS / 10)];
+    for (_, frames, s) in std::iter::once(&plain).chain(&converted) {
+        maps.extend(
+            std::iter::once(s.best.0)
+                .chain(s.rival())
+                .map(|o| (*frames, o)),
+        );
+    }
+    let shared = support(&p, &maps);
+    let on = |frames: &Frames, o: i64| score(&p, frames, o, Some(&shared)).unwrap_or(0.0);
+    let (ratio, at, found) = match &converted {
+        Some((r, at, s)) if on(at, s.best.0) - on(&one, plain.2.best.0) >= RATIO_MARGIN => {
+            (*r, *at, s)
+        }
+        _ => (plain.0, plain.1, &plain.2),
     };
     let best = found.best.0;
     let rival = found.rival()?;
-    let lag = LAG_MS / 10;
-    let shared = common_support(&p, (&at, best), (&at, rival), (&one, lag));
-    let score_of = |o| score(&p, &at, o, Some(&shared)).unwrap_or(0.0);
-    let (best_score, rival_score) = (score_of(best), score_of(rival));
+    let (best_score, rival_score) = (on(at, best), on(at, rival));
     let lone = if rival_score > 0.0 {
         best_score / rival_score
     } else {
@@ -347,21 +362,6 @@ pub fn measure(heard: &Heard, cues: &[(u32, u32)], r25: Option<f64>) -> Option<M
         z: found.z(),
         cues: shared.len(),
     })
-}
-
-/// The cues inside counted frames under the best map, its rival and the
-/// identity (decision 9's common support: no map gains by pushing badly
-/// matched cues out of the observed frames).
-fn common_support(
-    p: &Prefix,
-    best: (&Frames, i64),
-    rival: (&Frames, i64),
-    identity: (&Frames, i64),
-) -> Vec<usize> {
-    let at = support(p, best.0, &[best.1, rival.1]);
-    at.into_iter()
-        .filter(|&i| p.inside(shifted(identity.0[i], identity.1)))
-        .collect()
 }
 
 /// How one window votes on a map (decision 9).
@@ -408,28 +408,36 @@ pub fn windows(heard: &Heard, cues: &[(u32, u32)], ratio: f64, offset_ms: i64) -
     out
 }
 
+/// The map, the window's own best and its rival are scored on the cues
+/// all three cover.
 fn vote(p: &Prefix, cues: &Frames, map: i64) -> Vote {
-    if support(p, cues, &[map]).len() < WINDOW_MIN_CUES {
-        return Vote::Neutral;
-    }
     let Some(own) = search(p, cues) else {
         return Vote::Neutral;
     };
-    let here = score(p, cues, map, None).unwrap_or(0.0);
+    let rival = own.rival();
+    let maps: Vec<(&Frames, i64)> = [Some(map), Some(own.best.0), rival]
+        .into_iter()
+        .flatten()
+        .map(|o| (cues, o))
+        .collect();
+    let shared = support(p, &maps);
+    if shared.len() < WINDOW_MIN_CUES {
+        return Vote::Neutral;
+    }
+    let on = |o: i64| score(p, cues, o, Some(&shared)).unwrap_or(0.0);
+    let (here, best) = (on(map), on(own.best.0));
     let apart = (own.best.0 - map).abs() * 10 > AUDIO_FITS_MS;
-    let lone = own
-        .rival()
-        .and_then(|r| score(p, cues, r, None))
-        .filter(|&r| r > 0.0)
-        .map_or(0.0, |r| own.best.1 / r);
+    let lone = rival.map(on).filter(|&r| r > 0.0).map_or(0.0, |r| best / r);
     let beats = if here > 0.0 {
-        own.best.1 >= LONE_PEAK * here
+        best >= LONE_PEAK * here
     } else {
-        own.best.1 > 0.0
+        best > 0.0
     };
+    // Either way the window's own peak must stand alone: noise (music, a
+    // dub) beats a map that scores nothing, but has no lone peak.
     match (apart, lone >= WINDOW_LONE_PEAK, beats) {
         (false, true, _) => Vote::Agrees,
-        (true, _, true) => Vote::Contradicts,
+        (true, true, true) => Vote::Contradicts,
         _ => Vote::Neutral,
     }
 }
@@ -730,6 +738,23 @@ mod tests {
             assess(&h, &converted, r25(23.976)).verdict,
             fixed(ratio, 500)
         );
+        // Its cues are the ones inside the heard frames under every map
+        // compared: both ratios' best and rival, and leaving it alone.
+        let m = measure(&h, &converted, r25(23.976)).unwrap();
+        let all = 0..h.speech.len();
+        let near = reachable(&converted, &[1.0, ratio], h.span(all.clone()).unwrap());
+        let p = h.prefix(all);
+        let (one, at) = (frames_at(&near, 1.0), frames_at(&near, ratio));
+        let (plain, conv) = (search(&p, &one).unwrap(), search(&p, &at).unwrap());
+        let maps = [
+            (&one, LAG_MS / 10),
+            (&one, plain.best.0),
+            (&one, plain.rival().unwrap()),
+            (&at, conv.best.0),
+            (&at, conv.rival().unwrap()),
+        ];
+        assert_eq!(m.cues, support(&p, &maps).len());
+        assert!(m.cues < support(&p, &maps[..3]).len());
         // Without the video's rate only ratio 1 is searched.
         assert_eq!(assess(&h, &converted, None).verdict, Verdict::Unsure);
         // In sync, the 25-family ratio does not win.
@@ -975,5 +1000,134 @@ mod tests {
             .map(|w| w.vote)
             .collect();
         assert_eq!(votes, vec![Vote::Neutral]);
+    }
+
+    /// Speech 3 s in every 10 s, and its subtitle with lines that meet no
+    /// speech in the minute before a seek (minutes 3 to 5 not heard). The
+    /// right map covers those lines; a map 30 to 60 s off hides them in
+    /// the gap. Compared on the cues both maps cover, it is no better, so
+    /// the window never vetoes the right map.
+    #[test]
+    fn a_window_compares_maps_on_the_cues_both_cover() {
+        let speech: Vec<(u32, u32)> = (0..42)
+            .map(|k| (k * 10_000 + 2_000, k * 10_000 + 5_000))
+            .collect();
+        let unmatched = (12..18).map(|k| (k * 10_000 + 5_200, k * 10_000 + 11_800));
+        let mut cues: Vec<(u32, u32)> = speech.iter().copied().chain(unmatched).collect();
+        cues.sort_unstable();
+        let p = probs(&speech, 8, 32);
+        let h = heard(&p, &[(0, 3), (5, 7)]);
+        let votes: Vec<Vote> = windows(&h, &cues, 1.0, LAG_MS)
+            .iter()
+            .map(|w| w.vote)
+            .collect();
+        assert_eq!(votes.len(), 1);
+        assert_ne!(votes[0], Vote::Contradicts);
+    }
+
+    /// A subtitle in sync, heard for 20 s before a seek, with four short
+    /// lines that meet no speech at the end of what was heard. The
+    /// 25-family map pushes them past the heard frames and scored better
+    /// on what it still covered; on the cues both maps cover, ratio 1 wins.
+    #[test]
+    fn the_ratio_is_chosen_on_the_cues_both_maps_cover() {
+        let speech = film(10, 134);
+        let p = probs(&speech, 10, 234);
+        let (a, b) = (120_000u32, 140_000u32);
+        let observed: Vec<bool> = (0..p.len() as u32)
+            .map(|f| (a / 10..b / 10).contains(&f))
+            .collect();
+        let h = Heard::new(&p, &observed);
+        let mut cues = speech.clone();
+        for k in 0..4 {
+            let e = b - LAG_MS as u32 - 50 - k * 400;
+            cues.push((e - 300, e));
+        }
+        cues.sort_unstable();
+        let m = measure(&h, &cues, r25(23.976)).unwrap();
+        assert_eq!(m.ratio, 1.0);
+        assert_eq!(m.offset_ms, LAG_MS);
+    }
+
+    /// Five minutes of music after ten of dialogue: the speech no longer
+    /// follows the right map's cues, and the best of every offset is noise
+    /// with no lone peak. That window does not contradict the right map.
+    #[test]
+    fn a_window_without_a_lone_peak_does_not_contradict() {
+        let speech = film(15, 35);
+        let mut p = probs(&speech, 15, 36);
+        let mut r = Lcg(37);
+        for v in &mut p[10 * 6_000..] {
+            *v = r.below(256) as u8;
+        }
+        let h = heard(&p, &[(0, 15)]);
+        let votes: Vec<Vote> = windows(&h, &speech, 1.0, LAG_MS)
+            .iter()
+            .map(|w| w.vote)
+            .collect();
+        assert_eq!(votes[..2], [Vote::Agrees; 2]);
+        assert_eq!(votes[2], Vote::Neutral);
+        let committed = fixed(1.0, 0);
+        assert!(!contradicted(&h, &speech, committed));
+    }
+
+    /// Lines every 10 s with lines that meet no speech in the minute
+    /// before a seek: the window's rival hides those lines in the gap.
+    /// Scored on its own cues the rival looked weak, so a peak 2 s off the
+    /// map seemed to stand alone and contradict; on the cues all three
+    /// maps cover it does not stand alone.
+    #[test]
+    fn a_window_judges_its_lone_peak_on_the_cues_all_maps_cover() {
+        let mut r = Lcg(17);
+        let speech: Vec<(u32, u32)> = (0..48)
+            .map(|k| {
+                let s = k * 10_000 + 1_000 + r.below(2_500);
+                (s, s + 3_333)
+            })
+            .collect();
+        let mut cues = speech.clone();
+        let mut t = 2 * MIN;
+        while t + 600 < 3 * MIN {
+            cues.push((t + 50, t + 550));
+            t += 5_000 + r.below(800);
+        }
+        let cues = spans(
+            cues.iter()
+                .map(|&(a, b)| (u64::from(a), u64::from(b)))
+                .collect(),
+        );
+        let h = heard(&probs(&speech, 8, 1_017), &[(0, 3), (4, 6)]);
+        let votes = windows(&h, &cues, 1.0, LAG_MS + 2_000);
+        assert_eq!(votes.len(), 1);
+        assert_eq!(votes[0].vote, Vote::Neutral);
+    }
+
+    /// A window with 10 lines, two of them at its edges: the map covers
+    /// all 10, the window's own peak and rival push the edge lines out.
+    /// Fewer than 10 lines are covered by every map compared: no vote.
+    #[test]
+    fn a_window_counts_the_lines_every_map_covers() {
+        let speech = film(6, 1);
+        let mut r = Lcg(100);
+        let keep = 10 + r.below(5);
+        let inside: Vec<(u32, u32)> = speech
+            .iter()
+            .copied()
+            .filter(|c| c.1 < 5 * MIN - 200)
+            .collect();
+        let n = inside.len();
+        let mut cues = vec![inside[0], inside[1], inside[n - 1], inside[n - 2]];
+        while (cues.len() as u32) < keep {
+            cues.push(inside[r.below(n as u32) as usize]);
+            cues.sort_unstable();
+            cues.dedup();
+        }
+        let h = heard(&probs(&speech, 6, 8), &[(0, 5)]);
+        let p = h.prefix(0..30_000);
+        let at = frames_at(&cues, 1.0);
+        assert!(support(&p, &[(&at, LAG_MS / 10)]).len() >= WINDOW_MIN_CUES);
+        let votes = windows(&h, &cues, 1.0, LAG_MS);
+        assert_eq!(votes.len(), 1);
+        assert_eq!(votes[0].vote, Vote::Neutral);
     }
 }
