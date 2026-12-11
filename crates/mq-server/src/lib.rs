@@ -414,7 +414,8 @@ pub enum PartialSource {
 pub struct Partial {
     /// When its lines start, in ms (speech onsets for audio).
     pub starts: Arc<Vec<u32>>,
-    /// The spans of the film (ms) it has seen whole.
+    /// The spans of the film (ms) it has seen whole. Audio sends one span
+    /// as long as its observed total: the scorer reads the timeline itself.
     pub observed: Arc<Vec<(u32, u32)>>,
     /// Every moment of the film is observed: the whole-file `decide` rules.
     pub complete: bool,
@@ -605,16 +606,17 @@ struct AutoTiming {
 /// (`SubtitleSlot::speech`), and the growing reference it makes.
 struct AudioFeed {
     timeline: Mutex<speech::SpeechTimeline>,
-    /// Its observed spans, sent again as each [`AUDIO_PUBLISH_MS`] more is
-    /// observed: the scorer reads the timeline itself when it decides.
+    /// Its observed total, sent again as it moves [`AUDIO_PUBLISH_MS`]:
+    /// the scorer reads the timeline itself when it decides.
     tx: tokio::sync::watch::Sender<Partial>,
-    /// The observed ms at the last send.
+    /// The observed ms at the last send, of the current track.
     sent_ms: AtomicU64,
     /// Bumped on each new audio track: the timeline started over.
     track: AtomicU64,
     /// Bumped on each new `gen`: a scorer run in flight starts over.
     gens: AtomicU64,
-    /// The app said it cannot tap: the source stops.
+    /// The app said it cannot tap the current track: the source stops
+    /// until another track taps.
     stopped: AtomicBool,
     /// The video's frame rate, for the 25-family ratio the scorer tries.
     fps: Mutex<Option<f64>>,
@@ -643,52 +645,41 @@ impl Default for AudioFeed {
 }
 
 impl AudioFeed {
-    /// One `speech` op on the timeline; the reference is sent again on a
-    /// new track and as more is observed.
+    /// One `speech` op on the timeline, `unavailable` included: an older
+    /// `gen`'s is dropped, and `unavailable` stops only its own track (a
+    /// later track that taps starts the source again). The reference is
+    /// sent again on a new track, when the observed time moved
+    /// [`AUDIO_PUBLISH_MS`] either way from the last send, and on a stop.
     fn apply(&self, op: &speech::Op) {
+        let mut timeline = lock(&self.timeline);
+        let change = timeline.apply(op);
+        match change {
+            speech::Change::Stale => return,
+            speech::Change::Gen => {
+                self.gens.fetch_add(1, Ordering::Relaxed);
+            }
+            speech::Change::Track => {
+                self.track.fetch_add(1, Ordering::Relaxed);
+                self.stopped.store(false, Ordering::Relaxed);
+            }
+            speech::Change::None => {}
+        }
+        let stop = matches!(op, speech::Op::Unavailable { .. });
         if let speech::Op::Unavailable { why, .. } = op {
             tracing::info!("subtitle reference: audio unavailable ({why})");
             self.stopped.store(true, Ordering::Relaxed);
-            self.tx.send_modify(|_| {});
-            return;
         }
-        let mut timeline = lock(&self.timeline);
-        let change = timeline.apply(op);
         let observed = timeline.observed_ms();
-        let new_track = change == speech::Change::Track;
-        if change == speech::Change::Gen {
-            self.gens.fetch_add(1, Ordering::Relaxed);
-        }
-        if new_track {
-            self.track.fetch_add(1, Ordering::Relaxed);
-            self.sent_ms.store(0, Ordering::Relaxed);
-        }
-        if !new_track && observed < self.sent_ms.load(Ordering::Relaxed) + AUDIO_PUBLISH_MS {
+        drop(timeline);
+        let sent = self.sent_ms.load(Ordering::Relaxed);
+        if change != speech::Change::Track && !stop && observed.abs_diff(sent) < AUDIO_PUBLISH_MS {
             return;
         }
         self.sent_ms.store(observed, Ordering::Relaxed);
-        let spans = observed_spans(timeline.observed());
-        drop(timeline);
-        self.tx.send_modify(|p| p.observed = Arc::new(spans));
+        let total = u32::try_from(observed).unwrap_or(u32::MAX);
+        self.tx
+            .send_modify(|p| p.observed = Arc::new(vec![(0, total)]));
     }
-}
-
-/// The runs of observed 10 ms frames, in ms.
-fn observed_spans(observed: &[bool]) -> Vec<(u32, u32)> {
-    let mut spans = Vec::new();
-    let mut start = None;
-    for (i, &seen) in observed.iter().chain([&false]).enumerate() {
-        let ms = u32::try_from(i * 10).unwrap_or(u32::MAX);
-        match (seen, start) {
-            (true, None) => start = Some(ms),
-            (false, Some(from)) => {
-                spans.push((from, ms));
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    spans
 }
 
 /// A line the audio source follows (decision 13): the app sends speech
@@ -2078,11 +2069,52 @@ const GROWTH_LINES: usize = 10;
 const GROWTH_AUDIO_MS: u64 = 60_000;
 /// Observed time without a commit after which a source gives up on a line:
 /// 30 minutes of streamed blocks, 20 of audio. Audio observes 20 more
-/// minutes after a commit; streamed blocks until fully parsed. Limits in
-/// playing time from the source's start belong to whoever feeds it.
+/// minutes after a commit; streamed blocks until fully parsed. The
+/// streamed reader keeps its own playing-time limits.
 const STREAMED_ACQUIRE_MS: u64 = 30 * 60_000;
 const AUDIO_ACQUIRE_MS: u64 = 20 * 60_000;
 const AUDIO_AFTER_COMMIT_MS: u64 = 20 * 60_000;
+/// Audio's playing-time limits from the line's first listen (decision 3):
+/// nothing observed in 10 minutes is `audio unavailable` (no chunk, or a
+/// muted player's zeros); 40 minutes end acquisition, and 40 more from the
+/// commit end the post-commit watch.
+const AUDIO_UNHEARD_MS: u64 = 10 * 60_000;
+const AUDIO_PLAYING_MS: u64 = 40 * 60_000;
+/// A step between two progress reports counts as played up to this long.
+const PLAY_STEP_MAX_MS: u64 = 15_000;
+
+/// Playing time from the progress reports: the time between two reports
+/// that both say the play advances.
+#[derive(Default)]
+struct PlayClock {
+    ms: u64,
+    last: Option<Playhead>,
+}
+
+impl PlayClock {
+    // ponytail: the streamed reader's `Feed::played` counts the same way;
+    // one clock for both once that file settles.
+    fn played(&mut self, now: Playhead) {
+        if let Some(last) = self.last.filter(|l| l.playing && now.playing) {
+            let step = now.at.saturating_duration_since(last.at).as_millis() as u64;
+            self.ms += step.min(PLAY_STEP_MAX_MS);
+        }
+        self.last = Some(now);
+    }
+}
+
+/// The next progress report; `None` once the playback is gone.
+async fn next_head(
+    heads: &mut Option<tokio::sync::watch::Receiver<Option<Playhead>>>,
+) -> Option<Option<Playhead>> {
+    match heads {
+        Some(rx) => {
+            rx.changed().await.ok()?;
+            Some(*rx.borrow_and_update())
+        }
+        None => std::future::pending().await,
+    }
+}
 
 /// Times `line` against one growing source: decides on each growth step,
 /// commits at most once, keeps observing after the commit and withdraws it
@@ -2101,24 +2133,32 @@ async fn observe(
     let mut live = true;
     let mut pending: Option<std::pin::Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
     // The audio scorer's evaluations of this line, the audio track they
-    // were made on, and the app's listening while the source follows it.
+    // were made on, the app's listening while the source follows it, the
+    // playing time since the listen or the commit, the tracks whose shadow
+    // fix was counted, and a stop because the app could not tap.
     let mut evaluations = audio::Evaluations::default();
     let mut heard_track = None;
     let mut _listening: Option<Listen> = None;
+    let mut clock = PlayClock::default();
+    let mut heads = playback.upgrade().map(|p| p.timing.playhead.subscribe());
+    let mut counted: Vec<String> = Vec::new();
+    let mut untapped = false;
     loop {
         let p = partial.borrow_and_update().clone();
-        if let Some((track, stopped)) = (p.source == PartialSource::Audio)
+        let heard = (p.source == PartialSource::Audio)
             .then(|| heard_state(playback))
-            .flatten()
-        {
+            .flatten();
+        if let Some((track, stopped)) = heard {
             // Another audio track started the timeline over: what this line
-            // heard goes, and a fix not yet shown with it (decision 11).
+            // heard goes, and a fix not yet shown with it (decision 11). A
+            // track that taps after one that could not starts again.
             if heard_track.is_some_and(|was| was != track) {
                 evaluations = audio::Evaluations::default();
                 decided = None;
                 if pending.take().is_some() || !p.applies() {
                     (committed, _commit) = (None, None);
                 }
+                live |= std::mem::take(&mut untapped) && !stopped;
             }
             heard_track = Some(track);
             if live && stopped {
@@ -2129,11 +2169,14 @@ async fn observe(
                 if p.observed_ms() > 0 {
                     verdict_line(playback, "unsure", None, &p.kind(), Some(&p.reason()));
                 }
-                live = false;
+                (live, untapped) = (false, true);
             }
         }
         if p.source == PartialSource::Audio && live {
-            _listening.get_or_insert_with(|| Listen::hold(playback, &line.track));
+            if _listening.is_none() {
+                clock.ms = 0;
+                _listening = Some(Listen::hold(playback, &line.track));
+            }
         } else {
             _listening = None;
         }
@@ -2147,14 +2190,25 @@ async fn observe(
                             _commit = Some(Commit::hold(playback, &line.track));
                             pending = Some(Box::pin(publish(playback, line, None, Some(timing))));
                         }
-                        verdict_line(
-                            playback,
-                            "fixed",
-                            Some(timing),
-                            &p.kind(),
-                            Some(&p.reason()),
-                        );
+                        // A shadow fix counts once per audio track and play.
+                        let again = !p.applies()
+                            && heard_name(playback).is_some_and(|name| {
+                                counted.contains(&name) || {
+                                    counted.push(name);
+                                    false
+                                }
+                            });
+                        if !again {
+                            verdict_line(
+                                playback,
+                                "fixed",
+                                Some(timing),
+                                &p.kind(),
+                                Some(&p.reason()),
+                            );
+                        }
                         committed = Some((timing, p.observed_ms()));
+                        clock.ms = 0;
                     }
                     Verdict::Fits => {
                         verdict_line(playback, "fits", None, &p.kind(), Some(&p.reason()));
@@ -2188,6 +2242,26 @@ async fn observe(
                 live = false;
             }
         }
+        if live && p.source == PartialSource::Audio {
+            let spent = clock.ms >= AUDIO_PLAYING_MS;
+            if committed.is_some() && spent {
+                finish(pending).await;
+                return Followed::Done;
+            }
+            if committed.is_none() && spent {
+                verdict_line(playback, "unsure", None, &p.kind(), Some(&p.reason()));
+                live = false;
+            } else if committed.is_none() && clock.ms >= AUDIO_UNHEARD_MS && p.observed_ms() == 0 {
+                verdict_line(
+                    playback,
+                    "unsure",
+                    None,
+                    &p.kind(),
+                    Some("audio unavailable"),
+                );
+                live = false;
+            }
+        }
         if !live {
             _listening = None;
         }
@@ -2198,8 +2272,17 @@ async fn observe(
                     None => std::future::pending().await,
                 }
             } => pending = None,
-            fed = partial.changed(), if live => {
-                if fed.is_err() {
+            head = next_head(&mut heads), if live && p.source == PartialSource::Audio => {
+                match head {
+                    Some(Some(head)) => clock.played(head),
+                    Some(None) => {}
+                    None => heads = None,
+                }
+            }
+            fed = partial.changed(), if live || untapped => {
+                if fed.is_err() && !live {
+                    untapped = false;
+                } else if fed.is_err() {
                     // The source stopped feeding: a commit stands; otherwise
                     // the line waits for the next source.
                     if committed.is_some() {
@@ -2252,6 +2335,13 @@ fn heard_state(playback: &Weak<Playback>) -> Option<(u64, bool)> {
         audio.track.load(Ordering::Relaxed),
         audio.stopped.load(Ordering::Relaxed),
     ))
+}
+
+/// The audio track the timeline is on, by the app's name for it.
+fn heard_name(playback: &Weak<Playback>) -> Option<String> {
+    let p = playback.upgrade()?;
+    let timeline = lock(&p.timing.audio.timeline);
+    timeline.track().map(str::to_owned)
 }
 
 /// The audio track and `gen` the timeline is on now.
@@ -4168,11 +4258,198 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
             assert!(fixed(2), "its second evaluation commits");
+            // Code review r2: back on the first track, a shadow fix there is
+            // not counted again in this play.
+            playback.timing.audio.apply(&speech::Op::Reset {
+                generation: 3,
+                track: "en".into(),
+            });
+            feed(3, "en", 0..heard + 180);
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            feed(3, "en", heard + 180..heard + 270);
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            assert!(fixed(2), "one shadow fix per track and play");
+            // Decision 3: 40 playing minutes after that commit end the line,
+            // which proves the commit was made.
+            play_for(&playback, 41).await;
+        };
+        let watched = async { tokio::join!(observe(&weak, &line, partial, &mut moves), play).0 };
+        let followed = tokio::time::timeout(Duration::from_secs(120), watched).await;
+        assert!(
+            matches!(followed, Ok(Followed::Done)),
+            "the post-commit watch ends"
+        );
+    }
+
+    /// Progress reports of `minutes` of play, 5 s apart, each one seen by
+    /// the line before the next.
+    async fn play_for(playback: &Playback, minutes: u64) {
+        let t0 = playback
+            .timing
+            .playhead
+            .borrow()
+            .map_or_else(mq_rt::Instant::now, |h| h.at);
+        for k in 1..=minutes * 12 {
+            let head = Playhead {
+                pos_ms: k * 5_000,
+                playing: true,
+                at: t0 + Duration::from_secs(k * 5),
+                rate: Some(1.0),
+            };
+            playback.timing.playhead.send_replace(Some(head));
+            tokio::task::yield_now().await;
+        }
+    }
+
+    /// A line on the audio source of a bare playback, with what it tells
+    /// the app about listening and the verdicts it counts.
+    struct Listening {
+        playback: Arc<Playback>,
+        heard: Arc<Mutex<Vec<bool>>>,
+        counts: Arc<Mutex<Vec<String>>>,
+    }
+
+    fn listening() -> Listening {
+        let playback = bare_playback();
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let told = heard.clone();
+        *lock(&playback.timing.audio.listen) = Some(Arc::new(move |_: &str, on| {
+            lock(&told).push(on);
+        }));
+        let counts = Arc::new(Mutex::new(Vec::new()));
+        let counted = counts.clone();
+        *lock(&playback.timing.count) = Some(Arc::new(move |what: &str| {
+            lock(&counted).push(what.to_owned());
+        }));
+        Listening {
+            playback,
+            heard,
+            counts,
+        }
+    }
+
+    impl Listening {
+        fn on(&self) -> Option<bool> {
+            lock(&self.heard).last().copied()
+        }
+
+        fn tone(&self, generation: u64, track: &str, seconds: std::ops::Range<u64>) {
+            for k in seconds {
+                self.playback.timing.audio.apply(&speech::Op::Chunk {
+                    generation,
+                    track: track.into(),
+                    at_ms: k * 1_000,
+                    pcm: (0..16_000).map(|i| ((i % 40) - 20) * 300).collect(),
+                });
+            }
+        }
+
+        fn unavailable(&self, generation: u64, track: &str) {
+            self.playback.timing.audio.apply(&speech::Op::Unavailable {
+                generation,
+                track: track.into(),
+                why: speech::Unavailable::Passthrough,
+            });
+        }
+
+        /// Lets the line run until `done` holds, for at most 5 s.
+        async fn until(&self, done: impl Fn(&Self) -> bool) {
+            for _ in 0..500 {
+                if done(self) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+    }
+
+    fn audio_line() -> Line {
+        Line {
+            track: "u".into(),
+            starts: Vec::new(),
+            spans: Vec::new(),
+            spoken: Vec::new(),
+        }
+    }
+
+    /// Code review r2 (W2): `unavailable` stops only its own track and
+    /// only from its own `gen`: a stale one changes nothing, and a later
+    /// track that taps makes the line listen again.
+    #[tokio::test]
+    async fn unavailable_stops_its_own_track_and_a_tapped_track_listens_again() {
+        let l = listening();
+        let weak = Arc::downgrade(&l.playback);
+        let line = audio_line();
+        let partial = l.playback.timing.audio.tx.subscribe();
+        let (_chain, mut moves) = tokio::sync::watch::channel(Reference::Pending);
+        let play = async {
+            l.tone(2, "en", 0..3);
+            l.until(|l| l.on() == Some(true)).await;
+            l.unavailable(1, "en");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert_eq!(l.on(), Some(true), "a stale unavailable");
+            l.unavailable(2, "en");
+            l.until(|l| l.on() == Some(false)).await;
+            assert_eq!(l.on(), Some(false), "its own track stops");
+            l.tone(3, "de", 0..3);
+            l.until(|l| l.on() == Some(true)).await;
+            assert_eq!(l.on(), Some(true), "a track that taps listens again");
         };
         tokio::select! {
             _ = observe(&weak, &line, partial, &mut moves) => panic!("the line stopped following"),
             () = play => {}
         }
+    }
+
+    /// Code review r2 (W1), decision 3: 10 playing minutes with nothing
+    /// observed (no chunk, or a muted player's zeros) is `audio
+    /// unavailable`, and 40 playing minutes without a commit end
+    /// acquisition; either way the app stops listening.
+    #[tokio::test]
+    async fn audio_gives_up_after_its_playing_time_limits() {
+        for (heard, limit) in [(false, 10), (true, 40)] {
+            let l = listening();
+            let weak = Arc::downgrade(&l.playback);
+            let line = audio_line();
+            let partial = l.playback.timing.audio.tx.subscribe();
+            let (_chain, mut moves) = tokio::sync::watch::channel(Reference::Pending);
+            let play = async {
+                if heard {
+                    l.tone(1, "en", 0..30);
+                }
+                l.until(|l| l.on() == Some(true)).await;
+                play_for(&l.playback, limit - 1).await;
+                assert_eq!(l.on(), Some(true), "{limit} min: still listening");
+                play_for(&l.playback, 2).await;
+                l.until(|l| l.on() == Some(false)).await;
+                assert_eq!(l.on(), Some(false), "{limit} min: stopped");
+                assert_eq!(*lock(&l.counts), ["unsure (audio shadow)"]);
+            };
+            tokio::select! {
+                _ = observe(&weak, &line, partial, &mut moves) => panic!("the line stopped following"),
+                () = play => {}
+            }
+        }
+    }
+
+    /// Code review r2 (S2): the audio reference is sent again when the
+    /// observed time falls, as a jump that erases an epoch makes it, and
+    /// not only once it passes its old high again.
+    #[test]
+    fn the_audio_reference_follows_a_shrinking_timeline() {
+        let l = listening();
+        let rx = l.playback.timing.audio.tx.subscribe();
+        l.tone(1, "en", 0..25);
+        let observed = || rx.borrow().observed_ms();
+        assert!(observed() >= 19_000, "{}", observed());
+        // 3 s past where the gen's samples are: the epoch is unobserved.
+        l.playback.timing.audio.apply(&speech::Op::Chunk {
+            generation: 1,
+            track: "en".into(),
+            at_ms: 28_000,
+            pcm: vec![300; 16_000],
+        });
+        assert_eq!(observed(), 0);
     }
 
     /// A 10 s skip the runtime still calls playing is a seek: no rate is

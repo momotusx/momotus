@@ -83,6 +83,9 @@ pub struct SpeechTimeline {
     generation: u64,
     probs: Vec<u8>,
     observed: Vec<bool>,
+    /// The observed frames, kept as they change: a chunk costs its own
+    /// frames, never a scan of the timeline.
+    seen: u64,
     epoch: Option<Epoch>,
 }
 
@@ -114,13 +117,19 @@ impl SpeechTimeline {
         &self.observed
     }
 
-    /// Observed media time, in ms.
-    pub fn observed_ms(&self) -> u64 {
-        self.observed.iter().filter(|&&o| o).count() as u64 * 10
+    /// The audio track it is on.
+    pub fn track(&self) -> Option<&str> {
+        self.track.as_deref()
     }
 
-    /// Applies one op; `Unavailable` changes nothing here (the source
-    /// above it stops).
+    /// Observed media time, in ms.
+    pub fn observed_ms(&self) -> u64 {
+        self.seen * 10
+    }
+
+    /// Applies one op. `Unavailable` goes through the same `gen` and track
+    /// checks and keeps the timeline (the source above it stops): an older
+    /// `gen`'s is stale, another track's starts that track.
     pub fn apply(&mut self, op: &Op) -> Change {
         match op {
             Op::Chunk {
@@ -130,7 +139,9 @@ impl SpeechTimeline {
                 pcm,
             } => self.chunk(*generation, track, *at_ms, pcm),
             Op::Reset { generation, track } => self.reset(*generation, track),
-            Op::Unavailable { .. } => Change::None,
+            Op::Unavailable {
+                generation, track, ..
+            } => self.switch(*generation, track),
         }
     }
 
@@ -156,11 +167,13 @@ impl SpeechTimeline {
             epoch.broken = true;
             let (start, written) = (epoch.start, epoch.written);
             let end = frame_at(start, written).min(self.observed.len());
-            self.observed[start.min(end)..end].fill(false);
+            let erased = &mut self.observed[start.min(end)..end];
+            self.seen -= erased.iter().filter(|&&o| o).count() as u64;
+            erased.fill(false);
         }
         if let Some(epoch) = self.epoch.as_mut().filter(|e| !e.broken) {
             for (frame, prob, seen) in epoch.feed(pcm) {
-                write(&mut self.probs, &mut self.observed, frame, prob, seen);
+                self.write(frame, prob, seen);
             }
         }
         change
@@ -188,16 +201,19 @@ impl SpeechTimeline {
     }
 }
 
-fn write(probs: &mut Vec<u8>, observed: &mut Vec<bool>, frame: usize, prob: u8, seen: bool) {
-    if frame >= MAX_FRAMES {
-        return;
+impl SpeechTimeline {
+    fn write(&mut self, frame: usize, prob: u8, seen: bool) {
+        if frame >= MAX_FRAMES {
+            return;
+        }
+        if self.probs.len() <= frame {
+            self.probs.resize(frame + 1, 0);
+            self.observed.resize(frame + 1, false);
+        }
+        self.probs[frame] = prob;
+        let was = std::mem::replace(&mut self.observed[frame], seen);
+        self.seen = self.seen + u64::from(seen) - u64::from(was);
     }
-    if probs.len() <= frame {
-        probs.resize(frame + 1, 0);
-        observed.resize(frame + 1, false);
-    }
-    probs[frame] = prob;
-    observed[frame] = seen;
 }
 
 /// The timeline frame `written` frames past `start`, saturating.
@@ -407,6 +423,48 @@ mod tests {
         assert_eq!(frames.first(), Some(&SETTLE_FRAMES));
         assert!(frames.len() > 309 * 100 - SETTLE_FRAMES, "{}", frames.len());
         assert!(t.observed()[305 * 100]);
+    }
+
+    /// Code review r2: the observed total is kept as frames change, and
+    /// stays the count of observed frames through every kind of op.
+    #[test]
+    fn the_observed_total_follows_every_op() {
+        let mut t = SpeechTimeline::default();
+        let count = |t: &SpeechTimeline| observed_frames(t).len() as u64 * 10;
+        let ops: [(u64, &str, u64, bool); 9] = [
+            (1, "a", 0, false),
+            (1, "a", 1_000, true),
+            (1, "a", 2_000, false),
+            (2, "a", 1_000, false),
+            (2, "a", 2_000, false),
+            (2, "a", 3_500, false),
+            (3, "a", 500, false),
+            (4, "b", 0, false),
+            (4, "b", 1_000, false),
+        ];
+        for (generation, track, at_ms, zero) in ops {
+            t.chunk(generation, track, at_ms, &second(zero));
+            assert_eq!(t.observed_ms(), count(&t), "after {generation} {at_ms}");
+        }
+        assert!(t.observed_ms() > 0);
+    }
+
+    /// Code review r2: `unavailable` passes the same checks as a chunk.
+    #[test]
+    fn unavailable_is_stale_from_an_older_gen_and_starts_another_track() {
+        let mut t = SpeechTimeline::default();
+        t.chunk(2, "a", 0, &second(false));
+        let why = Unavailable::Passthrough;
+        let op = |generation, track: &str| Op::Unavailable {
+            generation,
+            track: track.into(),
+            why,
+        };
+        assert_eq!(t.apply(&op(1, "a")), Change::Stale);
+        assert_eq!(t.apply(&op(2, "a")), Change::None);
+        assert!(t.observed_ms() > 0, "the timeline stays");
+        assert_eq!(t.apply(&op(3, "b")), Change::Track);
+        assert_eq!(t.observed_ms(), 0);
     }
 
     #[test]
