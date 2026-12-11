@@ -419,6 +419,8 @@ fn picture(codec: &SubtitleCodec) -> &'static str {
 pub enum InFile {
     /// The text track v1 picks, from the Matroska Cues.
     Text(Vec<u32>),
+    /// The MP4's `tx3g` track, on the movie timeline.
+    Mp4(Vec<u32>),
     /// Picture tracks with enough starts, the most lines first: the caller
     /// picks one (decision 6).
     Pictures(Vec<Picture>),
@@ -432,7 +434,7 @@ pub struct Picture {
 }
 
 /// When the file's own subtitle lines start, from the index alone (MKV
-/// Cues; no text is read). A text track first: not
+/// Cues, MP4 sample tables; no text is read). A text track first: not
 /// forced, not commentary or signs, plain before hearing impaired, a plain
 /// text track before an ASS one, then the most lines. Else the picture
 /// tracks, for the caller to pick from. Else why not.
@@ -444,6 +446,14 @@ pub async fn subtitle_reference(
     let mut src = io::Src::new(reader, REFERENCE_BUDGET, cancel);
     match probe.container.value {
         Some(Container::Matroska | Container::WebM) => {}
+        Some(Container::Mp4) => {
+            let span = probe.seek_index.value.ok_or(ReferenceReason::NoIndex)?;
+            src.load_len().await;
+            let starts = mp4::text_starts(&mut src, span).await?;
+            return (starts.len() >= REFERENCE_MIN_STARTS)
+                .then(|| InFile::Mp4(one_per_line(starts)))
+                .ok_or(ReferenceReason::TooFewLines);
+        }
         _ => return Err(ReferenceReason::NotMatroska),
     }
     let text: Vec<&SubtitleTrack> = probe

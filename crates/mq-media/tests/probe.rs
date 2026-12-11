@@ -363,10 +363,10 @@ async fn starts_of_one_line_merge_and_files_without_cues_or_text_have_none() {
         vec![],
     );
     assert_eq!(reference(&video_only).await, None);
-    // An MP4 is not read for its text yet.
+    // An MP4 whose text track has no line.
     assert_eq!(
         found(&mp4_dv_tail(4)).await,
-        Err(ReferenceReason::NotMatroska)
+        Err(ReferenceReason::TooFewLines)
     );
 }
 
@@ -583,6 +583,127 @@ async fn a_clear_just_before_a_show_takes_the_shows_time() {
         .map(|t| t as u32)
         .collect();
     assert_eq!(pictures[0].starts, want);
+}
+
+/// An MP4 whose one `tx3g` track (handler `sbtl`, media scale 1000) holds
+/// samples of `sizes` bytes, `delta` ms apart, under the edits `(duration
+/// at movie scale 600, media time, rate)`, with a `ctts` box when `ctts`,
+/// and an `stsz` counting `counted` samples. `moov` after `mdat`.
+fn mp4_text(sizes: &[u32], delta: u32, edits: &[(u32, i32, u32)], ctts: bool) -> Vec<u8> {
+    mp4_text_counted(sizes, delta, edits, ctts, sizes.len() as u32)
+}
+
+fn mp4_text_counted(
+    sizes: &[u32],
+    delta: u32,
+    edits: &[(u32, i32, u32)],
+    ctts: bool,
+    counted: u32,
+) -> Vec<u8> {
+    let mut mdhd = vec![0; 8];
+    mdhd.extend(1000u32.to_be_bytes());
+    mdhd.extend((sizes.len() as u32 * delta).to_be_bytes());
+    mdhd.extend(packed_lang("eng"));
+    mdhd.extend([0, 0]);
+    let mut hdlr = vec![0; 4];
+    hdlr.extend(b"sbtl");
+    hdlr.extend([0; 13]);
+    let mut stts = 1u32.to_be_bytes().to_vec();
+    stts.extend((sizes.len() as u32).to_be_bytes());
+    stts.extend(delta.to_be_bytes());
+    let mut stsz = vec![0; 4];
+    stsz.extend(counted.to_be_bytes());
+    sizes.iter().for_each(|s| stsz.extend(s.to_be_bytes()));
+    let mut stbl = vec![
+        full(
+            b"stsd",
+            &[&1u32.to_be_bytes()[..], &bx(b"tx3g", &[0; 38])].concat(),
+        ),
+        full(b"stts", &stts),
+        full(b"stsz", &stsz),
+        full(b"stco", &[0, 0, 0, 1, 0, 0, 0, 8]),
+    ];
+    if ctts {
+        stbl.push(full(b"ctts", &[0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]));
+    }
+    let mdia = bx(
+        b"mdia",
+        &[
+            full(b"mdhd", &mdhd),
+            full(b"hdlr", &hdlr),
+            bx(b"minf", &bx(b"stbl", &stbl.concat())),
+        ]
+        .concat(),
+    );
+    let edts = if edits.is_empty() {
+        Vec::new()
+    } else {
+        let mut e = (edits.len() as u32).to_be_bytes().to_vec();
+        for (duration, media, rate) in edits {
+            e.extend(duration.to_be_bytes());
+            e.extend(media.to_be_bytes());
+            e.extend(rate.to_be_bytes());
+        }
+        bx(b"edts", &full(b"elst", &e))
+    };
+    let text = bx(b"trak", &[full(b"tkhd", &[0; 80]), edts, mdia].concat());
+    let moov = bx(b"moov", &[mvhd(600, 600 * 3_600), text].concat());
+    let ftyp = bx(b"ftyp", &[&b"isom"[..], &[0, 0, 2, 0], b"isom"].concat());
+    [ftyp, bx(b"mdat", &[0; 64]), moov].concat()
+}
+
+/// A line every 2 s from 1 s: 30 text samples between 31 empty ones.
+fn alternating() -> Vec<u32> {
+    (0..61).map(|i| if i % 2 == 1 { 12 } else { 2 }).collect()
+}
+
+/// Decision 8: an MP4's `tx3g` lines on the movie timeline, through the
+/// text track's own edit list, once: none, a leading empty edit, a trim.
+#[tokio::test]
+async fn mp4_text_lines_start_on_the_movie_timeline() {
+    let plain: Vec<u32> = (0..30).map(|i| 1_000 + i * 2_000).collect();
+    let shifted =
+        |by: i64| -> Vec<u32> { plain.iter().map(|&t| (i64::from(t) + by) as u32).collect() };
+    let rate = 0x1_0000;
+    for (edits, want) in [
+        (vec![], plain.clone()),
+        (vec![(600 * 61, 0, rate)], plain.clone()),
+        // 7 s of nothing, then the track: lines 7 s later.
+        (
+            vec![(600 * 7, -1, rate), (600 * 61, 0, rate)],
+            shifted(7_000),
+        ),
+        // The track from its first line: lines 1 s earlier.
+        (vec![(600 * 60, 1_000, rate)], shifted(-1_000)),
+    ] {
+        let data = mp4_text(&alternating(), 1_000, &edits, false);
+        assert_eq!(found(&data).await, Ok(InFile::Mp4(want)), "{edits:?}");
+    }
+}
+
+/// Decision 8: an edit list that is not one plain map, presentation
+/// offsets, or tables that disagree are refused.
+#[tokio::test]
+async fn mp4_text_with_edits_it_cannot_map_is_refused() {
+    let rate = 0x1_0000;
+    let refused = Err(ReferenceReason::Mp4EditListUnsupported);
+    for (edits, ctts) in [
+        (vec![], true),
+        (vec![(600 * 61, 0, 2 * rate)], false),
+        (
+            vec![(600, -1, rate), (600, -1, rate), (600 * 61, 0, rate)],
+            false,
+        ),
+        (vec![(600 * 30, 0, rate), (600 * 30, 30_000, rate)], false),
+        // Lines before the edit's start, or after its end.
+        (vec![(600 * 50, 5_000, rate)], false),
+        (vec![(600 * 30, 0, rate)], false),
+    ] {
+        let data = mp4_text(&alternating(), 1_000, &edits, ctts);
+        assert_eq!(found(&data).await, refused, "{edits:?} ctts {ctts}");
+    }
+    let miscounted = mp4_text_counted(&alternating(), 1_000, &[], false, 60);
+    assert_eq!(found(&miscounted).await, refused);
 }
 
 fn hvcc(profile: u8, level: u8, bit_depth: u8, avg_fps_x256: u16) -> Vec<u8> {
