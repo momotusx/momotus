@@ -609,6 +609,51 @@ class PlaybackView(
     )
 
     /**
+     * A new epoch of the played audio ([gen]) on audio track [track], before its first chunk (`speech`,
+     * plans/2026-12-11-subtitle-timing-v2.md decision 11): sent at once on each change while the snapshot's `listen` is
+     * true.
+     */
+    fun speechReset(
+        gen: Long,
+        track: String,
+    ) = post(
+        command("speech") {
+            put("gen", gen)
+            put("track", track)
+            put("reset", true)
+        },
+    )
+
+    /** One second of the played audio from [atMs] of media time: [pcm] is 16 kHz mono s16le in base64. */
+    fun speechChunk(
+        gen: Long,
+        track: String,
+        atMs: Long,
+        pcm: String,
+    ) = post(
+        command("speech") {
+            put("gen", gen)
+            put("track", track)
+            put("atMs", atMs)
+            put("channel", "downmix")
+            put("pcm", pcm)
+        },
+    )
+
+    /** The played audio cannot be heard: [why] is `passthrough` (not decoded) or `no tap`. Sent once. */
+    fun speechUnavailable(
+        gen: Long,
+        track: String,
+        why: String,
+    ) = post(
+        command("speech") {
+            put("gen", gen)
+            put("track", track)
+            put("unavailable", why)
+        },
+    )
+
+    /**
      * "Try again" on the failure card (the core's `retry`): the same versions again from the first pick. Not
      * [retry], which opens a failed view again.
      */

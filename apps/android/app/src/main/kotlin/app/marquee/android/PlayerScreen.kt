@@ -148,6 +148,7 @@ class PlayerHolder(
             artwork = null,
             openedAtMs = SystemClock.elapsedRealtime(),
             subtitleDelay = host.subtitleDelay,
+            speech = host.speech,
             startOver = startsOver(route, saved),
             // A zap hides the name until What is this? (plans/zap.md 2.3).
             revealed = route.zapAt == null,

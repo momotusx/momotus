@@ -72,8 +72,8 @@ import java.io.IOException
  * - The core says where to play from (`ready`, a loopback URL, the saved position); the controller
  *   gives it to the player and raises `playWhenReady` at the first `READY`, so sound never runs
  *   ahead of the picture.
- * - Progress goes to the core about every 5 s while playing, on pause, after a seek settles, at the
- *   end and on release, never before a frame was shown (see [progressReport]).
+ * - Progress goes to the core about every 5 s while playing, at once on pause, play, a seek and a rate change, after
+ *   a seek settles, at the end and on release, never before a frame was shown (see [progressReport]).
  * - A playback error stops the player first and only then tells the core (`failOver`), because the
  *   core answers with another source and a late error from the dead one must not fail the new one;
  *   the new source starts at the position the old one reached.
@@ -95,6 +95,8 @@ class PlaybackController(
     private val subtitleDelay: SubtitleDelay = SubtitleDelay(),
     /** Start over: the first source starts at the beginning, not at the core's resume point. */
     private val startOver: Boolean = false,
+    /** The played audio for subtitle timing ([PlayerHost.speech]); none in tests that do not hear it. */
+    private val speech: SpeechTap? = null,
     /** A zap (plans/zap.md 2.3): the name stays hidden until What is this? ([revealed]). */
     revealed: Boolean = true,
     /** The device's free memory, last trim and network for an error report ([envOf] without the buffer). */
@@ -539,9 +541,17 @@ class PlaybackController(
 
     private val listener =
         object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) = stateChanged(playbackState)
+            // Waiting, playing, a stall, a pause, a play, a seek, a reload or a rate change each start a new epoch of
+            // the audio subtitle timing hears (plans/2026-12-11-subtitle-timing-v2.md decision 11).
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                speech?.bump()
+                stateChanged(playbackState)
+            }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) = playingChanged(isPlaying)
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                speech?.bump()
+                playingChanged(isPlaying)
+            }
 
             // A pause or play while buffering changes nothing that onIsPlayingChanged sees: report it
             // here, paused coming from playWhenReady (Trakt's scrobble follows it).
@@ -549,6 +559,7 @@ class PlaybackController(
                 playWhenReady: Boolean,
                 reason: Int,
             ) {
+                speech?.bump()
                 // Under another page nothing starts it again: not the remote's Play key through the media
                 // session, not a picture-in-picture button.
                 if (playWhenReady && covered) {
@@ -565,7 +576,12 @@ class PlaybackController(
                 newPosition: Player.PositionInfo,
                 reason: Int,
             ) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) seekPending = true
+                speech?.bump()
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    seekPending = true
+                    // At once, not when the seek settles: a late subtitle change waits for a gap where the player is.
+                    report()
+                }
             }
 
             override fun onTracksChanged(tracks: Tracks) = refreshTracks(tracks)
@@ -582,6 +598,8 @@ class PlaybackController(
 
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
                 speed = playbackParameters.speed
+                speech?.bump()
+                report()
             }
         }
 
@@ -601,6 +619,13 @@ class PlaybackController(
     fun attach(playback: PlaybackView) {
         view = playback
         attachedAtMs = SystemClock.elapsedRealtime()
+        speech?.output = { op ->
+            when (op) {
+                is SpeechOp.Reset -> playback.speechReset(op.gen, op.track)
+                is SpeechOp.Chunk -> playback.speechChunk(op.gen, op.track, op.atMs, op.base64())
+                is SpeechOp.Unavailable -> playback.speechUnavailable(op.gen, op.track, op.why)
+            }
+        }
         resumeSeen = null
         mark("playback open")
         scope.launch { snapshotValues { playback.snapshot }.filterNotNull().collect(::snapshotChanged) }
@@ -713,6 +738,7 @@ class PlaybackController(
         // While a source is being found its list is still to come: not "None found".
         subtitlesPending = s.subtitlesPending || s.phase == PlaybackPhase.Resolving
         snapshotSubs = s.subtitles
+        speech?.listen = s.listen
         followResets()
         followTiming()
         spokenLanguage = s.spokenLanguage
@@ -828,6 +854,7 @@ class PlaybackController(
         if (loadedUrl != null && !handlingFailure && player.mediaItemCount > 0) {
             lastPositionMs = player.currentPosition.coerceAtLeast(0L)
         }
+        speech?.bump()
         val again = loadedUrl != null || handlingFailure
         val from = startPositionMs(s.reopened, again, startOver, s.resumeMs, lastPositionMs)
         // The same file again (the server moved, or the core reopened the source that played): its delays, its
@@ -1711,6 +1738,7 @@ class PlaybackController(
             audioFormats.mapIndexed { i, (id, format, selected) ->
                 audioChoice(id, format, selected, i, audioFormats.size, labeled)
             }
+        speech?.track = audioFormats.firstOrNull { it.third }?.first ?: ""
         audioRows = audioList(labeled = true)
         audioUnlabeled = audioList(labeled = false)
         textRows = subtitleRows(snapshotSubs, loaded, dead, fileRows, LATE)
@@ -1772,6 +1800,8 @@ class PlaybackController(
         player.removeListener(listener)
         @OptIn(UnstableApi::class)
         (player as? ExoPlayer)?.removeAnalyticsListener(analytics)
+        speech?.listen = false
+        speech?.output = null
         view?.close()
         view = null
     }

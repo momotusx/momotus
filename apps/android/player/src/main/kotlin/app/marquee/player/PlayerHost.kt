@@ -41,13 +41,16 @@ class PlayerHost(
 
     private val session: MediaSession
 
+    /** The played audio for subtitle timing, while the core listens ([SpeechTap]). */
+    val speech = SpeechTap()
+
     /** Debug walks only (`--ez walklog true`): the once-a-second playback line. */
     private val walkLog: WalkLog?
 
     init {
         // The viewer's Sound choices (Settings > Playback), read once per film: a change plays from the next one.
         val renderers =
-            MarqueeRenderers(context, subtitleDelay, SoundPrefs.read(context)).apply {
+            MarqueeRenderers(context, subtitleDelay, SoundPrefs.read(context), speech).apply {
                 setEnableDecoderFallback(true)
             }
         val selector =
@@ -107,6 +110,7 @@ class PlayerHost(
         released = true
         live.decrementAndGet()
         walkLog?.release()
+        speech.release()
         session.release()
         player.release()
     }
@@ -130,6 +134,7 @@ internal class MarqueeRenderers(
     private val appContext: Context,
     private val delay: SubtitleDelay,
     private val sound: Sound = Sound(),
+    private val speech: SpeechTap? = null,
 ) : DefaultRenderersFactory(appContext) {
     /** The renderer it built, which a delay change wakes ([DelayedTextRenderer.MSG_REDRAW]). */
     var text: DelayedTextRenderer? = null
@@ -137,7 +142,8 @@ internal class MarqueeRenderers(
 
     /**
      * The default sink plus the [LevelingAudioProcessor] (inactive while the channels fit and Leveling is Off), and, when
-     * the viewer asked for Stereo, Mono or Leveling, [DecodeAc3Sink] so AC3 reaches the processor as PCM.
+     * the viewer asked for Stereo, Mono or Leveling, [DecodeAc3Sink] so AC3 reaches the processor as PCM; outside both,
+     * [SpeechSink] gives the decoded audio to subtitle timing.
      */
     override fun buildAudioSink(
         context: Context,
@@ -152,7 +158,8 @@ internal class MarqueeRenderers(
                 .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                 .setAudioProcessors(arrayOf<AudioProcessor>(processor))
                 .build()
-        return if (sound.processes) DecodeAc3Sink(base) else base
+        val sink = if (sound.processes) DecodeAc3Sink(base) else base
+        return speech?.let { SpeechSink(sink, it) } ?: sink
     }
 
     override fun buildTextRenderers(
