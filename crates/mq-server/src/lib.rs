@@ -85,9 +85,7 @@ use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 #[cfg(not(target_arch = "wasm32"))]
 use std::pin::Pin;
-#[cfg(not(target_arch = "wasm32"))]
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 #[cfg(not(target_arch = "wasm32"))]
 use std::task::{Context, Poll};
@@ -464,18 +462,20 @@ impl Partial {
             .sum()
     }
 
-    /// The reason the verdict line names: `streamed (n lines, m min)`.
+    /// The reason the verdict line names: `streamed (n lines, m min)`, or
+    /// `audio (downmix, m min)` (the one channel the apps send).
     fn reason(&self) -> String {
-        let source = match self.source {
-            PartialSource::Streamed => "streamed",
-            PartialSource::Audio => "audio",
-        };
         let minutes = self.observed_ms() / 60_000;
         let shadow = if self.applies() { "" } else { ", shadow" };
-        format!(
-            "{source} ({} lines, {minutes} min){shadow}",
-            self.starts.len()
-        )
+        match self.source {
+            PartialSource::Streamed => {
+                format!(
+                    "streamed ({} lines, {minutes} min){shadow}",
+                    self.starts.len()
+                )
+            }
+            PartialSource::Audio => format!("audio (downmix, {minutes} min){shadow}"),
+        }
     }
 }
 
@@ -597,6 +597,124 @@ struct AutoTiming {
     /// The lines (URLs) with an applied commit still followed, one entry
     /// each (`Commit`).
     commits: Mutex<Vec<String>>,
+    /// The audio the player decodes, the chain's last source (decision 11).
+    audio: AudioFeed,
+}
+
+/// The speech the app hears in the audio it plays, fed by `speech` ops
+/// (`SubtitleSlot::speech`), and the growing reference it makes.
+struct AudioFeed {
+    timeline: Mutex<speech::SpeechTimeline>,
+    /// Its observed spans, sent again as each [`AUDIO_PUBLISH_MS`] more is
+    /// observed: the scorer reads the timeline itself when it decides.
+    tx: tokio::sync::watch::Sender<Partial>,
+    /// The observed ms at the last send.
+    sent_ms: AtomicU64,
+    /// Bumped on each new audio track: the timeline started over.
+    track: AtomicU64,
+    /// The app said it cannot tap: the source stops.
+    stopped: AtomicBool,
+    /// The video's frame rate, for the 25-family ratio the scorer tries.
+    fps: Mutex<Option<f64>>,
+    /// Told when a line starts or stops listening (`SubtitleSlot::on_listen`).
+    listen: Mutex<Option<Listener>>,
+}
+
+type Listener = Arc<dyn Fn(&str, bool) + Send + Sync>;
+
+/// The observed audio between two sends of the audio reference.
+const AUDIO_PUBLISH_MS: u64 = 10_000;
+
+impl Default for AudioFeed {
+    fn default() -> Self {
+        Self {
+            timeline: Mutex::default(),
+            tx: tokio::sync::watch::Sender::new(Partial::new(PartialSource::Audio)),
+            sent_ms: AtomicU64::new(0),
+            track: AtomicU64::new(0),
+            stopped: AtomicBool::new(false),
+            fps: Mutex::default(),
+            listen: Mutex::default(),
+        }
+    }
+}
+
+impl AudioFeed {
+    /// One `speech` op on the timeline; the reference is sent again on a
+    /// new track and as more is observed.
+    fn apply(&self, op: &speech::Op) {
+        if let speech::Op::Unavailable { why, .. } = op {
+            tracing::info!("subtitle reference: audio unavailable ({why})");
+            self.stopped.store(true, Ordering::Relaxed);
+            self.tx.send_modify(|_| {});
+            return;
+        }
+        let mut timeline = lock(&self.timeline);
+        let change = timeline.apply(op);
+        let observed = timeline.observed_ms();
+        let new_track = change == speech::Change::Track;
+        if new_track {
+            self.track.fetch_add(1, Ordering::Relaxed);
+            self.sent_ms.store(0, Ordering::Relaxed);
+        }
+        if !new_track && observed < self.sent_ms.load(Ordering::Relaxed) + AUDIO_PUBLISH_MS {
+            return;
+        }
+        self.sent_ms.store(observed, Ordering::Relaxed);
+        let spans = observed_spans(timeline.observed());
+        drop(timeline);
+        self.tx.send_modify(|p| p.observed = Arc::new(spans));
+    }
+}
+
+/// The runs of observed 10 ms frames, in ms.
+fn observed_spans(observed: &[bool]) -> Vec<(u32, u32)> {
+    let mut spans = Vec::new();
+    let mut start = None;
+    for (i, &seen) in observed.iter().chain([&false]).enumerate() {
+        let ms = u32::try_from(i * 10).unwrap_or(u32::MAX);
+        match (seen, start) {
+            (true, None) => start = Some(ms),
+            (false, Some(from)) => {
+                spans.push((from, ms));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    spans
+}
+
+/// A line the audio source follows (decision 13): the app sends speech
+/// while any line holds one.
+struct Listen {
+    playback: Weak<Playback>,
+    track: String,
+}
+
+impl Listen {
+    fn hold(playback: &Weak<Playback>, track: &str) -> Listen {
+        tell_listen(playback, track, true);
+        Listen {
+            playback: playback.clone(),
+            track: track.to_owned(),
+        }
+    }
+}
+
+impl Drop for Listen {
+    fn drop(&mut self) {
+        tell_listen(&self.playback, &self.track, false);
+    }
+}
+
+fn tell_listen(playback: &Weak<Playback>, track: &str, on: bool) {
+    let listen = playback
+        .upgrade()
+        .and_then(|p| lock(&p.timing.audio.listen).clone());
+    if let Some(listen) = listen {
+        listen(track, on);
+    }
 }
 
 impl AutoTiming {
@@ -654,6 +772,7 @@ impl Default for AutoTiming {
             playhead: tokio::sync::watch::Sender::new(None),
             commits: Mutex::default(),
             shown: Mutex::default(),
+            audio: AudioFeed::default(),
         }
     }
 }
@@ -1736,11 +1855,37 @@ impl SubtitleSlot {
         self.refer(Reference::Growing(partial));
     }
 
-    /// The audio the player decodes becomes the reference. Nothing feeds it
-    /// yet (plans/2026-12-11-subtitle-timing-v2.md phase 5a): the lines it
-    /// would time wait on it.
+    /// The audio the player decodes becomes the reference, fed by the
+    /// app's `speech` ops (`speech`).
     pub fn set_audio(&self) {
-        self.refer(Reference::Growing(unfed(PartialSource::Audio)));
+        if let Some(playback) = self.playback.upgrade() {
+            self.refer(Reference::Growing(playback.timing.audio.tx.subscribe()));
+        }
+    }
+
+    /// A `speech` op from the app (decision 11): earshot runs on the chunk
+    /// here, inline. An app that cannot tap stops the audio source.
+    pub fn speech(&self, op: &speech::Op) {
+        if let Some(playback) = self.playback.upgrade() {
+            playback.timing.audio.apply(op);
+        }
+    }
+
+    /// The video's frame rate, when the file says: the audio scorer also
+    /// tries the 25-family ratio it makes.
+    pub fn set_frame_rate(&self, fps: Option<f64>) {
+        if let Some(playback) = self.playback.upgrade() {
+            *lock(&playback.timing.audio.fps) = fps;
+        }
+    }
+
+    /// `listen` hears each line (its URL) the audio source starts (`true`)
+    /// or stops (`false`) following: before its commit and through the
+    /// observation after it (decision 13).
+    pub fn on_listen(&self, listen: impl Fn(&str, bool) + Send + Sync + 'static) {
+        if let Some(playback) = self.playback.upgrade() {
+            *lock(&playback.timing.audio.listen) = Some(Arc::new(listen));
+        }
     }
 
     /// Subtitle blocks read from the bytes served to the player become the
@@ -1848,6 +1993,7 @@ fn time(playback: &Arc<Playback>, timed: &AtomicBool, track: String, vtt: &str) 
         track,
         starts,
         spans: align::cue_spans(vtt),
+        spoken: audio::speech_cues(vtt),
     };
     let reference = playback.timing.reference.subscribe();
     let released = playback.released.clone();
@@ -1865,6 +2011,8 @@ struct Line {
     track: String,
     starts: Vec<u32>,
     spans: Vec<(u32, u32)>,
+    /// Its spoken cues, which the audio scorer lays over the speech.
+    spoken: Vec<(u32, u32)>,
 }
 
 /// Follows the playback's reference for `line` until it is decided: a
@@ -1946,12 +2094,47 @@ async fn observe(
     let mut decided: Option<(usize, u64)> = None;
     let mut live = true;
     let mut pending: Option<std::pin::Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
+    // The audio scorer's evaluations of this line, the audio track they
+    // were made on, and the app's listening while the source follows it.
+    let mut evaluations = audio::Evaluations::default();
+    let mut heard_track = None;
+    let mut _listening: Option<Listen> = None;
     loop {
         let p = partial.borrow_and_update().clone();
+        if let Some((track, stopped)) = (p.source == PartialSource::Audio)
+            .then(|| heard_state(playback))
+            .flatten()
+        {
+            // Another audio track started the timeline over: what this line
+            // heard goes, and a fix not yet shown with it (decision 11).
+            if heard_track.is_some_and(|was| was != track) {
+                evaluations = audio::Evaluations::default();
+                decided = None;
+                if pending.take().is_some() || !p.applies() {
+                    (committed, _commit) = (None, None);
+                }
+            }
+            heard_track = Some(track);
+            if live && stopped {
+                if committed.is_some() {
+                    finish(pending).await;
+                    return Followed::Done;
+                }
+                if p.observed_ms() > 0 {
+                    verdict_line(playback, "unsure", None, &p.kind(), Some(&p.reason()));
+                }
+                live = false;
+            }
+        }
+        if p.source == PartialSource::Audio && live {
+            _listening.get_or_insert_with(|| Listen::hold(playback, &line.track));
+        } else {
+            _listening = None;
+        }
         if live && due(&p, decided) {
             decided = Some((p.starts.len(), p.observed_ms()));
             match committed {
-                None => match judge(&p, &line.starts) {
+                None => match decide_growing(playback, &p, line, &mut evaluations).await {
                     Verdict::Fixed { ratio, offset_ms } => {
                         let timing = Timing { ratio, offset_ms };
                         if p.applies() {
@@ -1974,14 +2157,7 @@ async fn observe(
                     Verdict::Unsure => {}
                 },
                 Some((timing, _)) => {
-                    let wrong = contradicts(
-                        &p.observed,
-                        &p.starts,
-                        &line.starts,
-                        timing.ratio,
-                        timing.offset_ms,
-                    );
-                    if wrong {
+                    if contradicted(playback, &p, line, timing).await {
                         // A fix still waiting for its gap was never shown.
                         if p.applies() && pending.take().is_none() {
                             publish(playback, line, Some(timing), None).await;
@@ -2005,6 +2181,9 @@ async fn observe(
                 verdict_line(playback, "unsure", None, &p.kind(), Some(&p.reason()));
                 live = false;
             }
+        }
+        if !live {
+            _listening = None;
         }
         tokio::select! {
             () = async {
@@ -2057,6 +2236,77 @@ fn due(p: &Partial, decided: Option<(usize, u64)>) -> bool {
         PartialSource::Streamed => p.complete || p.starts.len() >= lines + GROWTH_LINES,
         PartialSource::Audio => p.observed_ms() >= observed + GROWTH_AUDIO_MS,
     }
+}
+
+/// The audio source's track count and whether it stopped.
+fn heard_state(playback: &Weak<Playback>) -> Option<(u64, bool)> {
+    let p = playback.upgrade()?;
+    let audio = &p.timing.audio;
+    Some((
+        audio.track.load(Ordering::Relaxed),
+        audio.stopped.load(Ordering::Relaxed),
+    ))
+}
+
+/// A copy of the speech timeline and the frame rate, for the scorer.
+fn heard_copy(playback: &Weak<Playback>) -> Option<(Vec<u8>, Vec<bool>, Option<f64>)> {
+    let p = playback.upgrade()?;
+    let fps = *lock(&p.timing.audio.fps);
+    let timeline = lock(&p.timing.audio.timeline);
+    Some((timeline.probs().to_vec(), timeline.observed().to_vec(), fps))
+}
+
+/// The verdict on what a growing source holds now: streamed blocks by
+/// their lines (`judge`), audio by the speech scorer on
+/// `mq_rt::spawn_blocking`, never on the request loop (decision 11), which
+/// commits only once two evaluations agree.
+async fn decide_growing(
+    playback: &Weak<Playback>,
+    p: &Partial,
+    line: &Line,
+    evaluations: &mut audio::Evaluations,
+) -> Verdict {
+    if p.source == PartialSource::Streamed {
+        return judge(p, &line.starts);
+    }
+    let Some((probs, observed, fps)) = heard_copy(playback) else {
+        return Verdict::Unsure;
+    };
+    let r25 = fps.and_then(audio::r25);
+    let run = std::mem::take(evaluations);
+    match audio::evaluate_blocking(run, probs, observed, line.spoken.clone(), r25).await {
+        Some((back, verdict)) => {
+            *evaluations = back;
+            verdict.unwrap_or(Verdict::Unsure)
+        }
+        None => Verdict::Unsure,
+    }
+}
+
+/// A later window contradicts the committed `timing` (decision 3).
+async fn contradicted(playback: &Weak<Playback>, p: &Partial, line: &Line, timing: Timing) -> bool {
+    if p.source == PartialSource::Streamed {
+        return contradicts(
+            &p.observed,
+            &p.starts,
+            &line.starts,
+            timing.ratio,
+            timing.offset_ms,
+        );
+    }
+    let Some((probs, observed, _)) = heard_copy(playback) else {
+        return false;
+    };
+    let spoken = line.spoken.clone();
+    let committed = Verdict::Fixed {
+        ratio: timing.ratio,
+        offset_ms: timing.offset_ms,
+    };
+    mq_rt::spawn_blocking(move || {
+        audio::contradicted(&audio::Heard::new(&probs, &observed), &spoken, committed)
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// The verdict on what a growing reference holds now: the whole-file rule
@@ -2194,11 +2444,6 @@ fn verdict_line(
         }
         None => tracing::info!("subtitle timing: {word} ({source})"),
     }
-}
-
-/// A growing reference nothing feeds (yet): lines wait on it.
-pub(crate) fn unfed(source: PartialSource) -> tokio::sync::watch::Receiver<Partial> {
-    tokio::sync::watch::channel(Partial::new(source)).1
 }
 
 /// A route id: decimal, no sign, no leading zero.
@@ -3709,6 +3954,7 @@ mod tests {
             track: "a".into(),
             starts,
             spans: Vec::new(),
+            spoken: Vec::new(),
         };
         let playback = bare_playback();
         let weak = Arc::downgrade(&playback);

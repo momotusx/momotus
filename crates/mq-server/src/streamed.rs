@@ -4,7 +4,7 @@
 //! sits on every body `serve` answers with, from the first byte of the
 //! play; it never waits and makes no request of its own.
 
-use crate::{Partial, PartialSource, Playback, Playhead, Reference, count, pick_picture, unfed};
+use crate::{Partial, PartialSource, Playback, Playhead, Reference, count, pick_picture};
 use axum::body::Body;
 use axum::response::Response;
 use bytes::Bytes;
@@ -301,7 +301,7 @@ impl Feed {
         let handed = playback.timing.reference.send_if_modified(|r| {
             let ours = matches!(r, Reference::Growing(rx) if rx.same_channel(&mine));
             if ours {
-                *r = Reference::Growing(unfed(PartialSource::Audio));
+                *r = Reference::Growing(playback.timing.audio.tx.subscribe());
             }
             ours
         });
