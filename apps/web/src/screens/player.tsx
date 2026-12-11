@@ -853,7 +853,7 @@ function PlayerPage(props: {
   const report = () => {
     const p = playback();
     if (!p || duration() <= 0) return;
-    void p.command({ type: "progress", positionMs: Math.round(engine.position() * 1000), durationMs: Math.round(duration() * 1000), paused: paused() });
+    void p.command({ type: "progress", positionMs: Math.round(engine.position() * 1000), durationMs: Math.round(duration() * 1000), paused: paused(), rate: rate() });
   };
 
   // The subtitle timing listens to the sound being played while the core asks (audio/speech-tap.ts), and the core's

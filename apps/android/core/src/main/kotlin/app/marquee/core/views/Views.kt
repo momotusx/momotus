@@ -518,6 +518,8 @@ class PlaybackView(
         paused: Boolean = false,
         /** What the player saw since it last said (plans/telemetry-v2-2026-12-13.md 2.2). */
         telemetry: JsonObject? = null,
+        /** The speed it plays at (1 is normal): the subtitle timing's clock runs at it. */
+        rate: Float? = null,
     ) {
         if (positionMs < 0 || durationMs <= 0) return
         post(
@@ -526,6 +528,7 @@ class PlaybackView(
                 put("durationMs", durationMs)
                 put("paused", paused)
                 if (telemetry != null) put("telemetry", telemetry)
+                rate?.let { put("rate", it) }
             },
         )
     }
