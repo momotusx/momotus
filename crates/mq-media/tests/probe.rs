@@ -765,6 +765,43 @@ async fn mp4_text_with_an_unread_edit_list_is_refused() {
     );
 }
 
+/// Code review r2: an `edts` whose header cannot be read may hold an
+/// edit list, so the track is refused rather than read as having none:
+/// here the text track's last box starts on a cache block that times out.
+#[tokio::test]
+async fn mp4_text_whose_boxes_were_not_all_read_is_refused() {
+    let rate = 0x1_0000;
+    let edits = [(600 * 2, -1, rate), (600 * 61, 0, rate)];
+    let data = mp4_text(&alternating(), 1_000, &edits, false);
+    let ftyp = 20;
+    let edts = data.windows(4).rposition(|w| w == b"edts").unwrap() - 4;
+    let block = 64 * 1024;
+    let mut pad = (block - edts % block) % block;
+    if pad < 8 {
+        pad += block;
+    }
+    let free = bx(b"free", &vec![0; pad - 8]);
+    let data = [&data[..ftyp], &free, &data[ftyp..]].concat();
+    let from = (edts + pad) as u64;
+    assert_eq!(from % block as u64, 0);
+    assert_eq!(&data[from as usize + 4..from as usize + 8], b"edts");
+    let reader = Cut {
+        inner: mem(&data),
+        from,
+    };
+    let probed = run(&reader).await;
+    let found = subtitle_reference(&reader, &probed, &CancellationToken::new()).await;
+    assert_eq!(found, Err(ReferenceReason::Mp4EditListUnsupported));
+    // Read in full, the same file times its lines 2 s late.
+    let whole = mem(&data);
+    let probed = run(&whole).await;
+    let want: Vec<u32> = (0..30).map(|i| 3_000 + i * 2_000).collect();
+    assert_eq!(
+        subtitle_reference(&whole, &probed, &CancellationToken::new()).await,
+        Ok(InFile::Mp4(want))
+    );
+}
+
 fn hvcc(profile: u8, level: u8, bit_depth: u8, avg_fps_x256: u16) -> Vec<u8> {
     let mut c = vec![
         1, profile, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, level, 0xF0, 0, 0xFC,
