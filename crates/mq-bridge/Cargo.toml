@@ -29,6 +29,8 @@ futures-util = "0.3"
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+# The `speech` op's PCM (plans/2026-12-11-subtitle-timing-v2.md decision 11).
+base64 = "0.22"
 # The bridge binary's subscriber: the error reports' layer (plans/error-reports.md 6.1).
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 
@@ -48,7 +50,6 @@ tokio-tungstenite = "0.28"
 mq-sync-server = { path = "../mq-sync-server" }
 # The relay's mock provider (mq-sync-server/tests/support/mock_oidc.rs).
 ring = "0.17"
-base64 = "0.22"
 hmac = "0.13"
 sha2 = "0.11"
 hex = "0.4"

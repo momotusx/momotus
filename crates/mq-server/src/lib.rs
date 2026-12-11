@@ -28,10 +28,12 @@ mod store;
 // webOS uses only its detection: the player fetches a playlist itself.
 mod align;
 mod anchor;
+pub mod audio;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 mod manifest;
 #[cfg(all(target_arch = "wasm32", feature = "selftest"))]
 mod selftest;
+pub mod speech;
 mod subtitles;
 #[cfg(all(test, feature = "torrent"))]
 #[allow(dead_code)]

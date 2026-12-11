@@ -45,6 +45,7 @@ pub use crate::trakt::{
 pub use crate::zap::{Dial, ZapMiss, ZapPick};
 pub use mq_debrid::StoreId;
 pub use mq_import::Endpoints as StremioEndpoints;
+pub use mq_server::speech;
 pub use mq_tracking::trakt::{Hosts as TraktHosts, TraktRecord};
 pub use views::addon_catalog::{
     AddonCatalogSnapshot, AddonCatalogView, AddonList, CINEMETA, Configuration, Installed,

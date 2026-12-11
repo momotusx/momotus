@@ -431,6 +431,19 @@ async fn versions_then_playback_then_progress() {
             .await;
         assert_eq!(next(&mut rx).await["ok"], true);
     }
+    // `speech` (one second of silence) reaches the playback's timeline; a
+    // channel that is not the downmix is refused.
+    let pcm = "AAAA".repeat(16_000 * 2 / 3);
+    session
+        .handle_text(&request(json!({"id": 49, "op": "command", "sub": playback,
+            "command": {"type": "speech", "gen": 1, "track": "1", "atMs": 30000, "channel": "downmix", "pcm": pcm}})))
+        .await;
+    assert_eq!(next(&mut rx).await["ok"], true);
+    session
+        .handle_text(&request(json!({"id": 50, "op": "command", "sub": playback,
+            "command": {"type": "speech", "gen": 1, "track": "1", "atMs": 31000, "channel": "centre", "pcm": pcm}})))
+        .await;
+    assert_eq!(next(&mut rx).await["ok"], false);
     // A failOver about a source already given up on leaves this one playing.
     let gone = ready["attempt"].as_u64().unwrap() - 1;
     session
