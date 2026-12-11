@@ -69,27 +69,29 @@ pub struct Blocks {
     /// Subtitle tracks of a codec in [`WITH_CLEARS`]: only their shows count.
     with_clears: BTreeSet<u64>,
     /// Offsets where a level-1 element starts: from Cues, SeekHead and the
-    /// ends of elements read.
+    /// ends of elements read; none from the first cluster to the chain's
+    /// end, where every byte was read.
     known: BTreeSet<u64>,
     /// Where the first cluster starts, found by a walk from the head.
     first_cluster: Option<u64>,
     /// How far from the first cluster elements read end to end reach.
     chained: Option<u64>,
-    /// Level-1 elements read whole, by start: their ends.
+    /// Runs of level-1 elements read whole, each ending where the next
+    /// begins, merged: start to end. None the chain went past.
     read: BTreeMap<u64, u64>,
-    clusters: BTreeMap<u64, Seen>,
+    /// Clusters read whole.
+    clusters: usize,
+    /// The spans of the film (ms) the clusters read cover, merged.
+    covered: BTreeMap<u32, u32>,
+    /// Clusters read whose next cluster was not, by end offset, and those
+    /// whose previous one was not, by start: their times. A span reaches
+    /// the next cluster's time once both are read (see [`Blocks::observed`]).
+    ends: BTreeMap<u64, u32>,
+    heads: BTreeMap<u64, u32>,
     starts: BTreeMap<u64, BTreeSet<u32>>,
     runs: Vec<Run>,
     /// Bytes fed so far.
     fed: u64,
-}
-
-/// A cluster read whole: its time and its last block's, in ms.
-#[derive(Debug, Clone, Copy)]
-struct Seen {
-    time_ms: u32,
-    last_ms: u32,
-    end: u64,
 }
 
 /// Contiguous bytes being read: `buf` holds them from `base` to `next`
@@ -255,33 +257,19 @@ impl Blocks {
 
     /// Clusters read whole so far.
     pub fn clusters(&self) -> usize {
-        self.clusters.len()
+        self.clusters
     }
 
     /// The spans of the film (ms) whose clusters were read whole: a cluster
     /// covers its time up to the next cluster's when the next one follows
     /// it byte for byte and was read too, else up to its last block.
     pub fn observed(&self) -> Vec<(u32, u32)> {
-        let mut spans: Vec<(u32, u32)> = self
-            .clusters
-            .values()
-            .map(|seen| {
-                let end = match self.clusters.get(&seen.end) {
-                    Some(next) if next.time_ms > seen.time_ms => next.time_ms,
-                    _ => seen.last_ms.saturating_add(1),
-                };
-                (seen.time_ms, end)
-            })
-            .collect();
-        spans.sort_unstable();
-        let mut out: Vec<(u32, u32)> = Vec::with_capacity(spans.len());
-        for (a, b) in spans {
-            match out.last_mut() {
-                Some(last) if a <= last.1 => last.1 = last.1.max(b),
-                _ => out.push((a, b)),
-            }
-        }
-        out
+        self.covered.iter().map(|(&a, &b)| (a, b)).collect()
+    }
+
+    /// How long the spans of [`Blocks::observed`] are together, in ms.
+    pub fn observed_ms(&self) -> u64 {
+        self.covered.iter().map(|(&a, &b)| u64::from(b - a)).sum()
     }
 
     /// Every byte from the first cluster to the end of the segment was read
@@ -297,14 +285,54 @@ impl Blocks {
     }
 
     /// Carries the chain from the first cluster on over elements read.
+    /// Runs read behind the chain and offsets known there are dropped:
+    /// nothing is left to find in them.
     fn chain(&mut self) {
-        let Some(mut at) = self.chained.or(self.first_cluster) else {
+        let (Some(first), Some(mut at)) = (self.first_cluster, self.chained.or(self.first_cluster))
+        else {
             return;
         };
-        while let Some(&next) = self.read.get(&at) {
-            at = next;
+        // A run holding `at` reaches its end: `at` is an element boundary,
+        // and from it to the run's end every element was read.
+        while let Some((&start, &end)) = self.read.range(..=at).next_back() {
+            self.read.remove(&start);
+            at = at.max(end);
         }
         self.chained = Some(at);
+        let behind: Vec<u64> = self.known.range(first..at).copied().collect();
+        for k in behind {
+            self.known.remove(&k);
+        }
+    }
+
+    /// Bytes from `start` to `end` were read before: behind the chain, or
+    /// in a run read.
+    fn read_before(&self, start: u64, end: u64) -> bool {
+        let chained = matches!((self.first_cluster, self.chained), (Some(f), Some(c)) if f <= start && end <= c);
+        chained
+            || self
+                .read
+                .range(..=start)
+                .next_back()
+                .is_some_and(|(_, &e)| end <= e)
+    }
+
+    /// Adds `[a, b)` to the spans covered, merging those it meets.
+    fn cover(&mut self, mut a: u32, mut b: u32) {
+        if a >= b {
+            return;
+        }
+        if let Some((&s, &e)) = self.covered.range(..=a).next_back()
+            && e >= a
+        {
+            self.covered.remove(&s);
+            (a, b) = (s, b.max(e));
+        }
+        while let Some((&s, &e)) = self.covered.range(a..=b).next() {
+            self.covered.remove(&s);
+            b = b.max(e);
+        }
+        self.covered.insert(a, b);
     }
 
     fn read_run(&mut self, run: &mut Run) {
@@ -591,28 +619,61 @@ impl Blocks {
         let (Some(time_ms), Some(last_ms)) = (ms(0), ms(open.last.max(0))) else {
             return;
         };
+        if self.read_before(open.start, open.end) {
+            return;
+        }
         for (track, rel) in open.blocks {
             if let Some(at) = ms(rel) {
                 self.starts.entry(track).or_default().insert(at);
             }
         }
-        self.clusters.insert(
-            open.start,
-            Seen {
-                time_ms,
-                last_ms,
-                end: open.end,
-            },
-        );
+        self.clusters += 1;
+        // A cluster covers its time up to the next cluster's when the next
+        // one follows it byte for byte and was read too, else up to its
+        // last block.
+        self.cover(time_ms, last_ms.saturating_add(1));
+        match self.ends.remove(&open.start) {
+            Some(before) => self.cover(before, time_ms),
+            None => {
+                self.heads.insert(open.start, time_ms);
+            }
+        }
+        match self.heads.remove(&open.end) {
+            Some(next) => self.cover(time_ms, next),
+            None => {
+                self.ends.insert(open.end, time_ms);
+            }
+        }
         self.finished(open.start, open.end);
     }
 
     fn finished(&mut self, start: u64, end: u64) {
-        self.read.insert(start, end);
-        self.known.insert(end);
         if self.chained == Some(start) {
+            self.chained = Some(end);
             self.chain();
+        } else if self.chained.is_none_or(|c| end > c) {
+            self.remember(start, end);
         }
+        if self.chained.is_none_or(|c| end >= c) {
+            self.known.insert(end);
+        }
+    }
+
+    /// Adds an element read to the runs, joined to those it touches.
+    fn remember(&mut self, mut start: u64, mut end: u64) {
+        if let Some((&s, &e)) = self.read.range(..=start).next_back() {
+            if end <= e {
+                return;
+            }
+            if e == start {
+                self.read.remove(&s);
+                start = s;
+            }
+        }
+        if let Some(e) = self.read.remove(&end) {
+            end = e;
+        }
+        self.read.insert(start, end);
     }
 
     fn past_segment(&self, at: u64) -> bool {
@@ -1059,6 +1120,29 @@ mod tests {
         }
         assert!(held(&blocks) < 1 << 16, "{} bytes held", held(&blocks));
         assert_eq!(blocks.clusters(), 0);
+    }
+
+    /// Bytes served again (a seek back, a second connection) count once.
+    #[test]
+    fn bytes_served_twice_count_once() {
+        let (bytes, offsets) = file(10, &lines(), true);
+        let (c2, c5) = (offsets[2] as usize, offsets[5] as usize);
+        let mut blocks = fed(&bytes, &[]);
+        let (clusters, observed) = (blocks.clusters(), blocks.observed());
+        blocks.feed(c2 as u64, &bytes[c2..c5]);
+        assert_eq!(blocks.clusters(), clusters);
+        assert_eq!(blocks.observed(), observed);
+        // Before the chain reached them, too.
+        let mut blocks = Blocks::new();
+        blocks.feed(c2 as u64, &bytes[c2..]);
+        blocks.feed(c2 as u64, &bytes[c2..c5]);
+        assert_eq!(blocks.clusters(), 0, "no head: nothing counts");
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes[..offsets[0] as usize]);
+        blocks.feed(c2 as u64, &bytes[c2..]);
+        let read = blocks.clusters();
+        blocks.feed(c2 as u64, &bytes[c2..c5]);
+        assert_eq!((read, blocks.clusters()), (8, 8));
     }
 
     #[test]

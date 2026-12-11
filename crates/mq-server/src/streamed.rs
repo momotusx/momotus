@@ -25,12 +25,13 @@ const PLAYING_MAX_MS: u64 = 45 * 60_000;
 const OBSERVED_MAX_MS: u64 = 30 * 60_000;
 /// A step between two progress reports counts as played up to this long.
 const STEP_MAX_MS: u64 = 15_000;
-/// The reference is rebuilt (a walk of every cluster read) once this many
-/// more subtitle blocks or clusters were read, or the file became
-/// complete; never per chunk, so a long play in small clusters costs a
-/// bounded number of walks. A line is decided again every ten lines.
+/// The reference is rebuilt (a walk of the starts and the spans read) once
+/// this many more subtitle blocks or this much more film was read, or the
+/// file became complete; never per chunk or per cluster, so a long play in
+/// small clusters costs as many walks as a play in large ones. A line is
+/// decided again every ten lines.
 const REPUBLISH_LINES: usize = 10;
-const REPUBLISH_CLUSTERS: usize = 64;
+const REPUBLISH_OBSERVED_MS: u64 = 60_000;
 
 pub(crate) type Tracks = (Vec<SubtitleTrack>, Vec<SubtitleCodec>);
 
@@ -188,8 +189,8 @@ async fn read(
 struct Feed {
     tx: watch::Sender<Partial>,
     tracks: Arc<Tracks>,
-    /// Subtitle blocks, clusters and completeness at the last rebuild.
-    mark: Option<(usize, usize, bool)>,
+    /// Subtitle blocks, film read (ms) and completeness at the last rebuild.
+    mark: Option<(usize, u64, bool)>,
     playing_ms: u64,
     last: Option<Playhead>,
 }
@@ -213,13 +214,13 @@ impl Feed {
 
     /// What the blocks hold now, once enough more was read.
     fn publish(&mut self, blocks: &Blocks) {
-        let now = (blocks.lines(), blocks.clusters(), blocks.complete());
+        let now = (blocks.lines(), blocks.observed_ms(), blocks.complete());
         let due = match self.mark {
-            None => now.1 > 0,
-            Some((lines, clusters, complete)) => {
+            None => blocks.clusters() > 0,
+            Some((lines, observed, complete)) => {
                 now.2 != complete
                     || now.0 >= lines + REPUBLISH_LINES
-                    || now.1 >= clusters + REPUBLISH_CLUSTERS
+                    || now.1 >= observed + REPUBLISH_OBSERVED_MS
             }
         };
         if !due {
@@ -333,13 +334,19 @@ mod tests {
     /// A Matroska file of `clusters` one-second clusters with a subtitle
     /// block (track 1) in every fifth.
     fn film(clusters: u32) -> Vec<u8> {
+        film_of(clusters, 1_000)
+    }
+
+    /// `clusters` clusters of `step` ms each, a subtitle block (track 1)
+    /// every 5 s.
+    fn film_of(clusters: u32, step: u32) -> Vec<u8> {
         let info = el(0x1549_A966, &uint(0x2A_D7B1, 1_000_000));
         let entry = [uint(0xD7, 1), uint(0x83, 0x11), el(0x86, b"S_TEXT/UTF8")].concat();
         let tracks = el(0x1654_AE6B, &el(0xAE, &entry));
         let mut segment = [info, tracks].concat();
         for c in 0..clusters {
-            let mut kids = uint(0xE7, u64::from(c) * 1_000);
-            if c % 5 == 0 {
+            let mut kids = uint(0xE7, u64::from(c * step));
+            if c % (5_000 / step) == 0 {
                 kids.extend(el(0xA3, &[0x81, 0x01, 0x00, 0x80, b'x']));
             }
             segment.extend(el(0x1F43_B675, &kids));
@@ -351,14 +358,43 @@ mod tests {
         .concat()
     }
 
-    /// A three-hour play in one-second clusters, served in chunks of about
-    /// one cluster each, as a slow or seeking player gives them: the reader
-    /// rebuilds its reference a bounded number of times, each a bounded
-    /// walk, and asking whether the file is complete costs nothing.
+    /// Bytes allocated and not freed on this thread, for the long play's
+    /// memory.
+    struct Counting;
+
+    thread_local! {
+        static LIVE: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    }
+
+    // SAFETY: every call goes to the system allocator unchanged; the count
+    // is a thread-local cell with no destructor.
+    unsafe impl std::alloc::GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+            let _ = LIVE.try_with(|l| l.set(l.get() + layout.size() as isize));
+            // SAFETY: the caller's layout, as given.
+            unsafe { std::alloc::System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+            let _ = LIVE.try_with(|l| l.set(l.get() - layout.size() as isize));
+            // SAFETY: allocated above with this layout.
+            unsafe { std::alloc::System.dealloc(ptr, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    /// A three-hour play in 100 ms clusters, served in chunks of about one
+    /// cluster each, as a slow or seeking player gives them (code review
+    /// r1 #4 and r2): the reader keeps the subtitle starts and the merged
+    /// spans read, not a record per cluster, and rebuilds its reference a
+    /// number of times set by the lines and the film's length, not by how
+    /// small its clusters are, each rebuild a walk of those alone.
     #[test]
-    fn a_long_play_in_small_clusters_rebuilds_the_reference_boundedly() {
-        let clusters = 3 * 3_600;
-        let bytes = film(clusters);
+    fn a_long_play_in_small_clusters_holds_and_rebuilds_boundedly() {
+        let (clusters, step) = (3 * 36_000, 100);
+        let bytes = film_of(clusters, step);
         let track = SubtitleTrack {
             number: Some(1),
             codec: mq_media::Field::new(SubtitleCodec::Srt, mq_media::Provenance::ContainerHeader),
@@ -373,23 +409,33 @@ mod tests {
             last: None,
         };
         let mut blocks = Blocks::new();
-        let (mut rebuilt, mut slowest) = (0usize, std::time::Duration::ZERO);
+        let before = LIVE.with(std::cell::Cell::get);
+        let (mut rebuilt, mut spent) = (0usize, std::time::Duration::ZERO);
         for (i, chunk) in bytes.chunks(40).enumerate() {
             blocks.feed((i * 40) as u64, chunk);
             let begun = std::time::Instant::now();
             feed.publish(&blocks);
-            slowest = slowest.max(begun.elapsed());
+            spent += begun.elapsed();
             if rx.has_changed().unwrap() {
                 rx.borrow_and_update();
                 rebuilt += 1;
             }
         }
+        let held = LIVE.with(std::cell::Cell::get) - before;
         let p = rx.borrow().clone();
         assert!(p.complete);
-        assert_eq!(p.starts.len(), clusters as usize / 5);
-        let lines = clusters as usize / 5;
-        let bound = lines / REPUBLISH_LINES + clusters as usize / REPUBLISH_CLUSTERS + 2;
+        let lines = (clusters * step / 5_000) as usize;
+        assert_eq!(p.starts.len(), lines);
+        let film_ms = u64::from(clusters * step);
+        let bound = lines / REPUBLISH_LINES + (film_ms / REPUBLISH_OBSERVED_MS) as usize + 2;
         assert!(rebuilt <= bound, "{rebuilt} rebuilds, bound {bound}");
+        // The starts (a set in the parser, a list in the reference) and a
+        // few spans; a record per cluster would be megabytes.
+        assert!(held < 256 << 10, "{held} bytes held after the play");
+        assert!(
+            spent < std::time::Duration::from_secs(2),
+            "publishing took {spent:?}"
+        );
         let begun = std::time::Instant::now();
         for _ in 0..10_000 {
             assert!(blocks.complete());
@@ -399,7 +445,9 @@ mod tests {
             asked < std::time::Duration::from_millis(100),
             "10000 completeness checks took {asked:?}"
         );
-        eprintln!("{rebuilt} rebuilds (bound {bound}), slowest {slowest:?}, checks {asked:?}");
+        eprintln!(
+            "{rebuilt} rebuilds (bound {bound}), publishing {spent:?}, {held} bytes held, checks {asked:?}"
+        );
     }
 
     /// Code review r1: the reader lets go of its parser and channel once
