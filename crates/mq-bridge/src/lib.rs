@@ -4072,11 +4072,17 @@ fn speech_op(command: &Value) -> Result<mq_runtime::speech::Op, String> {
         .get("atMs")
         .and_then(Value::as_u64)
         .ok_or("atMs missing")?;
+    let too_long = || "pcm is not 16-bit samples of at most 2 s".to_owned();
+    let pcm = param(command, "pcm")?;
+    // Refused before decoding: no buffer for an oversized chunk.
+    if pcm.len() > MAX_SPEECH_BYTES.div_ceil(3) * 4 {
+        return Err(too_long());
+    }
     let bytes = base64::engine::general_purpose::STANDARD
-        .decode(param(command, "pcm")?)
+        .decode(pcm)
         .map_err(|_| "pcm is not base64")?;
     if bytes.len() % 2 != 0 || bytes.len() > MAX_SPEECH_BYTES {
-        return Err("pcm is not 16-bit samples of at most 2 s".into());
+        return Err(too_long());
     }
     let pcm = bytes
         .as_chunks::<2>()
@@ -5534,6 +5540,13 @@ mod speech_op {
         let sized = |bytes| json!({"gen": 1, "track": "a1", "atMs": 0, "channel": "downmix", "pcm": pcm(bytes)});
         assert!(speech_op(&sized(MAX_SPEECH_BYTES - 4)).is_ok());
         assert!(speech_op(&sized(MAX_SPEECH_BYTES + 2)).is_err());
+        // Too long to be 2 s is refused before decoding, whatever it holds.
+        let long = "!".repeat(MAX_SPEECH_BYTES.div_ceil(3) * 4 + 1);
+        let long = json!({"gen": 1, "track": "a1", "atMs": 0, "channel": "downmix", "pcm": long});
+        assert_eq!(
+            speech_op(&long),
+            Err("pcm is not 16-bit samples of at most 2 s".into())
+        );
         assert!(
             speech_op(&json!({"track": "a1", "reset": true})).is_err(),
             "gen missing"
