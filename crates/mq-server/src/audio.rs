@@ -629,6 +629,61 @@ mod tests {
         Verdict::Fixed { ratio, offset_ms }
     }
 
+    /// Code review r2 (r1 #10's remainder): the peak search scores each
+    /// offset on the cues it covers, so coverage differs between offsets
+    /// most where observed audio comes in short runs. Over runs of 20 to
+    /// 60 s, weak speech and a loose subtitle (40% of lines missing, the
+    /// rest padded, a third more that are not spoken), the best map is the
+    /// true one and no verdict is wrong; an unrelated subtitle is never
+    /// fixed. Only the rescoring of the maps compared uses common support.
+    #[test]
+    fn short_observed_runs_never_move_the_peak() {
+        for seed in 0..20u64 {
+            let speech = film(40, seed);
+            let mut r = Lcg(seed + 99);
+            let p: Vec<u8> = probs(&speech, 40, seed + 1_000)
+                .into_iter()
+                .map(|v| match v {
+                    150.. => 70 + r.below(110) as u8,
+                    _ => r.below(120) as u8,
+                })
+                .collect();
+            let (mut observed, mut f) = (vec![false; p.len()], 0usize);
+            while f < p.len() {
+                let len = 2_000 + r.below(4_000) as usize;
+                observed[f..(f + len).min(p.len())].fill(true);
+                f += len + 1_000 + r.below(8_000) as usize;
+            }
+            let h = Heard::new(&p, &observed);
+            for off in [-45_000i64, -7_000, 2_350, 30_000] {
+                let mut cues = Vec::new();
+                for (s, e) in moved(&speech, 1.0, off) {
+                    if r.below(10) < 6 {
+                        let (early, late) = (r.below(600), r.below(900));
+                        cues.push((s.saturating_sub(early), e + late));
+                    }
+                }
+                for _ in 0..cues.len() / 3 {
+                    let t = r.below(40 * MIN);
+                    cues.push((t, t + 1_000 + r.below(2_000)));
+                }
+                cues.sort_unstable();
+                let m = measure(&h, &cues, None).unwrap();
+                let near = |found: i64| (found - off).abs() <= AUDIO_FITS_MS;
+                assert!(near(m.offset_ms - LAG_MS), "seed {seed} off {off}: {m:?}");
+                match assess(&h, &cues, None).verdict {
+                    Verdict::Unsure => {}
+                    Verdict::Fixed { offset_ms, .. } => {
+                        assert!(near(offset_ms.into()), "seed {seed} off {off}: {offset_ms}");
+                    }
+                    Verdict::Fits => panic!("seed {seed} off {off}: fits"),
+                }
+            }
+            let unrelated = film(40, seed + 500);
+            assert_eq!(assess(&h, &unrelated, None).verdict, Verdict::Unsure);
+        }
+    }
+
     #[test]
     fn spoken_cues_drop_markup_merge_and_cap() {
         let vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello\n\n\
