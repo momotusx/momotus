@@ -18,6 +18,12 @@ const SIMPLE_BLOCK: u32 = 0xA3;
 const BLOCK_GROUP: u32 = 0xA0;
 const BLOCK: u32 = 0xA1;
 const SUBTITLE_TRACK: u64 = 0x11;
+/// Picture codecs whose clears and palette fades are blocks too, and the
+/// smallest payload of a block that shows a picture: shows are 200 bytes
+/// or more, clears 25 to 37, fades 45 to 49 (plans/2026-12-11-subtitle-
+/// timing-v2.md 8.5). VobSub blocks are shows only and all count.
+const WITH_CLEARS: [&[u8]; 2] = [b"S_HDMV/PGS", b"S_DVBSUB"];
+const SHOW_MIN: u64 = 100;
 /// The level-1 elements a walk steps over (RFC 9559 5.1), with EBML Void
 /// and CRC-32; any other ID at a level-1 position means the walk is lost.
 const LEVEL_1: [u32; 10] = [
@@ -53,6 +59,8 @@ pub struct Blocks {
     segment: Option<(u64, Option<u64>)>,
     scale_ns: Option<u64>,
     subtitles: BTreeSet<u64>,
+    /// Subtitle tracks of a codec in [`WITH_CLEARS`]: only their shows count.
+    with_clears: BTreeSet<u64>,
     /// Offsets where a level-1 element starts: from Cues, SeekHead and the
     /// ends of elements read.
     known: BTreeSet<u64>,
@@ -202,6 +210,17 @@ impl Blocks {
         run.append(&bytes[(run.next - pos) as usize..]);
         self.read_run(&mut run);
         self.runs.push(run);
+    }
+
+    /// Every subtitle block start in a whole file's `bytes`, by track
+    /// number, as the served bytes would give them (shows only for PGS and
+    /// DVB): for benches over real muxes.
+    pub fn starts_in(bytes: &[u8]) -> Vec<(u64, Vec<u32>)> {
+        let mut blocks = Self::new();
+        for (i, chunk) in bytes.chunks(1 << 16).enumerate() {
+            blocks.feed((i << 16) as u64, chunk);
+        }
+        blocks.starts()
     }
 
     /// The subtitle tracks' block starts so far, in ms, by track number.
@@ -428,6 +447,12 @@ impl Blocks {
                 && let Some(number) = number
             {
                 self.subtitles.insert(number);
+                let codec = child(entry, mkv::CODEC_ID)
+                    .and_then(|c| c.split(|&b| b == 0).next())
+                    .unwrap_or_default();
+                if WITH_CLEARS.contains(&codec) {
+                    self.with_clears.insert(number);
+                }
             }
         }
     }
@@ -489,9 +514,11 @@ impl Blocks {
                     };
                     if h.id == TIMESTAMP {
                         open.time = uint(b);
-                    } else if let Some((track, time)) = block_head(b) {
+                    } else if let Some((track, time, head)) = block_head(b) {
                         open.last = open.last.max(time);
-                        if self.subtitles.contains(&track) {
+                        let payload = (end - body).saturating_sub(head);
+                        let shows = !self.with_clears.contains(&track) || payload >= SHOW_MIN;
+                        if self.subtitles.contains(&track) && shows {
                             open.blocks.push((track, time));
                         }
                     }
@@ -555,8 +582,9 @@ impl Blocks {
     }
 }
 
-/// A Block or SimpleBlock's track number and time relative to its cluster.
-fn block_head(b: &[u8]) -> Option<(u64, i64)> {
+/// A Block or SimpleBlock's track number, time relative to its cluster,
+/// and the length of that head (the track, the time and the flags byte).
+fn block_head(b: &[u8]) -> Option<(u64, i64, u64)> {
     let first = *b.first()?;
     let len = first.leading_zeros() as usize + 1;
     if len > 8 {
@@ -569,7 +597,7 @@ fn block_head(b: &[u8]) -> Option<(u64, i64)> {
             v << 8 | u64::from(x)
         });
     let time = i16::from_be_bytes(b.get(len..len + 2)?.try_into().ok()?);
-    Some((track, i64::from(time)))
+    Some((track, i64::from(time), len as u64 + 3))
 }
 
 #[cfg(test)]
@@ -604,17 +632,30 @@ mod tests {
     /// ones as SimpleBlocks, the odd ones in BlockGroups. Returns the bytes
     /// and each cluster's offset.
     pub(crate) fn file(clusters: u32, lines: &[u32], cues: bool) -> (Vec<u8>, Vec<u64>) {
+        let lines: Vec<(u32, usize)> = lines.iter().map(|&l| (l, 8)).collect();
+        file_of(clusters, &lines, cues, b"")
+    }
+
+    /// `file` with subtitle track 2 of `codec` (none when empty) and each
+    /// block's time and payload size.
+    fn file_of(
+        clusters: u32,
+        lines: &[(u32, usize)],
+        cues: bool,
+        codec: &[u8],
+    ) -> (Vec<u8>, Vec<u64>) {
         let ebml = el(EBML, &el(0x4282, b"matroska"));
         let info = el(INFO, &uint_el(TIMESTAMP_SCALE, 1_000_000));
         let entry = |n: u64, kind: u64| {
-            el(
-                mkv::TRACK_ENTRY,
-                &[
-                    uint_el(mkv::TRACK_NUMBER, n),
-                    uint_el(mkv::TRACK_TYPE, kind),
-                ]
-                .concat(),
-            )
+            let mut fields = [
+                uint_el(mkv::TRACK_NUMBER, n),
+                uint_el(mkv::TRACK_TYPE, kind),
+            ]
+            .concat();
+            if kind == SUBTITLE_TRACK && !codec.is_empty() {
+                fields.extend(el(mkv::CODEC_ID, codec));
+            }
+            el(mkv::TRACK_ENTRY, &fields)
         };
         let tracks = el(TRACKS, &[entry(1, 1), entry(2, SUBTITLE_TRACK)].concat());
         let mut body: Vec<Vec<u8>> = Vec::new();
@@ -624,9 +665,9 @@ mod tests {
             for f in 0..5 {
                 kids.extend(el(SIMPLE_BLOCK, &block(1, (f * 1_000) as i16, 60)));
             }
-            for (i, &l) in lines.iter().enumerate() {
+            for (i, &(l, payload)) in lines.iter().enumerate() {
                 if (time..time + 5_000).contains(&l) {
-                    let b = block(2, (l - time) as i16, 8);
+                    let b = block(2, (l - time) as i16, payload);
                     kids.extend(if i % 2 == 0 {
                         el(SIMPLE_BLOCK, &b)
                     } else {
@@ -698,6 +739,37 @@ mod tests {
         blocks
     }
 
+    /// Plans/2026-12-11-subtitle-timing-v2.md 8.5: of a PGS or DVB track
+    /// only the shows count (a payload of 100 bytes or more), never its
+    /// clears (25 to 37) or palette fades (45 to 49); VobSub keeps every
+    /// block. The whole-file reader gives the same.
+    #[test]
+    fn picture_tracks_with_clears_give_only_their_shows() {
+        let shows: Vec<u32> = (0..12).map(|i| 1_000 + i * 7_000).collect();
+        let mut events: Vec<(u32, usize)> = Vec::new();
+        for (i, &show) in shows.iter().enumerate() {
+            events.push((show, 200 + i * 50));
+            events.push((show + 600, 45 + i % 5));
+            events.push((show + 2_500, 25 + i % 13));
+        }
+        events.push((90_000, 99));
+        events.push((95_000, 100));
+        events.sort_unstable();
+        let shows: Vec<u32> = shows.into_iter().chain([95_000]).collect();
+        let all: Vec<u32> = events.iter().map(|&(t, _)| t).collect();
+        for (codec, want) in [
+            (&b"S_HDMV/PGS"[..], &shows),
+            (b"S_DVBSUB\0", &shows),
+            (b"S_VOBSUB", &all),
+        ] {
+            let (bytes, _) = file_of(20, &events, true, codec);
+            let blocks = fed(&bytes, &[]);
+            let name = String::from_utf8_lossy(codec);
+            assert_eq!(blocks.starts(), vec![(2, want.clone())], "{name}");
+            assert_eq!(Blocks::starts_in(&bytes), blocks.starts(), "{name}");
+        }
+    }
+
     #[test]
     fn a_whole_file_gives_every_subtitle_start_and_is_complete() {
         let (bytes, _) = file(20, &lines(), true);
@@ -744,6 +816,28 @@ mod tests {
         assert_eq!(blocks.starts(), vec![(2, after)]);
         assert_eq!(blocks.observed(), vec![(25_000, 99_001)]);
         assert!(!blocks.complete());
+    }
+
+    #[test]
+    fn a_cluster_id_in_a_payload_without_a_timestamp_child_is_not_synced_on() {
+        let (mut bytes, offsets) = file(20, &lines(), false);
+        // In cluster 4's second video payload: a Cluster ID, a valid size,
+        // and one Void child that fills it exactly, over cluster 5's start.
+        let at = offsets[4] as usize + 115;
+        let end = offsets[6] as usize;
+        let size = |n: usize| [&[0x01u8][..], &(n as u64).to_be_bytes()[1..]].concat();
+        let fake = [
+            &CLUSTER.to_be_bytes()[..],
+            &size(end - at - 12),
+            &[0xEC],
+            &size(end - at - 21),
+        ]
+        .concat();
+        bytes[at..at + fake.len()].copy_from_slice(&fake);
+        let from = offsets[4] as usize + 40;
+        let mut blocks = Blocks::new();
+        blocks.feed(from as u64, &bytes[from..]);
+        assert_eq!(blocks.observed(), vec![(25_000, 99_001)]);
     }
 
     #[test]
