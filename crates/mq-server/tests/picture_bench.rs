@@ -7,6 +7,9 @@
 //! `pick_picture`, `Anchor`) and every row is decided against it, beside
 //! the text reference of the row's own film. Printed as
 //! `PIC<TAB>codec<TAB>muxer<TAB>film<TAB>row film<TAB>id<TAB>text<TAB>picture`.
+//! With `MQ_PICTURE_STREAMED` set, the pictures are read as streamed blocks
+//! read them from the served bytes (`Blocks::starts_in`, shows only for PGS
+//! and DVB) instead of from the Cues (section 8.5).
 
 use mq_media::{CancellationToken, FileRangeReader, InFile, ProbeBudget};
 use mq_server::{Anchor, Verdict, decide, line_starts, pick_picture, to_vtt};
@@ -37,7 +40,15 @@ async fn picture(path: &str) -> Result<(Anchor, usize), String> {
         max_time: Duration::from_secs(6),
     };
     let probe = mq_media::probe(&reader, budget, &cancel).await;
-    match mq_media::subtitle_reference(&reader, &probe, &cancel).await {
+    let found = if std::env::var_os("MQ_PICTURE_STREAMED").is_some() {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let starts = mq_media::Blocks::starts_in(&bytes);
+        mq_media::rank_reference(&probe.subtitles, &starts)
+            .ok_or(mq_media::ReferenceReason::TooFewLines)
+    } else {
+        mq_media::subtitle_reference(&reader, &probe, &cancel).await
+    };
+    match found {
         Ok(InFile::Pictures(pictures)) => {
             let lists: Vec<Vec<u32>> = pictures.into_iter().map(|p| p.starts).collect();
             let i = pick_picture(&lists).ok_or("pictures disagree")?;
