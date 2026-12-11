@@ -26,6 +26,12 @@ const PLAYING_MAX_MS: u64 = 45 * 60_000;
 const OBSERVED_MAX_MS: u64 = 30 * 60_000;
 /// A step between two progress reports counts as played up to this long.
 const STEP_MAX_MS: u64 = 15_000;
+/// The reference is rebuilt (a walk of every cluster read) once this many
+/// more subtitle blocks or clusters were read, or the file became
+/// complete; never per chunk, so a long play in small clusters costs a
+/// bounded number of walks. A line is decided again every ten lines.
+const REPUBLISH_LINES: usize = 10;
+const REPUBLISH_CLUSTERS: usize = 64;
 
 pub(crate) type Tracks = (Vec<SubtitleTrack>, Vec<SubtitleCodec>);
 
@@ -183,7 +189,8 @@ async fn read(
 struct Feed {
     tx: watch::Sender<Partial>,
     tracks: Arc<Tracks>,
-    clusters: Option<usize>,
+    /// Subtitle blocks, clusters and completeness at the last rebuild.
+    mark: Option<(usize, usize, bool)>,
     playing_ms: u64,
     last: Option<Playhead>,
 }
@@ -199,18 +206,27 @@ impl Feed {
         Some(Feed {
             tx,
             tracks,
-            clusters: None,
+            mark: None,
             playing_ms: 0,
             last: None,
         })
     }
 
-    /// What the blocks hold now, when another cluster was read.
+    /// What the blocks hold now, once enough more was read.
     fn publish(&mut self, blocks: &Blocks) {
-        if self.clusters == Some(blocks.clusters()) {
+        let now = (blocks.lines(), blocks.clusters(), blocks.complete());
+        let due = match self.mark {
+            None => now.1 > 0,
+            Some((lines, clusters, complete)) => {
+                now.2 != complete
+                    || now.0 >= lines + REPUBLISH_LINES
+                    || now.1 >= clusters + REPUBLISH_CLUSTERS
+            }
+        };
+        if !due {
             return;
         }
-        self.clusters = Some(blocks.clusters());
+        self.mark = Some(now);
         let (tracks, live) = &*self.tracks;
         let (starts, shadow) = reference(tracks, live, &blocks.starts());
         self.tx.send_replace(Partial {
@@ -296,5 +312,96 @@ impl Feed {
             count(&Arc::downgrade(&playback), why);
             tracing::info!("subtitle reference: audio ({why})");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn el(id: u32, body: &[u8]) -> Vec<u8> {
+        let id = id.to_be_bytes();
+        let skip = id.iter().position(|&b| b != 0).unwrap_or(3);
+        let mut out = id[skip..].to_vec();
+        out.push(0x01);
+        out.extend_from_slice(&(body.len() as u64).to_be_bytes()[1..]);
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn uint(id: u32, v: u64) -> Vec<u8> {
+        el(id, &v.to_be_bytes())
+    }
+
+    /// A Matroska file of `clusters` one-second clusters with a subtitle
+    /// block (track 1) in every fifth.
+    fn film(clusters: u32) -> Vec<u8> {
+        let info = el(0x1549_A966, &uint(0x2A_D7B1, 1_000_000));
+        let entry = [uint(0xD7, 1), uint(0x83, 0x11), el(0x86, b"S_TEXT/UTF8")].concat();
+        let tracks = el(0x1654_AE6B, &el(0xAE, &entry));
+        let mut segment = [info, tracks].concat();
+        for c in 0..clusters {
+            let mut kids = uint(0xE7, u64::from(c) * 1_000);
+            if c % 5 == 0 {
+                kids.extend(el(0xA3, &[0x81, 0x01, 0x00, 0x80, b'x']));
+            }
+            segment.extend(el(0x1F43_B675, &kids));
+        }
+        [
+            el(0x1A45_DFA3, &el(0x4282, b"matroska")),
+            el(0x1853_8067, &segment),
+        ]
+        .concat()
+    }
+
+    /// A three-hour play in one-second clusters, served in chunks of about
+    /// one cluster each, as a slow or seeking player gives them: the reader
+    /// rebuilds its reference a bounded number of times, each a bounded
+    /// walk, and asking whether the file is complete costs nothing.
+    #[test]
+    fn a_long_play_in_small_clusters_rebuilds_the_reference_boundedly() {
+        let clusters = 3 * 3_600;
+        let bytes = film(clusters);
+        let track = SubtitleTrack {
+            number: Some(1),
+            codec: mq_media::Field::new(SubtitleCodec::Srt, mq_media::Provenance::ContainerHeader),
+            ..Default::default()
+        };
+        let (tx, mut rx) = watch::channel(Partial::new(PartialSource::Streamed));
+        let mut feed = Feed {
+            tx,
+            tracks: Arc::new((vec![track], Vec::new())),
+            mark: None,
+            playing_ms: 0,
+            last: None,
+        };
+        let mut blocks = Blocks::new();
+        let (mut rebuilt, mut slowest) = (0usize, std::time::Duration::ZERO);
+        for (i, chunk) in bytes.chunks(40).enumerate() {
+            blocks.feed((i * 40) as u64, chunk);
+            let begun = std::time::Instant::now();
+            feed.publish(&blocks);
+            slowest = slowest.max(begun.elapsed());
+            if rx.has_changed().unwrap() {
+                rx.borrow_and_update();
+                rebuilt += 1;
+            }
+        }
+        let p = rx.borrow().clone();
+        assert!(p.complete);
+        assert_eq!(p.starts.len(), clusters as usize / 5);
+        let lines = clusters as usize / 5;
+        let bound = lines / REPUBLISH_LINES + clusters as usize / REPUBLISH_CLUSTERS + 2;
+        assert!(rebuilt <= bound, "{rebuilt} rebuilds, bound {bound}");
+        let begun = std::time::Instant::now();
+        for _ in 0..10_000 {
+            assert!(blocks.complete());
+        }
+        let asked = begun.elapsed();
+        assert!(
+            asked < std::time::Duration::from_millis(100),
+            "10000 completeness checks took {asked:?}"
+        );
+        eprintln!("{rebuilt} rebuilds (bound {bound}), slowest {slowest:?}, checks {asked:?}");
     }
 }

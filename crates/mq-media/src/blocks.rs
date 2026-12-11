@@ -59,6 +59,8 @@ pub struct Blocks {
     segment: Option<(u64, Option<u64>)>,
     scale_ns: Option<u64>,
     subtitles: BTreeSet<u64>,
+    /// Tracks was read: which tracks are subtitles is known.
+    tracks_read: bool,
     /// Subtitle tracks of a codec in [`WITH_CLEARS`]: only their shows count.
     with_clears: BTreeSet<u64>,
     /// Offsets where a level-1 element starts: from Cues, SeekHead and the
@@ -66,6 +68,8 @@ pub struct Blocks {
     known: BTreeSet<u64>,
     /// Where the first cluster starts, found by a walk from the head.
     first_cluster: Option<u64>,
+    /// How far from the first cluster elements read end to end reach.
+    chained: Option<u64>,
     /// Level-1 elements read whole, by start: their ends.
     read: BTreeMap<u64, u64>,
     clusters: BTreeMap<u64, Seen>,
@@ -266,16 +270,23 @@ impl Blocks {
     /// as valid elements, each ending where the next begins: every block of
     /// the file has been seen.
     pub fn complete(&self) -> bool {
-        let (Some(mut at), Some((_, Some(end)))) = (self.first_cluster, self.segment) else {
-            return false;
+        matches!((self.chained, self.segment), (Some(at), Some((_, Some(end)))) if at == end)
+    }
+
+    /// Subtitle blocks read so far, of every track.
+    pub fn lines(&self) -> usize {
+        self.starts.values().map(BTreeSet::len).sum()
+    }
+
+    /// Carries the chain from the first cluster on over elements read.
+    fn chain(&mut self) {
+        let Some(mut at) = self.chained.or(self.first_cluster) else {
+            return;
         };
-        while at < end {
-            match self.read.get(&at) {
-                Some(&next) => at = next,
-                None => return false,
-            }
+        while let Some(&next) = self.read.get(&at) {
+            at = next;
         }
-        at == end
+        self.chained = Some(at);
     }
 
     fn read_run(&mut self, run: &mut Run) {
@@ -367,6 +378,7 @@ impl Blocks {
             };
             if run.from_head && self.first_cluster.is_none() {
                 self.first_cluster = Some(at);
+                self.chain();
             }
             run.from_head = false;
             run.at = At::Cluster(Open {
@@ -419,7 +431,10 @@ impl Blocks {
                         .unwrap_or(1_000_000),
                 )
             }
-            TRACKS => self.tracks(&body),
+            TRACKS => {
+                self.tracks(&body);
+                self.tracks_read = true;
+            }
             _ => self.cues(&body),
         }
         self.finished(at, end);
@@ -536,11 +551,12 @@ impl Blocks {
     }
 
     /// A cluster read whole: its subtitle blocks count.
+    /// A cluster read before the head (Info and Tracks) counts for nothing:
+    /// its subtitle blocks and its tick length are not known.
     fn seen(&mut self, open: Open) {
-        let Some(time) = open.time else {
+        let (Some(time), Some(scale), true) = (open.time, self.scale_ns, self.tracks_read) else {
             return;
         };
-        let scale = self.scale_ns.unwrap_or(1_000_000);
         let ms = |rel: i64| -> Option<u32> {
             let ticks = u64::try_from(time as i64 + rel).ok()?;
             u32::try_from(u128::from(ticks) * u128::from(scale) / 1_000_000).ok()
@@ -567,6 +583,9 @@ impl Blocks {
     fn finished(&mut self, start: u64, end: u64) {
         self.read.insert(start, end);
         self.known.insert(end);
+        if self.chained == Some(start) {
+            self.chain();
+        }
     }
 
     fn past_segment(&self, at: u64) -> bool {
@@ -804,10 +823,9 @@ mod tests {
         let mut blocks = Blocks::new();
         blocks.feed(from as u64, &bytes[from..]);
         assert!(
-            blocks.starts().is_empty(),
-            "no head: no subtitle track known"
+            blocks.starts().is_empty() && blocks.observed().is_empty(),
+            "no head: nothing counts"
         );
-        assert_eq!(blocks.observed(), vec![(25_000, 99_001)]);
         // With the head read first, the subtitle track is known.
         let mut blocks = Blocks::new();
         blocks.feed(0, &bytes[..offsets[0] as usize]);
@@ -836,8 +854,27 @@ mod tests {
         bytes[at..at + fake.len()].copy_from_slice(&fake);
         let from = offsets[4] as usize + 40;
         let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes[..offsets[0] as usize]);
         blocks.feed(from as u64, &bytes[from..]);
         assert_eq!(blocks.observed(), vec![(25_000, 99_001)]);
+    }
+
+    /// Clusters read before the head (Info and Tracks) cannot say which
+    /// blocks are subtitles or how long a tick is: they count for nothing,
+    /// so the head and the rest coming later never make a file complete
+    /// that lacks their lines.
+    #[test]
+    fn clusters_read_before_the_head_do_not_count() {
+        let (bytes, offsets) = file(20, &lines(), true);
+        let (head, c5) = (offsets[0] as usize, offsets[5] as usize);
+        let mut blocks = Blocks::new();
+        blocks.feed(head as u64, &bytes[head..c5]);
+        blocks.feed(0, &bytes[..head]);
+        blocks.feed(c5 as u64, &bytes[c5..]);
+        let after: Vec<u32> = lines().into_iter().filter(|&l| l >= 25_000).collect();
+        assert_eq!(blocks.starts(), vec![(2, after)]);
+        assert_eq!(blocks.observed(), vec![(25_000, 99_001)]);
+        assert!(!blocks.complete());
     }
 
     #[test]
