@@ -817,6 +817,14 @@ struct State {
     /// The subtitle delays the title remembers for the playing version and
     /// video, newest first, at most two (one per subtitle line).
     delay: Vec<Kept>,
+    /// The tracks (`url`) the viewer put on the first and second line.
+    chosen: [Option<String>; 2],
+    /// Per track (`url`), how often the viewer set its timing in this play
+    /// (`subtitleDelay`, Reset included).
+    edits: HashMap<String, u64>,
+    /// A late automatic timing waiting for a gap, per track: the line it
+    /// was on and its edits when it was decided (decision 5's recheck).
+    staged: HashMap<String, Stamp>,
     /// The start's progress when the source starting now began, and when
     /// it began (`start`).
     start_base: f32,
@@ -1025,6 +1033,9 @@ impl State {
             second_settled: false,
             second_picked: false,
             delay: Vec::new(),
+            chosen: [None, None],
+            edits: HashMap::new(),
+            staged: HashMap::new(),
             start_base: 0.0,
             source_since: mq_rt::Instant::now(),
             languages: Vec::new(),
@@ -1749,6 +1760,7 @@ impl PlaybackView {
             (None, None) => Some(OFF.to_owned()),
         };
         s.subtitle_picked = true;
+        s.chosen[0] = url.map(str::to_owned);
         s.first_picked = choice.clone().filter(|c| c != OFF);
         let failed = std::mem::take(&mut s.snapshot.start_subtitle_failed);
         let first = s.snapshot.auto_subtitle.take().is_some() || failed;
@@ -1792,6 +1804,7 @@ impl PlaybackView {
             None => None,
         };
         s.second_picked = true;
+        s.chosen[1] = url.map(str::to_owned);
         if s.snapshot.auto_second_subtitle.take().is_some() {
             self.snapshot.set(s.snapshot.clone());
         }
@@ -1832,6 +1845,7 @@ impl PlaybackView {
         else {
             return;
         };
+        *s.edits.entry(url.to_owned()).or_default() += 1;
         let Some(key) = s.snapshot.key.clone() else {
             return;
         };
@@ -6267,12 +6281,22 @@ fn listen_for_timing(
     snapshot: SharedObservable<PlaybackSnapshot>,
     run: u64,
 ) {
+    let staging = state.clone();
+    slot.on_stage(move |url| {
+        if let Some(state) = staging.upgrade() {
+            let mut s = lock(&state);
+            if current(&s, run) {
+                let stamp = stamp(&s, url);
+                s.staged.insert(url.to_owned(), stamp);
+            }
+        }
+    });
     slot.on_timing(move |url, timing| {
         let Some(state) = state.upgrade() else {
             return;
         };
         let mut s = lock(&state);
-        if !current(&s, run) {
+        if !current(&s, run) || !unchanged(&mut s, url) {
             return;
         }
         let State {
@@ -6290,6 +6314,37 @@ fn listen_for_timing(
         (t.ratio, t.delay_ms) = applied(delay, t);
         snapshot.set(s.snapshot.clone());
     });
+}
+
+/// The line a track is on (first or second, `None` for neither) and how
+/// often the viewer set its timing.
+type Stamp = (Option<usize>, u64);
+
+fn stamp(s: &State, url: &str) -> Stamp {
+    let first = match s.subtitle_picked {
+        true => s.chosen[0].as_deref(),
+        false => s.snapshot.auto_subtitle.as_deref(),
+    };
+    let second = match s.second_picked {
+        true => s.chosen[1].as_deref(),
+        false => s.snapshot.auto_second_subtitle.as_deref(),
+    };
+    let line = [first, second].iter().position(|l| *l == Some(url));
+    (line, s.edits.get(url).copied().unwrap_or(0))
+}
+
+/// A late timing for `url` may be applied: the track is on the line it was
+/// on when the timing was decided, and the viewer has not set its timing
+/// since (decision 5). One decided and reported at once has no stamp.
+fn unchanged(s: &mut State, url: &str) -> bool {
+    let Some(was) = s.staged.remove(url) else {
+        return true;
+    };
+    let same = was == stamp(s, url);
+    if !same {
+        tracing::info!("subtitle timing: dropped (line changed or edited)");
+    }
+    same
 }
 
 /// Picture codecs whose held-out gate passed (plans/2026-12-11-subtitle-
@@ -8437,6 +8492,42 @@ mod tests {
             in_file_reference(Some(&reader), &other).await,
             Err(mq_media::ReferenceReason::NotMatroska)
         );
+    }
+
+    /// Decision 5: a late timing is applied only to a track still on the
+    /// line it was on when decided, whose timing the viewer has not set
+    /// since; one reported at once is never held.
+    #[test]
+    fn a_late_timing_is_dropped_when_its_line_changed_or_was_edited() {
+        let mut s = State::new(Vec::new(), None);
+        s.snapshot.auto_subtitle = Some("a".into());
+        let stage = |s: &mut State, url: &str| {
+            let stamp = stamp(s, url);
+            s.staged.insert(url.into(), stamp);
+        };
+        assert!(unchanged(&mut s, "a"), "nothing staged");
+        stage(&mut s, "a");
+        assert!(unchanged(&mut s, "a"));
+        stage(&mut s, "a");
+        *s.edits.entry("a".into()).or_default() += 1;
+        assert!(!unchanged(&mut s, "a"), "edited since");
+        assert!(unchanged(&mut s, "a"), "a stamp counts once");
+        stage(&mut s, "a");
+        s.subtitle_picked = true;
+        s.chosen[0] = Some("b".into());
+        assert!(!unchanged(&mut s, "a"), "another track on its line");
+        s.second_picked = true;
+        s.chosen[1] = Some("a".into());
+        stage(&mut s, "a");
+        s.chosen = [Some("a".into()), None];
+        assert!(
+            !unchanged(&mut s, "a"),
+            "moved from the second line to the first"
+        );
+        stage(&mut s, "b");
+        *s.edits.entry("a".into()).or_default() += 1;
+        s.chosen[1] = Some("c".into());
+        assert!(unchanged(&mut s, "b"), "another track's edit or line");
     }
 
     /// The phase 1 gate of 2026-12-11 (`LIVE_PICTURES`): VobSub passed and

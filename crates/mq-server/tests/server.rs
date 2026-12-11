@@ -1124,6 +1124,9 @@ async fn a_growing_reference_commits_in_a_gap_and_withdraws_on_a_contradiction()
     let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
     let slot = lease.subtitles();
     let heard = hear(&slot);
+    let staged = Arc::new(Mutex::new(Vec::<String>::new()));
+    let log = staged.clone();
+    slot.on_stage(move |url| log.lock().unwrap().push(url.to_owned()));
     let reference = dialogue_for(60, 3);
     let candidate: Vec<u32> = reference
         .iter()
@@ -1156,6 +1159,11 @@ async fn a_growing_reference_commits_in_a_gap_and_withdraws_on_a_contradiction()
     // Mid-dialogue a line is always drawn under one timing or the other.
     slot.report_playhead(u64::from(15 * MIN), true);
     assert_eq!(heard_after(&heard, 600).await, 0, "inside the lines");
+    assert_eq!(
+        *staged.lock().unwrap(),
+        vec![url.clone()],
+        "staged for the runtime's recheck before the gap"
+    );
     // The first 28 s hold no line: paused there, it still waits.
     slot.report_playhead(5_000, false);
     assert_eq!(heard_after(&heard, 400).await, 0, "paused");
@@ -1175,6 +1183,11 @@ async fn a_growing_reference_commits_in_a_gap_and_withdraws_on_a_contradiction()
         heard_n(&heard, 2).await,
         vec![(url.clone(), Some(fixed)), (url.clone(), None)],
         "withdrawn"
+    );
+    assert_eq!(
+        staged.lock().unwrap().len(),
+        2,
+        "the withdraw is staged too"
     );
     // The half past the cut alone would fix it at 42.4 s.
     feed.send_replace(partial(&reference, &[(30 * MIN, 60 * MIN)]));
