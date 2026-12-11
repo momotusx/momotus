@@ -551,6 +551,7 @@ struct AutoTiming {
     reference: tokio::sync::watch::Sender<Reference>,
     report: Mutex<Option<TimingReporter>>,
     count: Mutex<Option<Counter>>,
+    stage: Mutex<Option<Counter>>,
     /// A subtitle was served converted: the runtime looks for a reference
     /// only then, so plays without subtitles do no such work.
     served: tokio::sync::watch::Sender<bool>,
@@ -566,6 +567,7 @@ impl Default for AutoTiming {
             reference: tokio::sync::watch::Sender::new(Reference::Pending),
             report: Mutex::default(),
             count: Mutex::default(),
+            stage: Mutex::default(),
             served: tokio::sync::watch::Sender::new(false),
             playhead: tokio::sync::watch::Sender::new(None),
             committed: AtomicBool::new(false),
@@ -1603,6 +1605,16 @@ impl SubtitleSlot {
         }
     }
 
+    /// `stage` hears a subtitle (its URL) whose late timing, or its
+    /// withdraw, was decided and now waits for a gap: the runtime checks at
+    /// `on_timing` that the line and its edits did not change since
+    /// (decision 5).
+    pub fn on_stage(&self, stage: impl Fn(&str) + Send + Sync + 'static) {
+        if let Some(playback) = self.playback.upgrade() {
+            *lock(&playback.timing.stage) = Some(Arc::new(stage));
+        }
+    }
+
     /// The reference the subtitles are timed against (`Anchor`), or `None`
     /// when there is none. Subtitles served before it came are timed now.
     pub fn set_reference(&self, anchor: Option<Anchor>) {
@@ -1940,9 +1952,15 @@ async fn publish(
     before: Option<Timing>,
     after: Option<Timing>,
 ) {
-    let Some(mut playhead) = playback.upgrade().map(|p| p.timing.playhead.subscribe()) else {
+    let Some((mut playhead, stage)) = playback
+        .upgrade()
+        .map(|p| (p.timing.playhead.subscribe(), lock(&p.timing.stage).clone()))
+    else {
         return;
     };
+    if let Some(stage) = stage {
+        stage(&line.track);
+    }
     loop {
         let head = *playhead.borrow_and_update();
         if head.is_some_and(|h| in_gap(&line.spans, h, [before, after])) {
