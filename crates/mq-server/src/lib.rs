@@ -1700,6 +1700,13 @@ impl SubtitleSlot {
         }
     }
 
+    /// The position and play state the runtime last reported.
+    pub fn playhead(&self) -> Option<(u64, bool)> {
+        let playback = self.playback.upgrade()?;
+        let head = (*playback.timing.playhead.borrow())?;
+        Some((head.pos_ms, head.playing))
+    }
+
     /// True once a subtitle of this playback was served converted; false
     /// once the playback is released first.
     pub fn served(&self) -> impl Future<Output = bool> + Send + 'static {
