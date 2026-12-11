@@ -1030,6 +1030,39 @@ mod tests {
         );
     }
 
+    #[test]
+    fn chance_is_reckoned_over_the_observed_time_not_the_span_it_crosses() {
+        // Bursts of eight lines 150 ms apart, 4 to 9 s between bursts, seen
+        // in two stretches 30 minutes apart. Over the 24 observed minutes
+        // chance meets about 0.6 of any lines (floor 0.8); over the 54
+        // minutes the stretches span it would be under 0.3 (floor 0.5).
+        let (mut t, mut x) = (1_000u32, 7u32);
+        let (mut reference, mut candidate, mut extra) = (Vec::new(), Vec::new(), Vec::new());
+        while t < 60 * MIN {
+            reference.extend((0..8).map(|i| t + i * 150));
+            candidate.push(t - 900);
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let gap = 4_000 + (x >> 8) % 5_000;
+            // Two bursts in five carry a line of another edit, mid gap.
+            if (x >> 4) % 5 < 2 {
+                extra.push(t + 525 + gap / 2 - 900);
+            }
+            t += gap;
+        }
+        let observed = [(0, 12 * MIN), (42 * MIN, 54 * MIN)];
+        let partial = seen(&reference, &observed);
+        // The lone peak, somewhere over the burst: every line meets.
+        assert!(matches!(
+            decide_partial(&observed, &partial, &candidate),
+            Verdict::Fixed { ratio: 1.0, offset_ms } if (900..=1_950).contains(&offset_ms)
+        ));
+        // Five lines in seven meet: clear of every rival map and of chance
+        // over the span, not of chance over what was observed.
+        let mut mixed = [candidate, extra].concat();
+        mixed.sort_unstable();
+        assert_eq!(decide_partial(&observed, &partial, &mixed), Verdict::Unsure);
+    }
+
     /// What one play of a partial reference did, in play order: the map it
     /// committed, and whether a later window withdrew it.
     #[derive(Debug, Default)]
