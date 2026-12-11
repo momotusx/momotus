@@ -6337,7 +6337,7 @@ async fn hash_reference(
 
 /// The file's own reference (`mq_media::subtitle_reference`): its starts,
 /// why, and whether it applies (a picture codec in shadow does not); or
-/// why there is none. The start probe has 1.5 s: a Matroska file
+/// why there is none. The start probe has 1.5 s: a Matroska or MP4 file
 /// whose index it did not reach (a torrent's tail still coming) is read
 /// again with the reference's own budget.
 async fn in_file_reference(
@@ -6352,11 +6352,9 @@ async fn in_file_reference(
         // A start probe that never read the head knows no container: read
         // again, as for a file whose index it missed.
         Some(probe)
-            if probe
-                .container
-                .value
-                .as_ref()
-                .is_some_and(|c| !matches!(c, Container::Matroska | Container::WebM)) =>
+            if probe.container.value.as_ref().is_some_and(|c| {
+                !matches!(c, Container::Matroska | Container::WebM | Container::Mp4)
+            }) =>
         {
             return Err(ReferenceReason::NotMatroska);
         }
@@ -6371,6 +6369,7 @@ async fn in_file_reference(
     Ok(
         match mq_media::subtitle_reference(reader, &probe, &cancel).await? {
             InFile::Text(starts) => (starts, ReferenceReason::InFileText, true),
+            InFile::Mp4(starts) => (starts, ReferenceReason::Mp4Text, true),
             InFile::Pictures(mut pictures) => {
                 let lists: Vec<Vec<u32>> = pictures.iter().map(|p| p.starts.clone()).collect();
                 let picked =

@@ -5,8 +5,8 @@
 use crate::codec::{RawVideo, language};
 use crate::io::Src;
 use crate::{
-    AudioCodec, AudioTrack, ByteSpan, Container, Field, Hev1Entry, StreamProbe, SubtitleCodec,
-    SubtitleTrack, VideoCodec, VideoInfo,
+    AudioCodec, AudioTrack, ByteSpan, Container, Field, Hev1Entry, ReferenceReason, StreamProbe,
+    SubtitleCodec, SubtitleTrack, VideoCodec, VideoInfo,
 };
 use bytes::Bytes;
 
@@ -525,4 +525,185 @@ fn audio(
             .filter(|c| *c > 0),
     );
     track
+}
+
+/// Text samples a track may hold before it is taken for something else.
+const MAX_TEXT_SAMPLES: usize = 100_000;
+
+/// When the lines of the MP4's `tx3g` track with the most lines start, in
+/// ms on the movie timeline (plans/2026-12-11-subtitle-timing-v2.md
+/// decision 8): what the player presents and what addon subtitles are
+/// written against. A sample over 2 bytes is a line (2 is an empty text, a
+/// clear); its decode time is mapped through the text track's own edit
+/// list, once. A track whose edits or tables are not one plain map is
+/// refused.
+pub(crate) async fn text_starts(
+    src: &mut Src<'_>,
+    moov: ByteSpan,
+) -> Result<Vec<u32>, ReferenceReason> {
+    let end = moov.offset.saturating_add(moov.len);
+    let head = src
+        .read(moov.offset, 16)
+        .await
+        .and_then(|b| box_header(&b))
+        .ok_or(ReferenceReason::IndexUnread)?;
+    let kids = boxes(src, moov.offset + head.len, end).await;
+    let movie_scale = read_leaf(src, &kids, b"mvhd", 32)
+        .await
+        .and_then(|b| mvhd(&b))
+        .map_or(0, |(scale, _)| scale);
+    let mut best: Result<Vec<u32>, ReferenceReason> = Err(ReferenceReason::NoSubtitleTrack);
+    for t in kids.iter().filter(|l| &l.kind == b"trak") {
+        let l = leaves(src, t.start, t.end).await;
+        let entry = read_leaf(src, &l, b"stsd", 4096).await;
+        if entry.as_deref().and_then(sample_entry).map(|(k, _)| k) != Some(*b"tx3g") {
+            continue;
+        }
+        match (&best, tx3g(src, &l, movie_scale).await) {
+            (Ok(a), Ok(b)) if b.len() <= a.len() => {}
+            (Ok(_), Err(_)) => {}
+            (_, starts) => best = starts,
+        }
+    }
+    best
+}
+
+/// One `tx3g` track's line starts on the movie timeline.
+async fn tx3g(
+    src: &mut Src<'_>,
+    l: &[Leaf],
+    movie_scale: u32,
+) -> Result<Vec<u32>, ReferenceReason> {
+    let unsupported = ReferenceReason::Mp4EditListUnsupported;
+    // Presentation offsets: a decode time is not when the line shows.
+    if l.iter().any(|x| &x.kind == b"ctts") {
+        return Err(unsupported);
+    }
+    let scale = read_leaf(src, l, b"mdhd", 64)
+        .await
+        .and_then(|b| mdhd(&b))
+        .map_or(0, |(scale, _, _)| scale);
+    let stts = read_leaf(src, l, b"stts", 1 << 20).await;
+    let stsz = read_leaf(src, l, b"stsz", 4 << 20).await;
+    let elst = read_leaf(src, l, b"elst", 4096).await;
+    let times = stts
+        .as_deref()
+        .and_then(decode_times)
+        .ok_or(unsupported.clone())?;
+    let sizes = stsz
+        .as_deref()
+        .and_then(|b| sample_sizes(b, times.len()))
+        .ok_or(unsupported.clone())?;
+    let edit = match elst.as_deref() {
+        Some(b) => Edit::read(b, movie_scale, scale),
+        None => Edit::read(&[0; 8], movie_scale, scale),
+    }
+    .ok_or(unsupported.clone())?;
+    times
+        .iter()
+        .zip(sizes)
+        .filter(|(_, size)| *size > 2)
+        .map(|(&t, _)| edit.movie_ms(t))
+        .collect::<Option<Vec<u32>>>()
+        .ok_or(unsupported)
+}
+
+/// The decode time of every sample, from `stts`.
+fn decode_times(b: &[u8]) -> Option<Vec<u64>> {
+    let count = be32(b, 4)? as usize;
+    let mut out = Vec::new();
+    let mut t = 0u64;
+    for e in b.get(8..)?.as_chunks::<8>().0.iter().take(count) {
+        let (n, delta) = (be32(e, 0)? as usize, u64::from(be32(e, 4)?));
+        if out.len() + n > MAX_TEXT_SAMPLES {
+            return None;
+        }
+        for _ in 0..n {
+            out.push(t);
+            t += delta;
+        }
+    }
+    Some(out)
+}
+
+/// Every sample's size, from `stsz`, when it counts `samples` of them.
+fn sample_sizes(b: &[u8], samples: usize) -> Option<Vec<u32>> {
+    let (each, count) = (be32(b, 4)?, be32(b, 8)? as usize);
+    if count != samples {
+        return None;
+    }
+    if each != 0 {
+        return Some(vec![each; count]);
+    }
+    let sizes: Vec<u32> = b
+        .get(12..)?
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .take(count)
+        .map(|s| u32::from_be_bytes(*s))
+        .collect();
+    (sizes.len() == count).then_some(sizes)
+}
+
+/// A text track's one edit: an optional leading empty edit (`lead`, movie
+/// units) and one normal edit at rate 1 that shows media from `from` for
+/// `span` media units (0: to the end). No edit list is `from` 0, no lead.
+struct Edit {
+    lead: u64,
+    from: u64,
+    span: u64,
+    movie_scale: u32,
+    scale: u32,
+}
+
+impl Edit {
+    fn read(b: &[u8], movie_scale: u32, scale: u32) -> Option<Self> {
+        let wide = *b.first()? == 1;
+        let step = if wide { 20 } else { 12 };
+        let count = be32(b, 4)? as usize;
+        let entries: Vec<(u64, i64, u32)> = b
+            .get(8..)?
+            .chunks_exact(step)
+            .take(count)
+            .map(|e| match wide {
+                true => Some((be64(e, 0)?, be64(e, 8)? as i64, be32(e, 16)?)),
+                false => Some((
+                    u64::from(be32(e, 0)?),
+                    i64::from(be32(e, 4)? as i32),
+                    be32(e, 8)?,
+                )),
+            })
+            .collect::<Option<_>>()?;
+        if entries.len() != count || scale == 0 || (count > 0 && movie_scale == 0) {
+            return None;
+        }
+        let (lead, normal) = match entries.as_slice() {
+            [] => (0, (0, 0, 0x1_0000)),
+            [normal] => (0, *normal),
+            [(lead, -1, _), normal] => (*lead, *normal),
+            _ => return None,
+        };
+        let (span, from, rate) = normal;
+        let from = u64::try_from(from).ok()?;
+        (rate == 0x1_0000).then(|| Self {
+            lead,
+            from,
+            span: (u128::from(span) * u128::from(scale) / u128::from(movie_scale.max(1))) as u64,
+            movie_scale,
+            scale,
+        })
+    }
+
+    /// A decode time in ms on the movie timeline; `None` outside the
+    /// edit's window.
+    fn movie_ms(&self, t: u64) -> Option<u32> {
+        let into = t.checked_sub(self.from)?;
+        if self.span > 0 && into >= self.span {
+            return None;
+        }
+        let lead = u128::from(self.lead) * 1000 / u128::from(self.movie_scale.max(1));
+        let into = u128::from(into) * 1000 / u128::from(self.scale);
+        u32::try_from(lead + into).ok()
+    }
 }
