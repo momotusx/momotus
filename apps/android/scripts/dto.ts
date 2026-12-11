@@ -113,6 +113,8 @@ const DEFAULTED = new Map([
   ["PlaybackSnapshot.audioDescription", "false"],
   // A source reopened after a mid-play drop (plans/firetv-midplay-failure-2026-12-12.md 4.2): an older core never says so.
   ["PlaybackSnapshot.reopened", "false"],
+  // Listening to the played audio for subtitle timing (decision 13 of the timing v2 plan): an older core never says so.
+  ["PlaybackSnapshot.listen", "false"],
   // Dual subtitles (plans/dual-subtitles.md 3.1): an older core or recording has no second line.
   ["Prefs.subtitleLayout", "SubtitleLayout.Stacked"],
   ["Prefs.secondOnPause", "false"],

@@ -135,6 +135,8 @@ class TraceDecodeTest {
             val playback = strict.decodeFromJsonElement(PlaybackSnapshot.serializer(), snapshot)
             assertEquals(null, playback.autoSecondSubtitle)
             assertEquals(null, playback.spokenLanguage)
+            // Recorded before the audio timing (timing v2 decision 13): not listening.
+            assertEquals(false, playback.listen)
         }
     }
 

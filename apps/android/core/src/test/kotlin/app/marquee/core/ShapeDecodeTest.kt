@@ -95,7 +95,7 @@ class ShapeDecodeTest {
                     "bingeGroup":"torrentio|4k",
                     "segments":[{"kind":"intro","startMs":30000,"endMs":75000,"source":"TheIntroDB"},
                                 {"kind":"credits","startMs":2400000,"endMs":2520000,"source":"TheIntroDB"}],
-                    "nextAtMs":2400000,"trakt":"thisDeviceOff"}""",
+                    "nextAtMs":2400000,"trakt":"thisDeviceOff","listen":true}""",
             )
         assertEquals(PlaybackPhase.Ready, snapshot.phase)
         assertEquals(TraktPlayback.ThisDeviceOff, snapshot.trakt)
@@ -105,6 +105,7 @@ class ShapeDecodeTest {
         assertEquals(2, snapshot.next?.episode)
         assertEquals(SegmentKind.Credits, snapshot.segments[1].kind)
         assertEquals(2_400_000L, snapshot.nextAtMs)
+        assertEquals(true, snapshot.listen)
     }
 
     @Test

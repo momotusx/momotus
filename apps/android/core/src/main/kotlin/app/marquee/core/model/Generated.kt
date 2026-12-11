@@ -1358,6 +1358,8 @@ data class PlaybackSnapshot(
     val startSubtitleFailed: Boolean = false,
     /** The playing file has an audio track described for blind and low-vision viewers (its container flag or its name, read as the file opens): the player's AD mark (core backlog C35). */
     val audioDescription: Boolean = false,
+    /** The core is listening to the played audio to time the shown or the second subtitle line (plans/2026-12-11-subtitle-timing-v2.md decisions 11 and 13): the app sends `speech` chunks while it is true. Never set for a line with the viewer's own timing; false after the commit's observation ends. An older core never sends it. */
+    val listen: Boolean = false,
     /** The audio languages every app starts the file in, most wanted first: the profile's audio languages when the user chose some, else the title's original language once TMDB names it. A player turns on the first of them the file has; with none of them in the file, or an empty list, its own pick (the device's language) stands. */
     val audioLanguages: List<String> = emptyList(),
     /** The next released episode, for an Up Next card. */
