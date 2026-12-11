@@ -27,6 +27,7 @@ mod file;
 mod store;
 // webOS uses only its detection: the player fetches a playlist itself.
 mod align;
+mod anchor;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 mod manifest;
 #[cfg(all(target_arch = "wasm32", feature = "selftest"))]
@@ -40,6 +41,7 @@ mod torrent_support;
 mod wasm;
 
 pub use align::{Verdict, decide, known_ratio, line_starts};
+pub use anchor::Anchor;
 pub use subtitles::to_vtt;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -386,8 +388,8 @@ enum Reference {
     Pending,
     /// There is none for this playback.
     Absent,
-    /// When the reference's lines start, in ms.
-    Ready(Arc<Vec<u32>>),
+    /// What the reference's lines are (`Anchor`).
+    Ready(Arc<Anchor>),
 }
 
 /// The automatic timing of one playback's subtitles.
@@ -1426,13 +1428,12 @@ impl SubtitleSlot {
         }
     }
 
-    /// The reference the subtitles are timed against: when the file's own
-    /// lines start, in ms, or `None` when there is none. Subtitles served
-    /// before it came are timed now.
-    pub fn set_reference(&self, starts: Option<Vec<u32>>) {
+    /// The reference the subtitles are timed against (`Anchor`), or `None`
+    /// when there is none. Subtitles served before it came are timed now.
+    pub fn set_reference(&self, anchor: Option<Anchor>) {
         if let Some(playback) = self.playback.upgrade() {
-            playback.timing.reference.send_replace(match starts {
-                Some(starts) => Reference::Ready(Arc::new(starts)),
+            playback.timing.reference.send_replace(match anchor {
+                Some(anchor) => Reference::Ready(Arc::new(anchor)),
                 None => Reference::Absent,
             });
         }
@@ -1496,7 +1497,10 @@ fn time(playback: &Arc<Playback>, timed: &AtomicBool, track: String, vtt: &str) 
             return;
         };
         drop(found);
-        if let Verdict::Fixed { ratio, offset_ms } = decide(&reference, &starts) {
+        if let Some(verdict) = reference.shadow_verdict(&starts) {
+            tracing::info!("subtitle timing shadow: {verdict:?} (in-file picture)");
+        }
+        if let Verdict::Fixed { ratio, offset_ms } = reference.decide(&starts) {
             let report = playback
                 .upgrade()
                 .and_then(|p| lock(&p.timing.report).clone());
