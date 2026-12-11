@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.14.0](https://github.com/momotusx/momotus/compare/v0.13.0...v0.14.0) (2026-12-11)
+
+
+### Features
+
+* hold the picture to play faster on phones ([1178d5e](https://github.com/momotusx/momotus/commit/1178d5e648eb980200e8e909f4d1897012d1e664))
+
+
+### Bug Fixes
+
+* a hold never follows a wandered touch, an edge band or a first tap ([9dc7f7a](https://github.com/momotusx/momotus/commit/9dc7f7a3265038ca1959072e69a61bcb58e74718))
+
 ## [0.13.0](https://github.com/momotusx/momotus/compare/v0.12.0...v0.13.0) (2026-12-09)
 
 
