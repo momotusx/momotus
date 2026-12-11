@@ -2194,6 +2194,9 @@ impl PlaybackView {
     /// last minute of playback (`State::stall_begins`).
     pub fn stalled(&self, on: bool, position_ms: u64) {
         let mut s = lock(&self.state);
+        if on {
+            hold_playhead(&s, position_ms);
+        }
         if on && s.stall_on == Some(s.stall) {
             return;
         }
@@ -6321,6 +6324,14 @@ fn listen_for_timing(
     });
 }
 
+/// The picture stands at `position_ms` (a stall): a late subtitle change
+/// stops estimating the playhead on until the next progress report.
+fn hold_playhead(s: &State, position_ms: u64) {
+    if let Some(lease) = &s.lease {
+        lease.subtitles().report_playhead(position_ms, false);
+    }
+}
+
 /// The map the player draws track `url` with when its automatic timing is
 /// `timing`: the viewer's remembered pair, a legacy offset with the
 /// automatic ratio, else the automatic timing (`applied`).
@@ -8531,6 +8542,26 @@ mod tests {
             in_file_reference(Some(&reader), &other).await,
             Err(mq_media::ReferenceReason::NotMatroska)
         );
+    }
+
+    /// Code review r1: a stall holds the playhead where the picture stands,
+    /// so a late change never takes a gap the frozen frame did not reach.
+    #[tokio::test]
+    async fn a_stall_holds_the_subtitle_playhead() {
+        let http = mq_http::HttpClient::new(mq_http::ClientConfig::default()).unwrap();
+        let server = mq_server::StreamServer::start(http).await.unwrap();
+        let upstream = Upstream::Http {
+            url: "http://127.0.0.1:9/v.mkv".into(),
+            headers: Vec::new(),
+            addon_url: None,
+        };
+        let mut s = State::new(Vec::new(), None);
+        let run = s.run;
+        assert!(adopt(&mut s, run, server.register(upstream, "v.mkv")));
+        let slot = s.lease.as_ref().unwrap().subtitles();
+        slot.report_playhead(10_500, true);
+        hold_playhead(&s, 10_600);
+        assert_eq!(slot.playhead(), Some((10_600, false)));
     }
 
     /// Code review r1: a late change waits for a gap in what the player
