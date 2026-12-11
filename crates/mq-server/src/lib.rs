@@ -512,6 +512,9 @@ struct Playhead {
     at: mq_rt::Instant,
     /// Film ms per wall ms, while it is known: never across a seek.
     rate: Option<f64>,
+    /// The last playing step's own rate, while no rate is known: a rate
+    /// is taken again once a step agrees with it.
+    stepped: Option<f64>,
 }
 
 /// A playhead older than this says nothing about where the player is.
@@ -559,21 +562,33 @@ impl Playhead {
                 let measured = (wall >= 500.0)
                     .then(|| step / wall)
                     .filter(|r| PLAYHEAD_RATES.contains(r));
+                let fits = |r: f64| (step - wall * r).abs() <= SEEK_SLACK_MS + wall * r / 10.0;
                 match b.rate {
-                    Some(r) if (step - wall * r).abs() <= SEEK_SLACK_MS + wall * r / 10.0 => {
-                        measured.or(Some(r))
-                    }
+                    Some(r) if fits(r) => measured.or(Some(r)),
                     Some(_) => None,
-                    None => measured,
+                    // After a skip, a step at a player's usual 1, or two
+                    // steps in a row at one rate: never a skip after a skip.
+                    None if fits(1.0) => measured,
+                    None => {
+                        measured.filter(|&m| b.stepped.is_some_and(|s| (m - s).abs() <= s / 10.0))
+                    }
                 }
             }
             _ => playing.then_some(1.0),
+        };
+        let stepped = match before {
+            Some(b) if rate.is_none() && b.playing && playing => {
+                let wall = at.saturating_duration_since(b.at).as_millis() as f64;
+                (wall >= 500.0).then(|| (pos_ms as f64 - b.pos_ms as f64) / wall)
+            }
+            _ => None,
         };
         Playhead {
             pos_ms,
             playing,
             at,
             rate,
+            stepped,
         }
     }
 }
@@ -4310,6 +4325,7 @@ mod tests {
                 playing: true,
                 at: t0 + Duration::from_secs(k * 5),
                 rate: Some(1.0),
+                stepped: None,
             };
             playback.timing.playhead.send_replace(Some(head));
             tokio::task::yield_now().await;
@@ -4491,6 +4507,24 @@ mod tests {
         assert_eq!(paused.estimate_at(s(13)), None);
         let resumed = Playhead::next_at(Some(paused), 84_000, true, None, s(20));
         assert_eq!(resumed.estimate_at(s(21)), Some(85_000));
+    }
+
+    /// Code review r2: a skip right after a skip gives no rate (a viewer
+    /// pressing +10 s every 4 s is no 3.5x play); two steps in a row at one
+    /// rate give it back.
+    #[test]
+    fn a_skip_after_a_skip_gives_no_rate() {
+        let t0 = mq_rt::Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let head = Playhead::next_at(None, 60_000, true, None, s(0));
+        let head = Playhead::next_at(Some(head), 62_000, true, None, s(2));
+        let skipped = Playhead::next_at(Some(head), 74_000, true, None, s(4));
+        let again = Playhead::next_at(Some(skipped), 88_000, true, None, s(8));
+        assert_eq!(again.estimate_at(s(9)), None, "{again:?}");
+        let third = Playhead::next_at(Some(again), 96_000, true, None, s(12));
+        assert_eq!(third.estimate_at(s(13)), None, "2x after 3.5x");
+        let agrees = Playhead::next_at(Some(third), 104_000, true, None, s(16));
+        assert_eq!(agrees.estimate_at(s(17)), Some(106_000));
     }
 
     /// Code review r2: the rate the player reports is the playhead's rate,
