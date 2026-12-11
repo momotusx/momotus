@@ -6289,6 +6289,12 @@ fn listen_for_timing(
         Some(state) => drawn(&lock(&state), url, timing),
         None => drawn_as_is(timing),
     });
+    let lines = state.clone();
+    slot.on_shown(move |url| {
+        lines
+            .upgrade()
+            .is_some_and(|state| on_a_line(&lock(&state), run, url))
+    });
     let staging = state.clone();
     slot.on_stage(move |url| {
         if let Some(state) = staging.upgrade() {
@@ -6370,6 +6376,11 @@ fn stamp(s: &State, url: &str) -> Stamp {
     };
     let line = [first, second].iter().position(|l| *l == Some(url));
     (line, s.edits.get(url).copied().unwrap_or(0))
+}
+
+/// The player shows track `url` on its first or second line, in this run.
+fn on_a_line(s: &State, run: u64, url: &str) -> bool {
+    current(s, run) && stamp(s, url).0.is_some()
 }
 
 /// A late timing for `url` may be applied: the track is on the line it was
@@ -8634,6 +8645,23 @@ mod tests {
         *s.edits.entry("a".into()).or_default() += 1;
         s.chosen[1] = Some("c".into());
         assert!(unchanged(&mut s, "b"), "another track's edit or line");
+    }
+
+    /// Code review r1: a commit keeps a growing source on only for a track
+    /// the player still shows on a line, in this run.
+    #[test]
+    fn a_track_shows_while_it_is_on_a_line_of_this_run() {
+        let mut s = State::new(Vec::new(), None);
+        let run = s.run;
+        s.snapshot.auto_subtitle = Some("a".into());
+        assert!(on_a_line(&s, run, "a"));
+        assert!(!on_a_line(&s, run + 1, "a"), "another run");
+        s.subtitle_picked = true;
+        s.chosen[0] = Some("b".into());
+        assert!(!on_a_line(&s, run, "a"), "the viewer left it");
+        s.second_picked = true;
+        s.chosen[1] = Some("a".into());
+        assert!(on_a_line(&s, run, "a"), "on the second line");
     }
 
     /// The phase 1 gate of 2026-12-11 (`LIVE_PICTURES`): VobSub passed and

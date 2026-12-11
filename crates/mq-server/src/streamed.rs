@@ -11,7 +11,6 @@ use bytes::Bytes;
 use futures_util::StreamExt;
 use http::{StatusCode, header};
 use mq_media::{Blocks, InFile, SubtitleCodec, SubtitleTrack};
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock, Weak};
 use tokio::sync::{mpsc, watch};
 
@@ -248,12 +247,10 @@ impl Feed {
         self.last = Some(now);
     }
 
-    /// Why the source gives up, once it does: no line was committed and
-    /// a limit of decision 3 is reached.
+    /// Why the source gives up, once it does: no shown line holds a
+    /// commit and a limit of decision 3 is reached.
     fn spent(&self, blocks: &Blocks, playback: &Weak<Playback>) -> Option<&'static str> {
-        let committed = playback
-            .upgrade()
-            .is_some_and(|p| p.timing.committed.load(Ordering::Relaxed));
+        let committed = playback.upgrade().is_some_and(|p| p.timing.watching());
         if committed || blocks.complete() {
             return None;
         }
