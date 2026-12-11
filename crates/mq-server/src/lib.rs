@@ -227,7 +227,7 @@ struct Playback {
     subtitles: Mutex<Vec<Subtitle>>,
     /// Told when a subtitle could not be served (`SubtitleSlot::on_trouble`).
     trouble: Mutex<Option<Reporter>>,
-    timing: Timing,
+    timing: AutoTiming,
     /// File offsets of `hev1` and `dvhe` types and the types they are
     /// served as, found by the first body of a file (`relabels`).
     relabel: tokio::sync::OnceCell<Scan>,
@@ -380,10 +380,67 @@ pub enum SubtitleTrouble {
 
 type Reporter = Arc<dyn Fn(&str, SubtitleTrouble) + Send + Sync>;
 
-/// Hears a subtitle's automatic timing: its URL, the ratio and the offset
-/// in ms that map its times onto the playing file's
-/// (plans/2026-12-08-subtitle-auto-timing.md 5).
-type TimingReporter = Arc<dyn Fn(&str, f64, i32) + Send + Sync>;
+/// A subtitle's automatic timing: its times map onto the playing file's at
+/// `t * ratio + offset_ms` (plans/2026-12-08-subtitle-auto-timing.md 5).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Timing {
+    pub ratio: f64,
+    pub offset_ms: i32,
+}
+
+/// Hears a subtitle's automatic timing: its URL, then the timing, or
+/// `None` when a timing given before is withdrawn.
+type TimingReporter = Arc<dyn Fn(&str, Option<Timing>) + Send + Sync>;
+
+/// Where a reference that grows as the film plays comes from
+/// (plans/2026-12-11-subtitle-timing-v2.md decision 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartialSource {
+    /// Subtitle blocks read from the bytes served to the player.
+    Streamed,
+    /// Speech in the audio the player decodes.
+    Audio,
+}
+
+/// A reference known over part of the film so far.
+#[derive(Debug, Clone)]
+pub struct Partial {
+    /// When its lines start, in ms (speech onsets for audio).
+    pub starts: Arc<Vec<u32>>,
+    /// The spans of the film (ms) it has seen whole.
+    pub observed: Arc<Vec<(u32, u32)>>,
+    /// Every moment of the film is observed: the whole-file `decide` rules.
+    pub complete: bool,
+    pub source: PartialSource,
+}
+
+impl Partial {
+    pub fn new(source: PartialSource) -> Self {
+        Self {
+            starts: Arc::default(),
+            observed: Arc::default(),
+            complete: false,
+            source,
+        }
+    }
+
+    fn observed_ms(&self) -> u64 {
+        self.observed
+            .iter()
+            .map(|&(a, b)| u64::from(b.saturating_sub(a)))
+            .sum()
+    }
+
+    /// The reason the verdict line names: `streamed (n lines, m min)`.
+    fn reason(&self) -> String {
+        let source = match self.source {
+            PartialSource::Streamed => "streamed",
+            PartialSource::Audio => "audio",
+        };
+        let minutes = self.observed_ms() / 60_000;
+        format!("{source} ({} lines, {minutes} min)", self.starts.len())
+    }
+}
 
 /// What the playing file's subtitles are timed against.
 #[derive(Clone)]
@@ -394,23 +451,75 @@ enum Reference {
     Absent,
     /// What the reference's lines are (`Anchor`).
     Ready(Arc<Anchor>),
+    /// A reference that grows as the film plays; the slot's watch moves on
+    /// to the next source when this one is done (decision 2).
+    Growing(tokio::sync::watch::Receiver<Partial>),
+}
+
+/// Where the player was at its last progress report, and how fast its
+/// position moves (decision 5).
+#[derive(Debug, Clone, Copy)]
+struct Playhead {
+    pos_ms: u64,
+    /// The runtime saw the play advancing (not paused, seeking or stalled).
+    playing: bool,
+    at: mq_rt::Instant,
+    rate: f64,
+}
+
+/// A playhead older than this says nothing about where the player is.
+const PLAYHEAD_FRESH: Duration = Duration::from_secs(15);
+
+impl Playhead {
+    /// Where the player is now, while it plays and the report is fresh.
+    fn estimate(&self) -> Option<i64> {
+        let age = self.at.elapsed();
+        (self.playing && age <= PLAYHEAD_FRESH)
+            .then(|| self.pos_ms as i64 + (age.as_millis() as f64 * self.rate) as i64)
+    }
+
+    /// The next report at `pos_ms`: the rate from the step between the two
+    /// while both play (never across a seek, which the runtime reports as
+    /// not playing), clamped to what players do.
+    fn next(before: Option<Playhead>, pos_ms: u64, playing: bool) -> Playhead {
+        let at = mq_rt::Instant::now();
+        let rate = match before {
+            Some(b) if b.playing && playing => {
+                let wall = at.duration_since(b.at).as_millis();
+                if wall >= 500 {
+                    (pos_ms as f64 - b.pos_ms as f64) / wall as f64
+                } else {
+                    b.rate
+                }
+            }
+            _ => 1.0,
+        };
+        Playhead {
+            pos_ms,
+            playing,
+            at,
+            rate: rate.clamp(0.5, 4.0),
+        }
+    }
 }
 
 /// The automatic timing of one playback's subtitles.
-struct Timing {
+struct AutoTiming {
     reference: tokio::sync::watch::Sender<Reference>,
     report: Mutex<Option<TimingReporter>>,
     /// A subtitle was served converted: the runtime looks for a reference
     /// only then, so plays without subtitles do no such work.
     served: tokio::sync::watch::Sender<bool>,
+    playhead: tokio::sync::watch::Sender<Option<Playhead>>,
 }
 
-impl Default for Timing {
+impl Default for AutoTiming {
     fn default() -> Self {
         Self {
             reference: tokio::sync::watch::Sender::new(Reference::Pending),
             report: Mutex::default(),
             served: tokio::sync::watch::Sender::new(false),
+            playhead: tokio::sync::watch::Sender::new(None),
         }
     }
 }
@@ -789,7 +898,7 @@ impl StreamServer {
                     released: CancellationToken::new(),
                     subtitles: Mutex::default(),
                     trouble: Mutex::default(),
-                    timing: Timing::default(),
+                    timing: AutoTiming::default(),
                     relabel: Default::default(),
                     fault: Mutex::default(),
                     waits: Arc::default(),
@@ -981,7 +1090,7 @@ impl StreamServer {
             released: CancellationToken::new(),
             subtitles: Mutex::default(),
             trouble: Mutex::default(),
-            timing: Timing::default(),
+            timing: AutoTiming::default(),
             relabel: Default::default(),
             fault: Mutex::default(),
             waits: Arc::default(),
@@ -1424,9 +1533,10 @@ impl SubtitleSlot {
     }
 
     /// `report` hears every subtitle the reference times: its URL, then the
-    /// ratio and offset (ms) that map its times onto the file's. A subtitle
-    /// that fits, or that has no clear answer, is never reported.
-    pub fn on_timing(&self, report: impl Fn(&str, f64, i32) + Send + Sync + 'static) {
+    /// timing that maps its times onto the file's, or `None` when a timing
+    /// a growing reference gave is withdrawn. A subtitle that fits, or that
+    /// has no clear answer, is never reported.
+    pub fn on_timing(&self, report: impl Fn(&str, Option<Timing>) + Send + Sync + 'static) {
         if let Some(playback) = self.playback.upgrade() {
             *lock(&playback.timing.report) = Some(Arc::new(report));
         }
@@ -1435,11 +1545,40 @@ impl SubtitleSlot {
     /// The reference the subtitles are timed against (`Anchor`), or `None`
     /// when there is none. Subtitles served before it came are timed now.
     pub fn set_reference(&self, anchor: Option<Anchor>) {
+        self.refer(match anchor {
+            Some(anchor) => Reference::Ready(Arc::new(anchor)),
+            None => Reference::Absent,
+        });
+    }
+
+    /// A reference that grows as the film plays, fed through `partial`.
+    /// Subtitles are timed as it grows; a later source replaces it here.
+    pub fn set_growing(&self, partial: tokio::sync::watch::Receiver<Partial>) {
+        self.refer(Reference::Growing(partial));
+    }
+
+    /// The audio the player decodes becomes the reference. Nothing feeds it
+    /// yet (plans/2026-12-11-subtitle-timing-v2.md phase 5a): the lines it
+    /// would time wait on it.
+    pub fn set_audio(&self) {
+        self.refer(Reference::Growing(unfed(PartialSource::Audio)));
+    }
+
+    fn refer(&self, reference: Reference) {
         if let Some(playback) = self.playback.upgrade() {
-            playback.timing.reference.send_replace(match anchor {
-                Some(anchor) => Reference::Ready(Arc::new(anchor)),
-                None => Reference::Absent,
-            });
+            playback.timing.reference.send_replace(reference);
+        }
+    }
+
+    /// The player is at `pos_ms` of the film, and `playing` when the play
+    /// advances (not paused, seeking or stalled): a growing reference's
+    /// late change waits for a gap between lines (decision 5).
+    pub fn report_playhead(&self, pos_ms: u64, playing: bool) {
+        if let Some(playback) = self.playback.upgrade() {
+            playback
+                .timing
+                .playhead
+                .send_modify(|p| *p = Some(Playhead::next(*p, pos_ms, playing)));
         }
     }
 
@@ -1477,7 +1616,8 @@ impl SubtitleSlot {
 
 /// Starts the automatic timing of the subtitle served as `vtt` at `track`,
 /// once per playback (`timed`): when the reference is there (now or when it
-/// comes), a clear map is reported.
+/// comes), a clear map is reported; a growing reference is followed as it
+/// grows (`follow`).
 fn time(playback: &Arc<Playback>, timed: &AtomicBool, track: String, vtt: &str) {
     playback.timing.served.send_replace(true);
     if timed.load(Ordering::Relaxed) {
@@ -1489,30 +1629,283 @@ fn time(playback: &Arc<Playback>, timed: &AtomicBool, track: String, vtt: &str) 
     if starts.is_empty() || timed.swap(true, Ordering::Relaxed) {
         return;
     }
-    let mut reference = playback.timing.reference.subscribe();
+    let line = Line {
+        track,
+        starts,
+        spans: line_spans(vtt),
+    };
+    let reference = playback.timing.reference.subscribe();
     let released = playback.released.clone();
     let playback = Arc::downgrade(playback);
     mq_rt::spawn(async move {
-        let found = released
-            .run_until_cancelled(reference.wait_for(|r| !matches!(r, Reference::Pending)))
+        released
+            .run_until_cancelled(follow(&playback, reference, &line))
             .await;
-        let Some(Ok(found)) = found else { return };
-        let Reference::Ready(reference) = found.clone() else {
-            return;
-        };
-        drop(found);
-        if let Some(verdict) = reference.shadow_verdict(&starts) {
-            tracing::info!("subtitle timing shadow: {verdict:?} (in-file picture)");
-        }
-        if let Verdict::Fixed { ratio, offset_ms } = reference.decide(&starts) {
-            let report = playback
-                .upgrade()
-                .and_then(|p| lock(&p.timing.report).clone());
-            if let Some(report) = report {
-                report(&track, ratio, offset_ms);
+    });
+}
+
+/// One subtitle line being timed: its URL, its starts, and its spoken cues.
+struct Line {
+    track: String,
+    starts: Vec<u32>,
+    spans: Vec<(u32, u32)>,
+}
+
+/// Follows the playback's reference for `line` until it is decided: a
+/// whole-file reference at once, a growing one as it grows, and on to the
+/// next source when one hands over without a commit.
+async fn follow(
+    playback: &Weak<Playback>,
+    mut reference: tokio::sync::watch::Receiver<Reference>,
+    line: &Line,
+) {
+    loop {
+        let now = reference.borrow_and_update().clone();
+        match now {
+            Reference::Pending => {}
+            Reference::Absent => return,
+            Reference::Ready(anchor) => {
+                if let Some(verdict) = anchor.shadow_verdict(&line.starts) {
+                    tracing::info!("subtitle timing shadow: {verdict:?} (in-file picture)");
+                }
+                let verdict = anchor.decide(&line.starts);
+                let source = anchor.source();
+                let timing = match verdict {
+                    Verdict::Fixed { ratio, offset_ms } => Some(Timing { ratio, offset_ms }),
+                    _ => None,
+                };
+                verdict_line(verdict_word(verdict), timing, &source);
+                if timing.is_some() {
+                    report(playback, &line.track, timing);
+                }
+                return;
+            }
+            Reference::Growing(partial) => {
+                match observe(playback, line, partial, &mut reference).await {
+                    Followed::Done => return,
+                    Followed::Moved => continue,
+                }
             }
         }
-    });
+        if reference.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// How following one growing source ended.
+enum Followed {
+    /// The line is decided (fits, or withdrawn), or keeps its commit: no
+    /// later source times it again.
+    Done,
+    /// The reference moved on to the next source with no commit.
+    Moved,
+}
+
+/// A growing reference decides again after this many new lines (streamed
+/// blocks) or this much newly observed audio (decision 3).
+const GROWTH_LINES: usize = 10;
+const GROWTH_AUDIO_MS: u64 = 60_000;
+/// Observed time without a commit after which a source gives up on a line:
+/// 30 minutes of streamed blocks, 20 of audio. Audio observes 20 more
+/// minutes after a commit; streamed blocks until fully parsed. Limits in
+/// playing time from the source's start belong to whoever feeds it.
+const STREAMED_ACQUIRE_MS: u64 = 30 * 60_000;
+const AUDIO_ACQUIRE_MS: u64 = 20 * 60_000;
+const AUDIO_AFTER_COMMIT_MS: u64 = 20 * 60_000;
+
+/// Times `line` against one growing source: decides on each growth step,
+/// commits at most once, keeps observing after the commit and withdraws it
+/// when a later window contradicts it (decision 3).
+async fn observe(
+    playback: &Weak<Playback>,
+    line: &Line,
+    mut partial: tokio::sync::watch::Receiver<Partial>,
+    reference: &mut tokio::sync::watch::Receiver<Reference>,
+) -> Followed {
+    let mut committed: Option<(Timing, u64)> = None;
+    let mut decided: Option<(usize, u64)> = None;
+    let mut live = true;
+    loop {
+        let p = partial.borrow_and_update().clone();
+        if live && due(&p, decided) {
+            decided = Some((p.starts.len(), p.observed_ms()));
+            match committed {
+                None => match judge(&p, &line.starts) {
+                    Verdict::Fixed { ratio, offset_ms } => {
+                        let timing = Timing { ratio, offset_ms };
+                        publish(playback, line, None, Some(timing)).await;
+                        verdict_line("fixed", Some(timing), &p.reason());
+                        committed = Some((timing, p.observed_ms()));
+                    }
+                    Verdict::Fits => {
+                        verdict_line("fits", None, &p.reason());
+                        return Followed::Done;
+                    }
+                    Verdict::Unsure => {}
+                },
+                Some((timing, _)) => {
+                    let wrong = contradicts(
+                        &p.observed,
+                        &p.starts,
+                        &line.starts,
+                        timing.ratio,
+                        timing.offset_ms,
+                    );
+                    if wrong {
+                        publish(playback, line, Some(timing), None).await;
+                        verdict_line("withdrawn", Some(timing), &p.reason());
+                        return Followed::Done;
+                    }
+                }
+            }
+            if !within_budget(&p, committed.map(|(_, at)| at)) {
+                if committed.is_some() {
+                    return Followed::Done;
+                }
+                verdict_line("unsure", None, &p.reason());
+                live = false;
+            }
+        }
+        tokio::select! {
+            fed = partial.changed(), if live => {
+                if fed.is_err() {
+                    // The source stopped feeding: a commit stands; otherwise
+                    // the line waits for the next source.
+                    if committed.is_some() {
+                        return Followed::Done;
+                    }
+                    if p.observed_ms() > 0 {
+                        verdict_line("unsure", None, &p.reason());
+                    }
+                    live = false;
+                }
+            }
+            moved = reference.changed() => {
+                return match (moved, committed) {
+                    (Ok(()), None) => Followed::Moved,
+                    _ => Followed::Done,
+                };
+            }
+        }
+    }
+}
+
+/// A growing reference has grown enough since the last decision to decide
+/// again, or is complete.
+fn due(p: &Partial, decided: Option<(usize, u64)>) -> bool {
+    let Some((lines, observed)) = decided else {
+        return true;
+    };
+    match p.source {
+        PartialSource::Streamed => p.complete || p.starts.len() >= lines + GROWTH_LINES,
+        PartialSource::Audio => p.observed_ms() >= observed + GROWTH_AUDIO_MS,
+    }
+}
+
+/// The verdict on what a growing reference holds now: the whole-file rule
+/// once every moment is observed (decision 9's hand-over).
+fn judge(p: &Partial, candidate: &[u32]) -> Verdict {
+    if p.complete {
+        decide(&p.starts, candidate)
+    } else {
+        decide_partial(&p.observed, &p.starts, candidate)
+    }
+}
+
+/// The source may still observe for this line: before a commit within its
+/// acquisition budget, after one (`committed_at`, observed ms then) within
+/// its post-commit budget; streamed blocks observe until fully parsed.
+fn within_budget(p: &Partial, committed_at: Option<u64>) -> bool {
+    let observed = p.observed_ms();
+    match (p.source, committed_at) {
+        (PartialSource::Streamed, None) => observed < STREAMED_ACQUIRE_MS,
+        (PartialSource::Streamed, Some(_)) => !p.complete,
+        (PartialSource::Audio, None) => observed < AUDIO_ACQUIRE_MS,
+        (PartialSource::Audio, Some(at)) => observed < at + AUDIO_AFTER_COMMIT_MS,
+    }
+}
+
+/// How often a change waiting for a gap looks again between reports.
+const GAP_STEP: Duration = Duration::from_millis(250);
+/// The gap a change needs around the estimated playhead: no line drawn
+/// under either timing from a second before it to three after.
+const GAP_BEFORE_MS: i64 = 1_000;
+const GAP_AFTER_MS: i64 = 3_000;
+
+/// Reports `after` for `line` (`None`: back to no automatic timing) once
+/// the player is in a gap where no line is drawn under `before` or `after`,
+/// so a line on screen never jumps (decision 5). It waits for such a gap as
+/// long as the play lasts.
+async fn publish(
+    playback: &Weak<Playback>,
+    line: &Line,
+    before: Option<Timing>,
+    after: Option<Timing>,
+) {
+    let Some(mut playhead) = playback.upgrade().map(|p| p.timing.playhead.subscribe()) else {
+        return;
+    };
+    loop {
+        let head = *playhead.borrow_and_update();
+        if head.is_some_and(|h| in_gap(&line.spans, h, [before, after])) {
+            break;
+        }
+        tokio::select! {
+            changed = playhead.changed() => if changed.is_err() { return },
+            () = mq_rt::sleep(GAP_STEP) => {}
+        }
+    }
+    report(playback, &line.track, after);
+}
+
+/// No spoken cue is drawn under any of `timings` (none: as the file has
+/// it) near where the player is estimated to be now.
+fn in_gap(spans: &[(u32, u32)], head: Playhead, timings: [Option<Timing>; 2]) -> bool {
+    let Some(now) = head.estimate() else {
+        return false;
+    };
+    let (from, to) = (now - GAP_BEFORE_MS, now + GAP_AFTER_MS);
+    timings.into_iter().all(|timing| {
+        let Timing { ratio, offset_ms } = timing.unwrap_or(Timing {
+            ratio: 1.0,
+            offset_ms: 0,
+        });
+        let at = |t: u32| (f64::from(t) * ratio) as i64 + i64::from(offset_ms);
+        !spans.iter().any(|&(a, b)| at(a) < to && at(b) > from)
+    })
+}
+
+fn report(playback: &Weak<Playback>, track: &str, timing: Option<Timing>) {
+    let report = playback
+        .upgrade()
+        .and_then(|p| lock(&p.timing.report).clone());
+    if let Some(report) = report {
+        report(track, timing);
+    }
+}
+
+fn verdict_word(verdict: Verdict) -> &'static str {
+    match verdict {
+        Verdict::Fits => "fits",
+        Verdict::Fixed { .. } => "fixed",
+        Verdict::Unsure => "unsure",
+    }
+}
+
+/// The one line each decided track logs (decision 20), with no URL.
+fn verdict_line(word: &str, timing: Option<Timing>, source: &str) {
+    match timing {
+        Some(Timing { ratio, offset_ms }) => {
+            tracing::info!("subtitle timing: {word} {ratio} {offset_ms} ({source})");
+        }
+        None => tracing::info!("subtitle timing: {word} ({source})"),
+    }
+}
+
+/// A growing reference nothing feeds (yet): lines wait on it.
+fn unfed(source: PartialSource) -> tokio::sync::watch::Receiver<Partial> {
+    tokio::sync::watch::channel(Partial::new(source)).1
 }
 
 /// A route id: decimal, no sign, no leading zero.

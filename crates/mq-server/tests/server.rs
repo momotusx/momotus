@@ -865,7 +865,8 @@ type Timings = Arc<Mutex<Vec<(String, f64, i32)>>>;
 fn hear_timing(slot: &mq_server::SubtitleSlot) -> Timings {
     let heard: Timings = Arc::default();
     let log = heard.clone();
-    slot.on_timing(move |url, ratio, offset| {
+    slot.on_timing(move |url, timing| {
+        let (ratio, offset) = timing.map_or((1.0, 0), |t| (t.ratio, t.offset_ms));
         log.lock().unwrap().push((url.to_owned(), ratio, offset))
     });
     heard
@@ -1055,6 +1056,166 @@ async fn timing_waits_for_cues_and_reports_only_a_change() {
         .unwrap();
     assert!(text_of(&http, &url).await.contains("Line 0"));
     assert!(quiet(&heard).await.is_empty(), "no reference");
+}
+
+type Heard = Arc<Mutex<Vec<(String, Option<mq_server::Timing>)>>>;
+
+/// Every timing `slot` reports, withdrawals (`None`) included.
+fn hear(slot: &mq_server::SubtitleSlot) -> Heard {
+    let heard: Heard = Arc::default();
+    let log = heard.clone();
+    slot.on_timing(move |url, timing| log.lock().unwrap().push((url.to_owned(), timing)));
+    heard
+}
+
+/// Waits up to 5 s for `heard` to hold `n` reports.
+async fn heard_n(heard: &Heard, n: usize) -> Vec<(String, Option<mq_server::Timing>)> {
+    for _ in 0..500 {
+        if heard.lock().unwrap().len() >= n {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    heard.lock().unwrap().clone()
+}
+
+async fn heard_after(heard: &Heard, ms: u64) -> usize {
+    tokio::time::sleep(Duration::from_millis(ms)).await;
+    heard.lock().unwrap().len()
+}
+
+const MIN: u32 = 60_000;
+
+/// Line starts like dialogue, 2 to 6 s apart, from 30 s to `minutes`.
+fn dialogue_for(minutes: u32, seed: u32) -> Vec<u32> {
+    let (mut t, mut x, mut out) = (30_000u32, seed, Vec::new());
+    while t < minutes * MIN {
+        out.push(t);
+        x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        t += 2_000 + (x >> 8) % 4_000;
+    }
+    out
+}
+
+/// A growing reference: `reference`'s starts inside `observed`.
+fn partial(reference: &[u32], observed: &[(u32, u32)]) -> mq_server::Partial {
+    let starts = reference
+        .iter()
+        .copied()
+        .filter(|&t| observed.iter().any(|&(a, b)| (a..b).contains(&t)))
+        .collect();
+    mq_server::Partial {
+        starts: Arc::new(starts),
+        observed: Arc::new(observed.to_vec()),
+        complete: false,
+        source: mq_server::PartialSource::Streamed,
+    }
+}
+
+/// A served subtitle whose lines are 2.4 s early and, from 25 minutes on,
+/// 40 s further early (a cut): a growing reference commits on its early
+/// windows, publishes only in a gap between lines while the player plays,
+/// withdraws when the cut shows, and never times the line again.
+#[tokio::test]
+async fn a_growing_reference_commits_in_a_gap_and_withdraws_on_a_contradiction() {
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
+    let slot = lease.subtitles();
+    let heard = hear(&slot);
+    let reference = dialogue_for(60, 3);
+    let candidate: Vec<u32> = reference
+        .iter()
+        .map(|&t| t - 2_400)
+        .filter_map(|t| match t {
+            t if t < 25 * MIN => Some(t),
+            t if t < 25 * MIN + 40_000 => None,
+            t => Some(t - 40_000),
+        })
+        .collect();
+    let body: &'static [u8] = srt_at(&candidate).leak();
+    let url = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(body.to_vec()) })),
+        )
+        .unwrap();
+    assert!(text_of(&http, &url).await.contains("Line 0"));
+    let (feed, growing) = tokio::sync::watch::channel(partial(&reference, &[(0, 6 * MIN)]));
+    slot.set_growing(growing);
+    assert_eq!(
+        heard_after(&heard, 300).await,
+        0,
+        "one window decides nothing"
+    );
+
+    feed.send_replace(partial(&reference, &[(0, 6 * MIN), (12 * MIN, 18 * MIN)]));
+    assert_eq!(heard_after(&heard, 300).await, 0, "no playhead yet");
+    // Mid-dialogue a line is always drawn under one timing or the other.
+    slot.report_playhead(u64::from(15 * MIN), true);
+    assert_eq!(heard_after(&heard, 600).await, 0, "inside the lines");
+    // The first 28 s hold no line: paused there, it still waits.
+    slot.report_playhead(5_000, false);
+    assert_eq!(heard_after(&heard, 400).await, 0, "paused");
+    slot.report_playhead(5_000, true);
+    let fixed = mq_server::Timing {
+        ratio: 1.0,
+        offset_ms: 2_400,
+    };
+    assert_eq!(heard_n(&heard, 1).await, vec![(url.clone(), Some(fixed))]);
+
+    feed.send_replace(partial(
+        &reference,
+        &[(0, 6 * MIN), (12 * MIN, 18 * MIN), (30 * MIN, 36 * MIN)],
+    ));
+    slot.report_playhead(5_000, true);
+    assert_eq!(
+        heard_n(&heard, 2).await,
+        vec![(url.clone(), Some(fixed)), (url.clone(), None)],
+        "withdrawn"
+    );
+    // The half past the cut alone would fix it at 42.4 s.
+    feed.send_replace(partial(&reference, &[(30 * MIN, 60 * MIN)]));
+    slot.report_playhead(5_000, true);
+    assert_eq!(heard_after(&heard, 600).await, 2, "never timed again");
+}
+
+/// A growing source that gives up without a commit hands the line on, in
+/// the same watch, to the next source, which times it; a whole-file
+/// reference is still timed at once, with no playhead.
+#[tokio::test]
+async fn a_line_follows_the_hand_over_to_the_next_source() {
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
+    let slot = lease.subtitles();
+    let heard = hear(&slot);
+    let reference = dialogue_for(60, 5);
+    let late: Vec<u32> = reference.iter().map(|&t| t + 1_500).collect();
+    let body: &'static [u8] = srt_at(&late).leak();
+    let url = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(body.to_vec()) })),
+        )
+        .unwrap();
+    assert!(text_of(&http, &url).await.contains("Line 0"));
+    let (feed, growing) = tokio::sync::watch::channel(partial(&reference, &[(0, 6 * MIN)]));
+    slot.set_growing(growing);
+    slot.report_playhead(5_000, true);
+    assert_eq!(heard_after(&heard, 300).await, 0);
+    drop(feed);
+    let (_audio, growing) =
+        tokio::sync::watch::channel(partial(&reference, &[(0, 6 * MIN), (20 * MIN, 26 * MIN)]));
+    slot.set_growing(growing);
+    slot.report_playhead(5_000, true);
+    let fixed = mq_server::Timing {
+        ratio: 1.0,
+        offset_ms: -1_500,
+    };
+    assert_eq!(heard_n(&heard, 1).await, vec![(url, Some(fixed))]);
 }
 
 /// A fetch still running when its playback ends: the route answers 404 and

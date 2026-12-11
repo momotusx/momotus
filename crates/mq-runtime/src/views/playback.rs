@@ -2081,6 +2081,12 @@ impl PlaybackView {
                 s.play.mark();
             }
             s.reported_ms = Some(position_ms);
+            // A growing reference's late change waits for a gap between
+            // lines where the player is (plans/2026-12-11-subtitle-timing-v2.md
+            // decision 5).
+            if let Some(lease) = &s.lease {
+                lease.subtitles().report_playhead(position_ms, s.advancing);
+            }
             if s.played_ms >= PLAYED_PAST_START.as_millis() as u64 {
                 if !s.progressed {
                     kept_up = s.network.clone().flatten();
@@ -6249,14 +6255,17 @@ fn listen_for_trouble(
 }
 
 /// Hears the automatic timing of this run's tracks: the track takes it and
-/// is drawn with it unless the viewer set its timing before.
+/// is drawn with it unless the viewer set its timing before. A withdrawn
+/// timing (`None`) clears it, and the track is drawn as it was before. The
+/// track is looked up again here, at publish: a track gone meanwhile takes
+/// nothing, and a pair the viewer set meanwhile stays drawn (`applied`).
 fn listen_for_timing(
     slot: &SubtitleSlot,
     state: Weak<Mutex<State>>,
     snapshot: SharedObservable<PlaybackSnapshot>,
     run: u64,
 ) {
-    slot.on_timing(move |url, ratio, offset_ms| {
+    slot.on_timing(move |url, timing| {
         let Some(state) = state.upgrade() else {
             return;
         };
@@ -6272,7 +6281,10 @@ fn listen_for_timing(
         let Some(t) = shown.subtitles.iter_mut().find(|t| t.url == url) else {
             return;
         };
-        t.timing = Some(SubtitleTiming { ratio, offset_ms });
+        t.timing = timing.map(|t| SubtitleTiming {
+            ratio: t.ratio,
+            offset_ms: t.offset_ms,
+        });
         (t.ratio, t.delay_ms) = applied(delay, t);
         snapshot.set(s.snapshot.clone());
     });
@@ -6313,7 +6325,7 @@ async fn timing_reference(
         Ok((starts, reason, true)) => {
             tracing::info!("subtitle reference: {reason}");
             count(reason.kind());
-            return Some(mq_server::Anchor::new(starts));
+            return Some(mq_server::Anchor::new(starts).with_source(reason.kind()));
         }
         Ok((starts, reason, false)) => {
             count(format!("{} shadow", reason.kind()));
@@ -6331,7 +6343,11 @@ async fn timing_reference(
         Some(_) => tracing::info!("subtitle reference: {why} ({in_file})"),
         None => tracing::info!("subtitle reference: absent ({in_file}, {why})"),
     }
-    (hash.is_some() || !shadow.is_empty()).then(|| hash.unwrap_or_default().with_shadow(shadow))
+    (hash.is_some() || !shadow.is_empty()).then(|| {
+        hash.unwrap_or_default()
+            .with_shadow(shadow)
+            .with_source(why.kind())
+    })
 }
 
 /// The reference the hash rows make (decision 7): up to [`HASH_ROWS`] rows
