@@ -230,3 +230,16 @@ private func listening(_ track: String = "k#0", rate: Float = 1, playing: Bool =
     let surround = LevelingTap.state((.surround, .off), listening: true, multichannel: false)
     #expect(LevelingTap.mix(surround) == nil)
 }
+
+/// App review r2: the drift check counts from the epoch's first stamp, so blocks that each run 10 ms late (under the
+/// 20 ms allowance between two blocks) start a new gen once together they are more than 20 ms off.
+@Test func driftIsCountedFromTheEpochsStart() {
+    var e = SpeechEpochs()
+    _ = e.set(listening())
+    let block = tone(0.01)
+    var resets = 0
+    for k in 0..<4 {
+        resets += e.feed(block, at: 5 + Double(k) * 0.02).filter { if case .reset = $0 { true } else { false } }.count
+    }
+    #expect(resets == 1, "\(resets) resets")
+}
