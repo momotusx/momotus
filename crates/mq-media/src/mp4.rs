@@ -611,17 +611,32 @@ async fn tx3g(
         .ok_or(unsupported)
 }
 
+/// The `stts` runs: samples and the time each lasts.
+fn runs(b: &[u8]) -> Option<Vec<(u32, u64)>> {
+    let count = be32(b, 4)? as usize;
+    b.get(8..)?
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .take(count)
+        .map(|e| Some((be32(e, 0)?, u64::from(be32(e, 4)?))))
+        .collect()
+}
+
+/// How many samples the runs hold, `None` past [`MAX_TEXT_SAMPLES`]:
+/// summed in u64 and checked before anything is allocated (a usize sum
+/// wraps on 32-bit).
+fn sample_count(runs: &[(u32, u64)]) -> Option<usize> {
+    let total: u64 = runs.iter().map(|&(n, _)| u64::from(n)).sum();
+    (total <= MAX_TEXT_SAMPLES as u64).then_some(total as usize)
+}
+
 /// The decode time of every sample, from `stts`.
 fn decode_times(b: &[u8]) -> Option<Vec<u64>> {
-    let count = be32(b, 4)? as usize;
-    let mut out = Vec::new();
+    let runs = runs(b)?;
+    let mut out = Vec::with_capacity(sample_count(&runs)?);
     let mut t = 0u64;
-    for e in b.get(8..)?.as_chunks::<8>().0.iter().take(count) {
-        let (n, delta) = (be32(e, 0)?, u64::from(be32(e, 4)?));
-        // Compared before adding: `out.len() + n` wraps on a 32-bit usize.
-        if n as u64 > (MAX_TEXT_SAMPLES - out.len()) as u64 {
-            return None;
-        }
+    for (n, delta) in runs {
         for _ in 0..n {
             out.push(t);
             t += delta;
@@ -726,16 +741,24 @@ mod tests {
         b
     }
 
-    /// The cap holds whatever the counts: on a 32-bit usize (armv7) a small
-    /// run then a count near `u32::MAX` wrapped past it and grew the list
-    /// until allocation failed.
+    /// The cap is checked on the counts alone, before any allocation: on
+    /// a 32-bit usize (armv7) a small run then a count near `u32::MAX`
+    /// wrapped past it and grew the list until allocation failed. Only
+    /// small tables are decoded here, so a broken cap cannot allocate.
     #[test]
     fn the_sample_cap_holds_for_any_count() {
+        let count = |runs: &[(u32, u32)]| sample_count(&runs_of(runs));
+        assert_eq!(count(&[(1, 1_000), (u32::MAX, 1)]), None);
+        assert_eq!(count(&[(u32::MAX, 1); 3]), None);
+        let max = MAX_TEXT_SAMPLES as u32;
+        assert_eq!(count(&[(1, 1), (max - 1, 1)]), Some(MAX_TEXT_SAMPLES));
+        assert_eq!(count(&[(1, 1), (max, 1)]), None);
         assert_eq!(decode_times(&stts(&[(2, 500)])), Some(vec![0, 500]));
-        assert_eq!(decode_times(&stts(&[(1, 1_000), (u32::MAX, 1)])), None);
-        let full = stts(&[(1, 1), (MAX_TEXT_SAMPLES as u32 - 1, 1)]);
-        assert_eq!(decode_times(&full).map(|t| t.len()), Some(MAX_TEXT_SAMPLES));
-        let over = stts(&[(1, 1), (MAX_TEXT_SAMPLES as u32, 1)]);
-        assert_eq!(decode_times(&over), None);
+        // One past the cap: at most 800 KB even if the cap were gone.
+        assert_eq!(decode_times(&stts(&[(1, 1), (max, 1)])), None);
+    }
+
+    fn runs_of(runs: &[(u32, u32)]) -> Vec<(u32, u64)> {
+        runs.iter().map(|&(n, d)| (n, u64::from(d))).collect()
     }
 }
