@@ -16,12 +16,15 @@ import java.io.File
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The audio tap for subtitle timing (plans/2026-12-11-subtitle-timing-v2.md decisions 11, 14 and 17). */
@@ -210,23 +213,91 @@ class SpeechTapTest {
     fun `passthrough audio is said unavailable once and never copied`() {
         val (tap, ops) = listening()
         val sink = SpeechSink(sinkThatTakesAll(), tap)
-        sink.configure(
-            AudioSink.AudioSinkConfig
-                .Builder(
-                    Format
-                        .Builder()
-                        .setSampleMimeType(MimeTypes.AUDIO_AC3)
-                        .setChannelCount(6)
-                        .setSampleRate(48_000)
-                        .build(),
-                ).build(),
-        )
+        sink.configure(ac3())
         sink.handleBuffer(ByteBuffer.allocate(1_536), 0, 1)
         tap.drain()
         tap.drain()
         val told = ops.filterIsInstance<SpeechOp.Unavailable>()
         assertEquals(listOf(SpeechSink.PASSTHROUGH), told.map { it.why })
         assertTrue(chunks(ops).isEmpty())
+    }
+
+    /** App review r2: unavailable is said once per track and per listen, not once for the tap's life. */
+    @Test
+    fun `unavailable is said again for another track and a new listen`() {
+        val (tap, ops) = listening()
+        SpeechSink(sinkThatTakesAll(), tap).configure(ac3())
+        tap.drain()
+        tap.drain()
+        tap.track = "2:0"
+        tap.drain()
+        tap.listen = false
+        tap.listen = true
+        tap.drain()
+        assertEquals(listOf("1:0", "2:0", "2:0"), ops.filterIsInstance<SpeechOp.Unavailable>().map { it.track })
+    }
+
+    /** App review r2: a buffer dropped for a full ring ends the epoch, so the samples never count across the hole. */
+    @Test
+    fun `a dropped buffer ends the epoch`() {
+        val (tap, ops) = listening(ringBytes = 16_384)
+        val sink = SpeechSink(sinkThatTakesAll(), tap)
+        sink.configure(pcm(48_000, 2))
+        repeat(5) { i -> sink.handleBuffer(tone(1_024, 48_000, 2, i * 1_024), i * 21_333L, 1) }
+        assertEquals(1L, tap.dropped)
+        tap.drain()
+        // Then the play goes on from the dropped buffer's end, drained as it comes.
+        for (i in 5 until 65) {
+            sink.handleBuffer(tone(1_024, 48_000, 2, i * 1_024), i * 1_024 * 1_000_000L / 48_000, 1)
+            tap.drain()
+        }
+        val reset = ops.filterIsInstance<SpeechOp.Reset>().last()
+        assertEquals(listOf(106L), chunks(ops).map { it.atMs }, "$ops")
+        assertEquals(reset.gen, chunks(ops).single().gen)
+    }
+
+    /** App review r2: a failure on the worker stops the tap; it never reaches the app as an uncaught exception. */
+    @Test
+    fun `a failure in the worker stops the tap without crashing the app`() {
+        val crashed = AtomicReference<Throwable?>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> crashed.set(e) }
+        val tap = SpeechTap()
+        val calls = AtomicInteger()
+        try {
+            tap.track = "1:0"
+            tap.output = {
+                calls.incrementAndGet()
+                throw IllegalStateException("the core is gone")
+            }
+            tap.listen = true
+            Thread.sleep(500)
+            assertNull(crashed.get())
+            assertEquals(1, calls.get(), "stopped after the failure")
+        } finally {
+            tap.release()
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+    }
+
+    /**
+     * Code review r2 #10: a buffer's epoch and track are read as one, so a track switched while a buffer is turned
+     * into ops never labels the old track's samples with the new one.
+     */
+    @Test
+    fun `an epoch keeps the track it began with`() {
+        val (tap, ops) = listening()
+        tap.output = { op ->
+            ops += op
+            if (op is SpeechOp.Reset && tap.track == "1:0") tap.track = "2:0"
+        }
+        val sink = SpeechSink(sinkThatTakesAll(), tap)
+        sink.configure(pcm(48_000, 2))
+        sink.handleBuffer(tone(57_600, 48_000, 2, 0), 0, 1)
+        tap.drain()
+        val tracks = ops.groupBy { it.gen }.mapValues { (_, o) -> o.map { it.track }.toSet() }
+        assertTrue(tracks.values.all { it.size == 1 }, "$ops")
+        assertEquals(1, chunks(ops).size)
     }
 
     @Test
@@ -245,6 +316,17 @@ class SpeechTapTest {
         tap.listen = true
         return tap to ops
     }
+
+    private fun ac3() =
+        AudioSink.AudioSinkConfig
+            .Builder(
+                Format
+                    .Builder()
+                    .setSampleMimeType(MimeTypes.AUDIO_AC3)
+                    .setChannelCount(6)
+                    .setSampleRate(48_000)
+                    .build(),
+            ).build()
 
     private fun chunks(ops: List<SpeechOp>) = ops.filterIsInstance<SpeechOp.Chunk>()
 
