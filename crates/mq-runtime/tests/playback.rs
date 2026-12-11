@@ -3834,11 +3834,16 @@ fn timing_play(core: &Core, base: &str, id: &str, own: &[&str]) -> PlaybackView 
 /// and waits for its automatic timing.
 async fn shown_and_timed(view: &PlaybackView, file: &str) -> PlaybackSnapshot {
     shown(view, file).await;
-    for at in [1_000, 2_000] {
+    for at in IN_A_GAP {
         view.report_progress(at, 1_800_000, false);
     }
     timed(view, file).await
 }
+
+/// Two progress reports where no line of the fixture is drawn, past its
+/// last: a timing that comes once the video plays waits for a gap between
+/// lines (code review r2), and this is one.
+const IN_A_GAP: [u64; 2] = [1_797_000, 1_798_000];
 
 /// Waits for the automatic timing of the track `file` names.
 async fn timed(view: &PlaybackView, file: &str) -> PlaybackSnapshot {
@@ -4002,7 +4007,7 @@ async fn audio_play(core: &Core, base: &str) -> (PlaybackView, String) {
     shown(&view, "/late.srt").await;
     let url = track_url(&view.snapshot(), "/late.srt");
     view.subtitle_chosen(Some(&url), None);
-    for at in [1_000, 2_000] {
+    for at in IN_A_GAP {
         view.report_progress(at, 1_800_000, false);
     }
     (view, url)
@@ -4113,7 +4118,7 @@ async fn the_files_own_subtitles_time_addon_tracks() {
     // A press before its timing came keeps its delay and takes the
     // automatic ratio once it comes.
     view.subtitle_delay(&track_url(&s, "/pal.srt"), 300, None);
-    for at in [1_000, 2_000] {
+    for at in IN_A_GAP {
         view.report_progress(at, 1_800_000, false);
     }
     let s = timed(&view, "/early.srt").await;
@@ -4190,7 +4195,7 @@ async fn the_files_own_subtitles_time_addon_tracks() {
     drop(view);
     let view = play();
     shown(&view, "/pal.srt").await;
-    for at in [1_000, 2_000] {
+    for at in IN_A_GAP {
         view.report_progress(at, 1_800_000, false);
     }
     let s = timed(&view, "/pal.srt").await;
@@ -4223,7 +4228,7 @@ async fn the_files_own_subtitles_time_addon_tracks() {
         assert_eq!(timing_of(&view.snapshot(), "/pal.srt"), (kept, to, None));
         assert!(memory().contains("\"exact\":true"), "{}", memory());
         shown(&view, "/pal.srt").await;
-        for at in [1_000, 2_000] {
+        for at in IN_A_GAP {
             view.report_progress(at, 1_800_000, false);
         }
         let s = timed(&view, "/pal.srt").await;
@@ -4251,7 +4256,7 @@ async fn the_files_own_subtitles_time_addon_tracks() {
             .unwrap();
         let view = play();
         shown(&view, "/pal.srt").await;
-        for at in [1_000, 2_000] {
+        for at in IN_A_GAP {
             view.report_progress(at, 1_800_000, false);
         }
         let s = timed(&view, "/pal.srt").await;
@@ -4416,7 +4421,7 @@ async fn hash_rows_that_disagree_or_stand_alone_time_nothing() {
         })
         .await;
         shown(&view, "/early.srt").await;
-        for at in [1_000, 2_000] {
+        for at in IN_A_GAP {
             view.report_progress(at, 1_800_000, false);
         }
         tokio::time::sleep(Duration::from_secs(3)).await;
