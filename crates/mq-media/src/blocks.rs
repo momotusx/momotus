@@ -1,0 +1,833 @@
+//! Subtitle block times read from Matroska bytes as they are served to the
+//! player, for a timing reference when the index leaves the subtitle tracks
+//! out (plans/2026-12-11-subtitle-timing-v2.md decision 10). Element headers
+//! only: payloads are skipped by size and never held. Bytes come in any
+//! order, overlapping or not; a cluster counts only once every byte of it
+//! came in one contiguous run and its children add up to its size exactly.
+
+use crate::mkv::{
+    self, CLUSTER, CUES, Children, EBML, Header, INFO, SEEK_HEAD, SEGMENT, TRACKS, child, header,
+    uint,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+const TIMESTAMP_SCALE: u32 = 0x2A_D7B1;
+const CUE_CLUSTER_POSITION: u32 = 0xF1;
+const TIMESTAMP: u32 = 0xE7;
+const SIMPLE_BLOCK: u32 = 0xA3;
+const BLOCK_GROUP: u32 = 0xA0;
+const BLOCK: u32 = 0xA1;
+const SUBTITLE_TRACK: u64 = 0x11;
+/// The level-1 elements a walk steps over (RFC 9559 5.1), with EBML Void
+/// and CRC-32; any other ID at a level-1 position means the walk is lost.
+const LEVEL_1: [u32; 10] = [
+    SEEK_HEAD,
+    INFO,
+    TRACKS,
+    CUES,
+    CLUSTER,
+    mkv::ATTACHMENTS,
+    0x1043_A770, // Chapters
+    0x1254_C367, // Tags
+    0xEC,        // Void
+    0xBF,        // CRC-32
+];
+/// The largest head element (SeekHead, Info, Tracks, Cues) held whole to be
+/// read; a larger one is stepped over.
+const HELD_MAX: u64 = 16 << 20;
+/// An element header is at most this long (a 4-byte ID, an 8-byte size).
+const HEADER_MAX: usize = 12;
+/// A cluster found by scanning: its header, then a Timestamp header and an
+/// up to 8-byte value.
+const SYNC_NEED: usize = HEADER_MAX + 2 + 8;
+/// Separate runs of bytes followed at once (the player's connections,
+/// read-ahead, a seek); the oldest goes first.
+const RUNS: usize = 4;
+
+/// What served bytes have shown of a Matroska file so far.
+#[derive(Default)]
+pub struct Blocks {
+    /// The bytes at offset 0 were not EBML: nothing more is read.
+    not_matroska: bool,
+    /// Segment data start, and its end when the size is known.
+    segment: Option<(u64, Option<u64>)>,
+    scale_ns: Option<u64>,
+    subtitles: BTreeSet<u64>,
+    /// Offsets where a level-1 element starts: from Cues, SeekHead and the
+    /// ends of elements read.
+    known: BTreeSet<u64>,
+    /// Where the first cluster starts, found by a walk from the head.
+    first_cluster: Option<u64>,
+    /// Level-1 elements read whole, by start: their ends.
+    read: BTreeMap<u64, u64>,
+    clusters: BTreeMap<u64, Seen>,
+    starts: BTreeMap<u64, BTreeSet<u32>>,
+    runs: Vec<Run>,
+}
+
+/// A cluster read whole: its time and its last block's, in ms.
+#[derive(Debug, Clone, Copy)]
+struct Seen {
+    time_ms: u32,
+    last_ms: u32,
+    end: u64,
+}
+
+/// Contiguous bytes being read: `buf` holds them from `base` to `next`
+/// (none while a payload is stepped over).
+struct Run {
+    base: u64,
+    buf: Vec<u8>,
+    next: u64,
+    at: At,
+    /// The run walked here from offset 0: its first cluster is the file's.
+    from_head: bool,
+}
+
+enum At {
+    /// Looking for a place a level-1 element starts.
+    Lost,
+    /// A level-1 element (or the EBML header) starts here.
+    Level1(u64),
+    Cluster(Open),
+}
+
+/// A cluster being read.
+struct Open {
+    start: u64,
+    end: u64,
+    cursor: u64,
+    group_end: Option<u64>,
+    time: Option<u64>,
+    last: i64,
+    /// Subtitle blocks: track and time relative to the cluster's.
+    blocks: Vec<(u64, i64)>,
+}
+
+impl At {
+    /// The offset the next bytes are needed from.
+    fn want(&self, base: u64) -> u64 {
+        match self {
+            At::Lost => base,
+            At::Level1(at) => *at,
+            At::Cluster(open) => open.cursor,
+        }
+    }
+}
+
+impl Run {
+    fn new(pos: u64) -> Self {
+        Self {
+            base: pos,
+            buf: Vec::new(),
+            next: pos,
+            at: if pos == 0 { At::Level1(0) } else { At::Lost },
+            from_head: pos == 0,
+        }
+    }
+
+    /// The bytes that follow `next`, holding only those from where the
+    /// reading needs them.
+    fn append(&mut self, fresh: &[u8]) {
+        // What is held ends at `next`, or nothing is held and `base` is
+        // where the reading needs bytes from again.
+        let start = self.next;
+        self.next += fresh.len() as u64;
+        let from = self.base.max(start);
+        if from < self.next {
+            self.buf
+                .extend_from_slice(&fresh[(from - start) as usize..]);
+        }
+    }
+
+    /// Drops what lies before `at`.
+    fn keep_from(&mut self, at: u64) {
+        if at <= self.base {
+            return;
+        }
+        let drop = ((at - self.base) as usize).min(self.buf.len());
+        self.buf.drain(..drop);
+        self.base = at;
+    }
+
+    /// The bytes held from `at`, when `at` is held.
+    fn from(&self, at: u64) -> Option<&[u8]> {
+        let skip = usize::try_from(at.checked_sub(self.base)?).ok()?;
+        self.buf.get(skip..)
+    }
+
+    /// The element header at `at`: `Err` when the bytes there are no
+    /// header, `Ok(None)` while too few have come.
+    fn header_at(&self, at: u64) -> Result<Option<Header>, ()> {
+        let Some(b) = self.from(at) else {
+            return Ok(None);
+        };
+        match header(b) {
+            Some(h) if h.len as usize <= b.len() => Ok(Some(h)),
+            _ if b.len() < HEADER_MAX => Ok(None),
+            _ => Err(()),
+        }
+    }
+}
+
+impl Blocks {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The bytes at offset 0 were not Matroska: feeding more does nothing.
+    pub fn not_matroska(&self) -> bool {
+        self.not_matroska
+    }
+
+    /// Bytes served from offset `pos`.
+    pub fn feed(&mut self, pos: u64, bytes: &[u8]) {
+        if self.not_matroska || bytes.is_empty() {
+            return;
+        }
+        let end = pos + bytes.len() as u64;
+        let i = match self.runs.iter().position(|r| pos <= r.next && r.next < end) {
+            Some(i) => i,
+            // Bytes a run already went past: read before.
+            None if self.runs.iter().any(|r| r.base <= pos && end <= r.next) => return,
+            None => {
+                if self.runs.len() == RUNS {
+                    self.runs.remove(0);
+                }
+                self.runs.push(Run::new(pos));
+                self.runs.len() - 1
+            }
+        };
+        let mut run = self.runs.remove(i);
+        run.append(&bytes[(run.next - pos) as usize..]);
+        self.read_run(&mut run);
+        self.runs.push(run);
+    }
+
+    /// The subtitle tracks' block starts so far, in ms, by track number.
+    pub fn starts(&self) -> Vec<(u64, Vec<u32>)> {
+        self.starts
+            .iter()
+            .map(|(&track, starts)| (track, starts.iter().copied().collect()))
+            .collect()
+    }
+
+    /// Clusters read whole so far.
+    pub fn clusters(&self) -> usize {
+        self.clusters.len()
+    }
+
+    /// The spans of the film (ms) whose clusters were read whole: a cluster
+    /// covers its time up to the next cluster's when the next one follows
+    /// it byte for byte and was read too, else up to its last block.
+    pub fn observed(&self) -> Vec<(u32, u32)> {
+        let mut spans: Vec<(u32, u32)> = self
+            .clusters
+            .values()
+            .map(|seen| {
+                let end = match self.clusters.get(&seen.end) {
+                    Some(next) if next.time_ms > seen.time_ms => next.time_ms,
+                    _ => seen.last_ms.saturating_add(1),
+                };
+                (seen.time_ms, end)
+            })
+            .collect();
+        spans.sort_unstable();
+        let mut out: Vec<(u32, u32)> = Vec::with_capacity(spans.len());
+        for (a, b) in spans {
+            match out.last_mut() {
+                Some(last) if a <= last.1 => last.1 = last.1.max(b),
+                _ => out.push((a, b)),
+            }
+        }
+        out
+    }
+
+    /// Every byte from the first cluster to the end of the segment was read
+    /// as valid elements, each ending where the next begins: every block of
+    /// the file has been seen.
+    pub fn complete(&self) -> bool {
+        let (Some(mut at), Some((_, Some(end)))) = (self.first_cluster, self.segment) else {
+            return false;
+        };
+        while at < end {
+            match self.read.get(&at) {
+                Some(&next) => at = next,
+                None => return false,
+            }
+        }
+        at == end
+    }
+
+    fn read_run(&mut self, run: &mut Run) {
+        loop {
+            let moved = match std::mem::replace(&mut run.at, At::Lost) {
+                At::Lost => self.sync(run),
+                At::Level1(at) => self.level1(run, at),
+                At::Cluster(open) => self.cluster(run, open),
+            };
+            if !moved {
+                break;
+            }
+        }
+        let want = run.at.want(run.base);
+        run.keep_from(want.min(run.next));
+        if want > run.next {
+            run.buf.clear();
+            run.base = want;
+        }
+    }
+
+    /// Finds where a level-1 element starts in what `run` holds: a known
+    /// offset, else a Cluster ID with a valid size and a Timestamp first.
+    fn sync(&mut self, run: &mut Run) -> bool {
+        let known = self.known.range(run.base..run.next).next().copied();
+        let scanned = (0..run.buf.len().saturating_sub(SYNC_NEED - 1))
+            .find(|&i| self.cluster_at(&run.buf[i..], run.base + i as u64))
+            .map(|i| run.base + i as u64);
+        match known.into_iter().chain(scanned).min() {
+            Some(at) => {
+                run.at = At::Level1(at);
+                true
+            }
+            None => {
+                // Keep the tail a header may start in.
+                let keep = run.next.saturating_sub(SYNC_NEED as u64).max(run.base);
+                run.keep_from(keep);
+                run.at = At::Lost;
+                false
+            }
+        }
+    }
+
+    /// `b`, at file offset `pos`, starts a cluster that may be real.
+    fn cluster_at(&self, b: &[u8], pos: u64) -> bool {
+        let Some(h) = header(b).filter(|h| h.id == CLUSTER) else {
+            return false;
+        };
+        let Some(end) = h.end(pos) else { return false };
+        let inside = self
+            .segment
+            .is_none_or(|(data, last)| pos >= data && last.is_none_or(|last| end <= last));
+        let first = b.get(h.len as usize..).and_then(header);
+        inside && first.is_some_and(|c| c.id == TIMESTAMP && matches!(c.size, Some(1..=8)))
+    }
+
+    /// Reads the level-1 element at `at`; false while its bytes are still
+    /// to come.
+    fn level1(&mut self, run: &mut Run, at: u64) -> bool {
+        let h = match run.header_at(at) {
+            Ok(Some(h)) if at > 0 || h.id == EBML => h,
+            Ok(None) => {
+                run.at = At::Level1(at);
+                return false;
+            }
+            // Offset 0 holds anything but the EBML header: not Matroska.
+            _ if at == 0 => {
+                self.not_matroska = true;
+                self.runs.clear();
+                return false;
+            }
+            _ => return self.lost(run, at),
+        };
+        if at == 0 {
+            return self.step(run, at, h);
+        }
+        if h.id == SEGMENT {
+            let data = at + h.len;
+            self.segment = Some((data, h.end(at)));
+            run.at = At::Level1(data);
+            return true;
+        }
+        if !LEVEL_1.contains(&h.id) || self.past_segment(at) {
+            return self.lost(run, at);
+        }
+        if h.id == CLUSTER {
+            let Some(end) = h.end(at).filter(|&end| !self.past_segment(end - 1)) else {
+                return self.lost(run, at);
+            };
+            if run.from_head && self.first_cluster.is_none() {
+                self.first_cluster = Some(at);
+            }
+            run.from_head = false;
+            run.at = At::Cluster(Open {
+                start: at,
+                end,
+                cursor: at + h.len,
+                group_end: None,
+                time: None,
+                last: 0,
+                blocks: Vec::new(),
+            });
+            return true;
+        }
+        if matches!(h.id, SEEK_HEAD | INFO | TRACKS | CUES) && h.size.is_some_and(|s| s <= HELD_MAX)
+        {
+            return self.hold(run, at, h);
+        }
+        self.step(run, at, h)
+    }
+
+    /// Steps over the element at `at` to the next.
+    fn step(&mut self, run: &mut Run, at: u64, h: Header) -> bool {
+        let Some(end) = h.end(at) else {
+            return self.lost(run, at);
+        };
+        self.finished(at, end);
+        run.at = At::Level1(end);
+        true
+    }
+
+    /// Reads a head element whole once its bytes are in.
+    fn hold(&mut self, run: &mut Run, at: u64, h: Header) -> bool {
+        let (Some(end), Some(size)) = (h.end(at), h.size) else {
+            return self.lost(run, at);
+        };
+        let Some(body) = run
+            .from(at + h.len)
+            .and_then(|b| b.get(..size as usize))
+            .map(<[u8]>::to_vec)
+        else {
+            run.at = At::Level1(at);
+            return false;
+        };
+        match h.id {
+            SEEK_HEAD => self.seek_head(&body),
+            INFO => {
+                self.scale_ns = Some(
+                    child(&body, TIMESTAMP_SCALE)
+                        .and_then(uint)
+                        .unwrap_or(1_000_000),
+                )
+            }
+            TRACKS => self.tracks(&body),
+            _ => self.cues(&body),
+        }
+        self.finished(at, end);
+        run.at = At::Level1(end);
+        true
+    }
+
+    fn seek_head(&mut self, body: &[u8]) {
+        let Some((data, _)) = self.segment else {
+            return;
+        };
+        for (_, rel) in mkv::seeks(body) {
+            if let Some(at) = data.checked_add(rel) {
+                self.known.insert(at);
+            }
+        }
+    }
+
+    fn tracks(&mut self, body: &[u8]) {
+        for (id, entry) in Children(body) {
+            let kind = child(entry, mkv::TRACK_TYPE).and_then(uint);
+            let number = child(entry, mkv::TRACK_NUMBER).and_then(uint);
+            if id == mkv::TRACK_ENTRY
+                && kind == Some(SUBTITLE_TRACK)
+                && let Some(number) = number
+            {
+                self.subtitles.insert(number);
+            }
+        }
+    }
+
+    fn cues(&mut self, body: &[u8]) {
+        let Some((data, _)) = self.segment else {
+            return;
+        };
+        for (id, point) in Children(body) {
+            if id != mkv::CUE_POINT {
+                continue;
+            }
+            for (id, positions) in Children(point) {
+                let cluster = (id == mkv::CUE_TRACK_POSITIONS)
+                    .then(|| child(positions, CUE_CLUSTER_POSITION).and_then(uint))
+                    .flatten()
+                    .and_then(|rel| data.checked_add(rel));
+                if let Some(at) = cluster {
+                    self.known.insert(at);
+                }
+            }
+        }
+    }
+
+    /// Reads the cluster's children as far as its bytes go; false while
+    /// more are to come.
+    fn cluster(&mut self, run: &mut Run, mut open: Open) -> bool {
+        while open.cursor < open.end {
+            let at = open.cursor;
+            let h = match run.header_at(at) {
+                Ok(Some(h)) => h,
+                Ok(None) => {
+                    run.at = At::Cluster(open);
+                    return false;
+                }
+                Err(()) => return self.lost(run, open.start),
+            };
+            let limit = open.group_end.unwrap_or(open.end);
+            let Some(end) = h.end(at).filter(|&end| end <= limit) else {
+                return self.lost(run, open.start);
+            };
+            let body = at + h.len;
+            match h.id {
+                BLOCK_GROUP if open.group_end.is_none() => {
+                    open.group_end = (end > body).then_some(end);
+                    open.cursor = body;
+                    continue;
+                }
+                TIMESTAMP | SIMPLE_BLOCK | BLOCK => {
+                    let need = if h.id == TIMESTAMP {
+                        h.size.unwrap_or(0)
+                    } else {
+                        HEADER_MAX as u64
+                    };
+                    let need = need.min(end - body) as usize;
+                    let Some(b) = run.from(body).and_then(|b| b.get(..need)) else {
+                        run.at = At::Cluster(open);
+                        return false;
+                    };
+                    if h.id == TIMESTAMP {
+                        open.time = uint(b);
+                    } else if let Some((track, time)) = block_head(b) {
+                        open.last = open.last.max(time);
+                        if self.subtitles.contains(&track) {
+                            open.blocks.push((track, time));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            open.cursor = end;
+            if open.group_end == Some(end) {
+                open.group_end = None;
+            }
+        }
+        run.at = At::Level1(open.end);
+        self.seen(open);
+        true
+    }
+
+    /// A cluster read whole: its subtitle blocks count.
+    fn seen(&mut self, open: Open) {
+        let Some(time) = open.time else {
+            return;
+        };
+        let scale = self.scale_ns.unwrap_or(1_000_000);
+        let ms = |rel: i64| -> Option<u32> {
+            let ticks = u64::try_from(time as i64 + rel).ok()?;
+            u32::try_from(u128::from(ticks) * u128::from(scale) / 1_000_000).ok()
+        };
+        let (Some(time_ms), Some(last_ms)) = (ms(0), ms(open.last.max(0))) else {
+            return;
+        };
+        for (track, rel) in open.blocks {
+            if let Some(at) = ms(rel) {
+                self.starts.entry(track).or_default().insert(at);
+            }
+        }
+        self.clusters.insert(
+            open.start,
+            Seen {
+                time_ms,
+                last_ms,
+                end: open.end,
+            },
+        );
+        self.finished(open.start, open.end);
+    }
+
+    fn finished(&mut self, start: u64, end: u64) {
+        self.read.insert(start, end);
+        self.known.insert(end);
+    }
+
+    fn past_segment(&self, at: u64) -> bool {
+        matches!(self.segment, Some((_, Some(end))) if at >= end)
+    }
+
+    /// The walk lost its place at `at`: look again from the byte after.
+    fn lost(&mut self, run: &mut Run, at: u64) -> bool {
+        run.keep_from(at + 1);
+        run.from_head = false;
+        run.at = At::Lost;
+        true
+    }
+}
+
+/// A Block or SimpleBlock's track number and time relative to its cluster.
+fn block_head(b: &[u8]) -> Option<(u64, i64)> {
+    let first = *b.first()?;
+    let len = first.leading_zeros() as usize + 1;
+    if len > 8 {
+        return None;
+    }
+    let track = b
+        .get(1..len)?
+        .iter()
+        .fold(u64::from(first) & (0xFF >> len), |v, &x| {
+            v << 8 | u64::from(x)
+        });
+    let time = i16::from_be_bytes(b.get(len..len + 2)?.try_into().ok()?);
+    Some((track, i64::from(time)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An element: its ID's bytes, a size in eight bytes, the body.
+    fn el(id: u32, body: &[u8]) -> Vec<u8> {
+        let id = id.to_be_bytes();
+        let skip = id.iter().position(|&b| b != 0).unwrap_or(3);
+        let mut out = id[skip..].to_vec();
+        out.push(0x01);
+        out.extend_from_slice(&(body.len() as u64).to_be_bytes()[1..]);
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn uint_el(id: u32, v: u64) -> Vec<u8> {
+        el(id, &v.to_be_bytes())
+    }
+
+    fn block(track: u8, rel: i16, payload: usize) -> Vec<u8> {
+        let mut b = vec![0x80 | track];
+        b.extend_from_slice(&rel.to_be_bytes());
+        b.push(0x80);
+        b.extend(std::iter::repeat_n(0x1F, payload));
+        b
+    }
+
+    /// A file: a video track 1 and a text track 2, one cluster every 5 s
+    /// over `clusters` clusters; subtitle lines at `lines` (ms), the even
+    /// ones as SimpleBlocks, the odd ones in BlockGroups. Returns the bytes
+    /// and each cluster's offset.
+    pub(crate) fn file(clusters: u32, lines: &[u32], cues: bool) -> (Vec<u8>, Vec<u64>) {
+        let ebml = el(EBML, &el(0x4282, b"matroska"));
+        let info = el(INFO, &uint_el(TIMESTAMP_SCALE, 1_000_000));
+        let entry = |n: u64, kind: u64| {
+            el(
+                mkv::TRACK_ENTRY,
+                &[
+                    uint_el(mkv::TRACK_NUMBER, n),
+                    uint_el(mkv::TRACK_TYPE, kind),
+                ]
+                .concat(),
+            )
+        };
+        let tracks = el(TRACKS, &[entry(1, 1), entry(2, SUBTITLE_TRACK)].concat());
+        let mut body: Vec<Vec<u8>> = Vec::new();
+        for c in 0..clusters {
+            let time = c * 5_000;
+            let mut kids = uint_el(TIMESTAMP, u64::from(time));
+            for f in 0..5 {
+                kids.extend(el(SIMPLE_BLOCK, &block(1, (f * 1_000) as i16, 60)));
+            }
+            for (i, &l) in lines.iter().enumerate() {
+                if (time..time + 5_000).contains(&l) {
+                    let b = block(2, (l - time) as i16, 8);
+                    kids.extend(if i % 2 == 0 {
+                        el(SIMPLE_BLOCK, &b)
+                    } else {
+                        el(BLOCK_GROUP, &[el(BLOCK, &b), uint_el(0x9B, 1_000)].concat())
+                    });
+                }
+            }
+            body.push(el(CLUSTER, &kids));
+        }
+        // The head's length is fixed: the SeekHead's position values are
+        // eight bytes each.
+        let seek_head_len = el(
+            SEEK_HEAD,
+            &el(0x4DBB, &[uint_el(0x53AB, 0), uint_el(0x53AC, 0)].concat()),
+        )
+        .len();
+        let head_len = (seek_head_len + info.len() + tracks.len()) as u64;
+        let mut offsets = Vec::new();
+        let mut at = head_len;
+        for c in &body {
+            offsets.push(at);
+            at += c.len() as u64;
+        }
+        let cue_points: Vec<u8> = offsets
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &rel)| {
+                el(
+                    mkv::CUE_POINT,
+                    &[
+                        uint_el(0xB3, i as u64 * 5_000),
+                        el(
+                            mkv::CUE_TRACK_POSITIONS,
+                            &[uint_el(0xF7, 1), uint_el(CUE_CLUSTER_POSITION, rel)].concat(),
+                        ),
+                    ]
+                    .concat(),
+                )
+            })
+            .collect();
+        let seek_head = el(
+            SEEK_HEAD,
+            &el(
+                0x4DBB,
+                &[uint_el(0x53AB, u64::from(CUES)), uint_el(0x53AC, at)].concat(),
+            ),
+        );
+        let mut segment = [seek_head, info, tracks].concat();
+        segment.extend(body.concat());
+        if cues {
+            segment.extend(el(CUES, &cue_points));
+        }
+        let data = (ebml.len() + 12) as u64;
+        let bytes = [ebml, el(SEGMENT, &segment)].concat();
+        (bytes, offsets.into_iter().map(|o| o + data).collect())
+    }
+
+    fn lines() -> Vec<u32> {
+        (0..40).map(|i| 1_200 + i * 2_300).collect()
+    }
+
+    fn fed(bytes: &[u8], cuts: &[usize]) -> Blocks {
+        let mut blocks = Blocks::new();
+        let mut from = 0;
+        for &cut in cuts.iter().chain([&bytes.len()]) {
+            blocks.feed(from as u64, &bytes[from..cut]);
+            from = cut;
+        }
+        blocks
+    }
+
+    #[test]
+    fn a_whole_file_gives_every_subtitle_start_and_is_complete() {
+        let (bytes, _) = file(20, &lines(), true);
+        let blocks = fed(&bytes, &[]);
+        assert_eq!(blocks.starts(), vec![(2, lines())]);
+        assert_eq!(blocks.observed(), vec![(0, 99_001)]);
+        assert!(blocks.complete());
+    }
+
+    #[test]
+    fn a_stream_cut_at_every_byte_reads_the_same() {
+        let (bytes, _) = file(6, &lines()[..12], true);
+        let whole = fed(&bytes, &[]);
+        for cut in 1..bytes.len() {
+            let blocks = fed(&bytes, &[cut]);
+            assert_eq!(blocks.starts(), whole.starts(), "cut at {cut}");
+            assert_eq!(blocks.observed(), whole.observed(), "cut at {cut}");
+            assert!(blocks.complete(), "cut at {cut}");
+        }
+        let cuts: Vec<usize> = (1..bytes.len()).collect();
+        let bytewise = fed(&bytes, &cuts);
+        assert_eq!(bytewise.starts(), whole.starts());
+        assert!(bytewise.complete());
+    }
+
+    #[test]
+    fn bytes_from_inside_a_cluster_resync_at_the_next() {
+        let (bytes, offsets) = file(20, &lines(), false);
+        // From the middle of cluster 4, with no head and no Cues: the
+        // scan finds cluster 5.
+        let from = offsets[4] as usize + 40;
+        let mut blocks = Blocks::new();
+        blocks.feed(from as u64, &bytes[from..]);
+        assert!(
+            blocks.starts().is_empty(),
+            "no head: no subtitle track known"
+        );
+        assert_eq!(blocks.observed(), vec![(25_000, 99_001)]);
+        // With the head read first, the subtitle track is known.
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes[..offsets[0] as usize]);
+        blocks.feed(from as u64, &bytes[from..]);
+        let after: Vec<u32> = lines().into_iter().filter(|&l| l >= 25_000).collect();
+        assert_eq!(blocks.starts(), vec![(2, after)]);
+        assert_eq!(blocks.observed(), vec![(25_000, 99_001)]);
+        assert!(!blocks.complete());
+    }
+
+    #[test]
+    fn a_truncated_or_interrupted_cluster_is_not_observed() {
+        let (bytes, offsets) = file(10, &lines(), true);
+        let (c3, c4) = (offsets[3] as usize, offsets[4] as usize);
+        // The run stops inside cluster 3; a later read picks up at 4.
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes[..c3 + 30]);
+        blocks.feed(c4 as u64, &bytes[c4..]);
+        let observed = blocks.observed();
+        assert_eq!(observed, vec![(0, 14_001), (20_000, 49_501)]);
+        assert!(
+            !blocks.starts()[0]
+                .1
+                .iter()
+                .any(|&l| (15_000..20_000).contains(&l))
+        );
+        assert!(!blocks.complete(), "cluster 3 is a hole");
+        // The bytes of cluster 3 served again later close it.
+        blocks.feed((c3 + 30) as u64, &bytes[c3 + 30..c4]);
+        assert!(blocks.complete());
+        assert_eq!(
+            blocks.starts()[0].1,
+            lines()[..lines().iter().filter(|&&l| l < 50_000).count()]
+        );
+    }
+
+    #[test]
+    fn a_cluster_whose_child_overruns_it_is_refused() {
+        let (mut bytes, offsets) = file(4, &lines(), true);
+        // Cluster 1's first block (after the cluster header and the
+        // Timestamp) claims 2000 bytes, past the cluster's end.
+        let block = offsets[1] as usize + 12 + 17;
+        assert_eq!(bytes[block], 0xA3);
+        bytes[block + 1..block + 9].copy_from_slice(&[0x01, 0, 0, 0, 0, 0, 0x07, 0xD0]);
+        let blocks = fed(&bytes, &[]);
+        assert!(
+            blocks
+                .observed()
+                .iter()
+                .all(|&(a, b)| b <= 5_000 || a >= 10_000)
+        );
+        assert!(!blocks.complete());
+    }
+
+    #[test]
+    fn the_last_cluster_missing_or_an_interior_one_dropped_is_not_complete() {
+        let (bytes, offsets) = file(10, &lines(), true);
+        let last = *offsets.last().unwrap() as usize;
+        // One cluster before the end: everything up to it, then the Cues.
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes[..last]);
+        assert!(!blocks.complete(), "one cluster before the end");
+        // Every cluster and the Cues, but cluster 6 dropped.
+        let (c6, c7) = (offsets[6] as usize, offsets[7] as usize);
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes[..c6]);
+        blocks.feed(c7 as u64, &bytes[c7..]);
+        assert!(!blocks.complete(), "an interior cluster dropped");
+        assert_eq!(blocks.clusters(), 9);
+    }
+
+    #[test]
+    fn kept_bytes_served_out_of_order_read_the_same() {
+        // A resumed play: the head, then the middle, the tail and the
+        // start, as kept blocks and read-ahead give them.
+        let (bytes, offsets) = file(12, &lines(), true);
+        let at = |c: usize| offsets[c] as usize;
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes[..at(0)]);
+        blocks.feed(at(6) as u64, &bytes[at(6)..]);
+        blocks.feed(at(0) as u64, &bytes[at(0)..at(3)]);
+        blocks.feed(at(3) as u64, &bytes[at(3)..at(6)]);
+        assert_eq!(blocks.starts(), fed(&bytes, &[]).starts());
+        assert!(blocks.complete());
+    }
+
+    #[test]
+    fn other_bytes_are_not_read() {
+        let mut blocks = Blocks::new();
+        blocks.feed(0, b"\0\0\0\x20ftypisom");
+        assert!(blocks.not_matroska());
+        blocks.feed(12, &[0u8; 64]);
+        assert!(blocks.starts().is_empty());
+    }
+}
