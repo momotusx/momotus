@@ -4197,7 +4197,7 @@ async fn resolve_next(
                                 }
                             }
                         };
-                        slot.set_reference(starts);
+                        slot.set_reference(starts.map(mq_server::Anchor::new));
                     };
                     tokio::join!(pick, timeline);
                 };

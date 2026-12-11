@@ -1,5 +1,5 @@
 use mq_http::{ClientConfig, HttpClient, RequestOptions, Url};
-use mq_server::{Lease, OpenWhy, StreamServer, SubtitleTrouble, Upstream};
+use mq_server::{Anchor, Lease, OpenWhy, StreamServer, SubtitleTrouble, Upstream};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -931,10 +931,35 @@ async fn a_subtitle_is_served_at_once_and_timed_once_when_the_reference_comes() 
         "nothing to time against yet"
     );
 
-    slot.set_reference(Some(reference));
+    slot.set_reference(Some(Anchor::new(reference)));
     assert_eq!(timings(&heard, 1).await, vec![(url.clone(), 1.0, 1_900)]);
     let _ = http.get(&url, &local()).await.unwrap();
     assert_eq!(quiet(&heard).await.len(), 1, "timed once per playback");
+}
+
+/// Plans/2026-12-11-subtitle-timing-v2.md decision 6: a shadow reference
+/// (a picture codec whose gate has not passed) is decided for the log
+/// only, and nothing is reported.
+#[tokio::test]
+async fn a_shadow_reference_times_nothing() {
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
+    let slot = lease.subtitles();
+    let heard = hear_timing(&slot);
+    let reference = dialogue();
+    slot.set_reference(Some(Anchor::default().with_shadow(reference.clone())));
+    let late: &'static [u8] =
+        srt_at(&reference.iter().map(|t| t + 3_000).collect::<Vec<_>>()).leak();
+    let url = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(late.to_vec()) })),
+        )
+        .unwrap();
+    assert!(text(&http.get(&url, &local()).await.unwrap()).contains("Line 0"));
+    assert!(quiet(&heard).await.is_empty(), "shadow applies nothing");
 }
 
 /// A subtitle whose first fetch failed is timed by the first that succeeds;
@@ -947,7 +972,7 @@ async fn timing_waits_for_cues_and_reports_only_a_change() {
     let slot = lease.subtitles();
     let heard = hear_timing(&slot);
     let reference = dialogue();
-    slot.set_reference(Some(reference.clone()));
+    slot.set_reference(Some(Anchor::new(reference.clone())));
     let late: &'static [u8] =
         srt_at(&reference.iter().map(|t| t + 3_000).collect::<Vec<_>>()).leak();
     let fits: &'static [u8] = srt_at(&reference).leak();
