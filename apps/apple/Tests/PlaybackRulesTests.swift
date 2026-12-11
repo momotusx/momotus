@@ -1145,3 +1145,13 @@ private func route(_ key: String, sub: UInt64 = 3) -> PlayRoute {
     #expect(model.contains("private var heard: Float { silent ? 0 : volume.level }"))
     #expect(model.contains("volume: heard, autoplay: autoplay"), "the second engine opens at the menu's volume")
 }
+
+/// `progress` carries the playback speed (plans/core-protocol.md): the core's subtitle playhead runs at it and judges a
+/// step as playing against it.
+@Test func progressCarriesThePlaybackSpeed() {
+    let fields = PlayerLayout.progress(positionSeconds: 61.5, durationSeconds: 3485, paused: false, rate: 1.5)
+    #expect(fields["type"] as? String == "progress")
+    #expect(fields["positionMs"] as? Int == 61_500 && fields["durationMs"] as? Int == 3_485_000)
+    #expect(fields["paused"] as? Bool == false)
+    #expect(fields["rate"] as? Double == 1.5)
+}
