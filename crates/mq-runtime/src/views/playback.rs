@@ -8585,17 +8585,18 @@ mod tests {
         let mut t = SubtitleTrack::new("a".into(), "eng", None, "Subs", None);
         t.origin = "o".into();
         s.snapshot.subtitles = vec![t];
-        let pal = Some(Timing {
+        let auto = Timing {
             ratio: 25.0 / 24.0,
             offset_ms: 300,
-        });
+        };
+        let pal = Some(auto);
         let kept = |offset_ms, exact| Kept {
             origin: "o".into(),
             ratio: 1.0,
             offset_ms,
             exact,
         };
-        assert_eq!(drawn(&s, "a", pal), pal.unwrap(), "no pair of the viewer's");
+        assert_eq!(drawn(&s, "a", pal), auto, "no pair of the viewer's");
         s.delay = vec![kept(-20_000, false)];
         let legacy = Timing {
             ratio: 25.0 / 24.0,
