@@ -193,6 +193,9 @@ struct Feed {
     mark: Option<(usize, u64, bool)>,
     playing_ms: u64,
     last: Option<Playhead>,
+    /// The playing and observed time when a limit last asked the runtime
+    /// whether a committed line shows.
+    asked: Option<(u64, u64)>,
 }
 
 impl Feed {
@@ -209,6 +212,7 @@ impl Feed {
             mark: None,
             playing_ms: 0,
             last: None,
+            asked: None,
         })
     }
 
@@ -248,21 +252,28 @@ impl Feed {
         self.last = Some(now);
     }
 
-    /// Why the source gives up, once it does: no shown line holds a
-    /// commit and a limit of decision 3 is reached.
-    fn spent(&self, blocks: &Blocks, playback: &Weak<Playback>) -> Option<&'static str> {
-        let committed = playback.upgrade().is_some_and(|p| p.timing.watching());
-        if committed || blocks.complete() {
+    /// Why the source gives up, once it does: a limit of decision 3 is
+    /// reached and no shown line holds a commit. Whether one shows is the
+    /// runtime's to say, under its lock: asked once a limit is reached, and
+    /// again only when the playing or observed time moved, never per chunk.
+    fn spent(&mut self, blocks: &Blocks, playback: &Weak<Playback>) -> Option<&'static str> {
+        if blocks.complete() {
             return None;
         }
         let observed = self.tx.borrow().observed_ms();
-        if blocks.clusters() == 0 && self.playing_ms >= UNAVAILABLE_AFTER_MS {
-            Some("streamed unavailable")
+        let why = if blocks.clusters() == 0 && self.playing_ms >= UNAVAILABLE_AFTER_MS {
+            "streamed unavailable"
         } else if self.playing_ms >= PLAYING_MAX_MS || observed >= OBSERVED_MAX_MS {
-            Some("streamed limit")
+            "streamed limit"
         } else {
-            None
+            return None;
+        };
+        let now = (self.playing_ms, observed);
+        if self.asked.replace(now) == Some(now) {
+            return None;
         }
+        let committed = playback.upgrade().is_some_and(|p| p.timing.watching());
+        (!committed).then_some(why)
     }
 }
 
@@ -407,6 +418,7 @@ mod tests {
             mark: None,
             playing_ms: 0,
             last: None,
+            asked: None,
         };
         let mut blocks = Blocks::new();
         let before = LIVE.with(std::cell::Cell::get);
@@ -448,6 +460,45 @@ mod tests {
         eprintln!(
             "{rebuilt} rebuilds (bound {bound}), publishing {spent:?}, {held} bytes held, checks {asked:?}"
         );
+    }
+
+    /// Code review r2: the reader asks the runtime whether a committed line
+    /// shows (its State lock) only once a limit is reached, and again only
+    /// when the playing or observed time moved: never per chunk.
+    #[test]
+    fn the_limits_ask_the_runtime_only_when_one_is_reached() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let playback = crate::bare_playback();
+        let weak = Arc::downgrade(&playback);
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        *crate::lock(&playback.timing.shown) = Some(Arc::new(move |_: &str| {
+            count.fetch_add(1, Ordering::Relaxed);
+            true
+        }));
+        let _commit = crate::Commit::hold(&weak, "t");
+        let (tx, _rx) = watch::channel(Partial::new(PartialSource::Streamed));
+        let mut feed = Feed {
+            tx,
+            tracks: Arc::new((Vec::new(), Vec::new())),
+            mark: None,
+            playing_ms: 0,
+            last: None,
+            asked: None,
+        };
+        let blocks = Blocks::new();
+        for _ in 0..1_000 {
+            assert_eq!(feed.spent(&blocks, &weak), None);
+        }
+        assert_eq!(asked.load(Ordering::Relaxed), 0, "no limit reached");
+        feed.playing_ms = PLAYING_MAX_MS;
+        for _ in 0..1_000 {
+            assert_eq!(feed.spent(&blocks, &weak), None, "a shown commit");
+        }
+        assert_eq!(asked.load(Ordering::Relaxed), 1);
+        feed.playing_ms += 5_000;
+        assert_eq!(feed.spent(&blocks, &weak), None);
+        assert_eq!(asked.load(Ordering::Relaxed), 2, "played on");
     }
 
     /// Code review r1: the reader lets go of its parser and channel once

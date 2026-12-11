@@ -90,13 +90,15 @@ pub struct Blocks {
     heads: BTreeMap<u64, u32>,
     starts: BTreeMap<u64, BTreeSet<u32>>,
     runs: Vec<Run>,
-    /// Bytes fed so far.
+    /// Bytes read so far, each once: none a run had already gone past.
     fed: u64,
 }
 
 /// Contiguous bytes being read: `buf` holds them from `base` to `next`
 /// (none while a payload is stepped over).
 struct Run {
+    /// Where the run's bytes began: from here to `next` all came.
+    start: u64,
     base: u64,
     buf: Vec<u8>,
     next: u64,
@@ -142,6 +144,7 @@ impl At {
 impl Run {
     fn new(pos: u64) -> Self {
         Self {
+            start: pos,
             base: pos,
             buf: Vec::new(),
             next: pos,
@@ -211,17 +214,11 @@ impl Blocks {
         if self.not_matroska || bytes.is_empty() {
             return;
         }
-        self.fed += bytes.len() as u64;
-        if self.segment.is_none() && self.fed > HEADLESS_MAX {
-            self.not_matroska = true;
-            self.runs.clear();
-            return;
-        }
         let end = pos + bytes.len() as u64;
         let i = match self.runs.iter().position(|r| pos <= r.next && r.next < end) {
             Some(i) => i,
             // Bytes a run already went past: read before.
-            None if self.runs.iter().any(|r| r.base <= pos && end <= r.next) => return,
+            None if self.runs.iter().any(|r| r.start <= pos && end <= r.next) => return,
             None => {
                 if self.runs.len() == RUNS {
                     self.runs.remove(0);
@@ -231,9 +228,16 @@ impl Blocks {
             }
         };
         let mut run = self.runs.remove(i);
-        run.append(&bytes[(run.next - pos) as usize..]);
+        let fresh = &bytes[(run.next - pos) as usize..];
+        self.fed += fresh.len() as u64;
+        run.append(fresh);
         self.read_run(&mut run);
         self.runs.push(run);
+        // Counted once read: a head in a large first chunk is found first.
+        if self.segment.is_none() && self.fed > HEADLESS_MAX {
+            self.not_matroska = true;
+            self.runs.clear();
+        }
     }
 
     /// Every subtitle block start in a whole file's `bytes`, by track
@@ -1152,6 +1156,25 @@ mod tests {
         assert!(blocks.not_matroska());
         blocks.feed(12, &[0u8; 64]);
         assert!(blocks.starts().is_empty());
+    }
+
+    /// Code review r2: a head served in one chunk larger than the headless
+    /// cap is read, not refused unread; bytes served again with no head
+    /// count once toward the cap.
+    #[test]
+    fn the_headless_cap_counts_bytes_read_once() {
+        let (mut bytes, _) = file(20, &lines(), true);
+        bytes.extend(std::iter::repeat_n(0u8, 20 << 20));
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes);
+        assert!(!blocks.not_matroska());
+        assert_eq!(blocks.starts(), vec![(2, lines())]);
+        let mut blocks = Blocks::new();
+        let chunk = vec![0u8; 10 << 20];
+        for _ in 0..3 {
+            blocks.feed(1_000, &chunk);
+        }
+        assert!(!blocks.not_matroska(), "10 MiB, served three times");
     }
 
     /// Code review r1: bytes served only past the start, with no head,
