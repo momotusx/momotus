@@ -24,6 +24,13 @@ enum PlayerStatus: Equatable {
 }
 
 enum PlayerLayout {
+    /// The `progress` command (plans/core-protocol.md): the playhead, the length, the pause, and the playback speed the
+    /// core's subtitle playhead runs at. Both engines send it.
+    static func progress(positionSeconds: Double, durationSeconds: Double, paused: Bool, rate: Float) -> [String: any Sendable] {
+        ["type": "progress", "positionMs": Int(positionSeconds * 1000), "durationMs": Int(durationSeconds * 1000), "paused": paused,
+         "rate": Double(rate)]
+    }
+
     /// What a snapshot's subtitle notes do to the picked file, as the web
     /// does: only the picked file is fetched, so a note new to this snapshot
     /// is about it and is said; when the file also left the list (it could

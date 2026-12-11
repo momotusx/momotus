@@ -1879,7 +1879,7 @@ final class PlayerModel {
         // A video playing is use: the Mac never sends Incognito's idle under it.
         if !(paused ?? self.paused) { Incognito.videoPlaying() }
         let at = stoppedPosition(pendingStart: pendingStart, position: position)
-        core.commandNow(sub, ["type": "progress", "positionMs": Int(at * 1000), "durationMs": Int(duration * 1000), "paused": paused ?? self.paused])
+        core.commandNow(sub, PlayerLayout.progress(positionSeconds: at, durationSeconds: duration, paused: paused ?? self.paused, rate: rate))
     }
 
     /// The Lock Screen's title, episode, length, playhead and speed (0 while paused).
