@@ -58,6 +58,21 @@ pub enum Op {
     },
 }
 
+impl Op {
+    /// Its `gen` and audio track.
+    pub fn epoch(&self) -> (u64, &str) {
+        match self {
+            Self::Chunk {
+                generation, track, ..
+            }
+            | Self::Reset { generation, track }
+            | Self::Unavailable {
+                generation, track, ..
+            } => (*generation, track),
+        }
+    }
+}
+
 /// Why an app cannot tap the audio it plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unavailable {
