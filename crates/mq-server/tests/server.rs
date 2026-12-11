@@ -1362,6 +1362,54 @@ async fn streamed_blocks_time_a_line_with_no_request_of_their_own() {
     }
 }
 
+/// A streamed source the chain drops while it feeds (a later reference
+/// came) never hands over: the head served after the drop proves the file
+/// not Matroska, and the reference that replaced it stays.
+#[tokio::test]
+async fn a_streamed_source_dropped_mid_feed_never_replaces_the_reference() {
+    let data: Arc<Vec<u8>> = Arc::new(
+        b"RIFF AVI "
+            .iter()
+            .copied()
+            .cycle()
+            .take(64 << 10)
+            .collect(),
+    );
+    let (_server, lease, _seen, http) = serve(&data, Behaviour::default()).await;
+    let slot = lease.subtitles();
+    let heard = hear(&slot);
+    // The player reads from the middle first: nothing proves the file yet.
+    let _ = http
+        .get_range(&lease.url, 32_768, 40_000, &local())
+        .await
+        .unwrap();
+    slot.set_streamed(text_track(), &[]);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let reference = dialogue();
+    slot.set_reference(Some(Anchor::new(reference.clone()).with_source("hash")));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let _ = http
+        .get_range(&lease.url, 0, 4_096, &local())
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let late: &'static [u8] =
+        srt_at(&reference.iter().map(|t| t + 3_000).collect::<Vec<_>>()).leak();
+    let url = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(late.to_vec()) })),
+        )
+        .unwrap();
+    assert!(text_of(&http, &url).await.contains("Line 0"));
+    let fixed = mq_server::Timing {
+        ratio: 1.0,
+        offset_ms: -3_000,
+    };
+    assert_eq!(heard_n(&heard, 1).await, vec![(url, Some(fixed))]);
+}
+
 /// The hash reference comes while the reader reads served bytes: it times
 /// the line at once, never held behind the streamed blocks.
 #[tokio::test]

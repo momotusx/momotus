@@ -146,7 +146,7 @@ async fn read(
         if let Some(f) = feed.as_mut() {
             f.publish(&blocks);
             if let Some(why) = f.spent(&blocks, &playback) {
-                hand_over(&playback, why);
+                f.hand_over(&playback, why);
                 return;
             }
         }
@@ -158,8 +158,8 @@ async fn read(
                     blocks.feed(pos, &bytes);
                 }
                 if blocks.not_matroska() {
-                    if feed.is_some() {
-                        hand_over(&playback, "streamed unavailable");
+                    if let Some(f) = &feed {
+                        f.hand_over(&playback, "streamed unavailable");
                     }
                     return;
                 }
@@ -277,14 +277,24 @@ fn reference(
     }
 }
 
-/// The next source, audio, takes over in the same watch.
-fn hand_over(playback: &Weak<Playback>, why: &str) {
-    count(playback, why);
-    if let Some(playback) = playback.upgrade() {
-        tracing::info!("subtitle reference: audio ({why})");
-        playback
-            .timing
-            .reference
-            .send_replace(Reference::Growing(unfed(PartialSource::Audio)));
+impl Feed {
+    /// The next source, audio, takes over in the same watch, while it
+    /// still holds this feed: a reference the chain set since stays.
+    fn hand_over(&self, playback: &Weak<Playback>, why: &str) {
+        let Some(playback) = playback.upgrade() else {
+            return;
+        };
+        let mine = self.tx.subscribe();
+        let handed = playback.timing.reference.send_if_modified(|r| {
+            let ours = matches!(r, Reference::Growing(rx) if rx.same_channel(&mine));
+            if ours {
+                *r = Reference::Growing(unfed(PartialSource::Audio));
+            }
+            ours
+        });
+        if handed {
+            count(&Arc::downgrade(&playback), why);
+            tracing::info!("subtitle reference: audio ({why})");
+        }
     }
 }
