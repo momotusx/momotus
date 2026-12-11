@@ -19,6 +19,7 @@ import SkipForward from "lucide-solid/icons/skip-forward";
 import Info from "lucide-solid/icons/info";
 import Shuffle from "lucide-solid/icons/shuffle";
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
+import { createSpeechTap } from "../audio/speech-tap";
 import { Backdrop } from "../components/art";
 import { played } from "../components/row";
 import { EmptyActs } from "../components/empty-acts";
@@ -854,6 +855,24 @@ function PlayerPage(props: {
     if (!p || duration() <= 0) return;
     void p.command({ type: "progress", positionMs: Math.round(engine.position() * 1000), durationMs: Math.round(duration() * 1000), paused: paused() });
   };
+
+  // The subtitle timing listens to the sound being played while the core asks (audio/speech-tap.ts), and the core's
+  // playhead follows a seek, a play and a speed change at once rather than at the next tick.
+  onMount(() => {
+    const video = engine.view as HTMLVideoElement;
+    const speech = createSpeechTap(video, (c) => void playback()?.command(c));
+    createEffect(() => {
+      const u = url();
+      const audio = engine.tracks().find((t) => t.kind === "audio" && t.selected)?.id ?? "default";
+      speech.set({ listen: snap()?.listen === true, track: u ? `${u}#${audio}` : null });
+    });
+    const now = () => report();
+    for (const type of ["seeked", "play", "ratechange"]) video.addEventListener(type, now);
+    onCleanup(() => {
+      speech.stop();
+      for (const type of ["seeked", "play", "ratechange"]) video.removeEventListener(type, now);
+    });
+  });
 
   // The page says which engine draws the picture; with mpv under it, the
   // page turns transparent while the player is open (player.css).
