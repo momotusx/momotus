@@ -121,6 +121,9 @@ struct Open {
     last: i64,
     /// Subtitle blocks: track and time relative to the cluster's.
     blocks: Vec<(u64, i64)>,
+    /// Info and Tracks were read before the cluster began: its blocks were
+    /// all judged knowing which are subtitles.
+    after_head: bool,
 }
 
 impl At {
@@ -164,7 +167,8 @@ impl Run {
         if at <= self.base {
             return;
         }
-        let drop = ((at - self.base) as usize).min(self.buf.len());
+        let drop =
+            usize::try_from(at - self.base).map_or(self.buf.len(), |d| d.min(self.buf.len()));
         self.buf.drain(..drop);
         self.base = at;
     }
@@ -403,6 +407,7 @@ impl Blocks {
                 time: None,
                 last: 0,
                 blocks: Vec::new(),
+                after_head: self.tracks_read && self.scale_ns.is_some(),
             });
             return true;
         }
@@ -531,10 +536,12 @@ impl Blocks {
                     continue;
                 }
                 TIMESTAMP | SIMPLE_BLOCK | BLOCK => {
-                    let need = if h.id == TIMESTAMP {
-                        h.size.unwrap_or(0)
-                    } else {
-                        HEADER_MAX as u64
+                    // An EBML integer is at most 8 bytes: a longer
+                    // Timestamp is refused before its bytes are held.
+                    let need = match (h.id, h.size) {
+                        (TIMESTAMP, Some(size @ 0..=8)) => size,
+                        (TIMESTAMP, _) => return self.lost(run, open.start),
+                        _ => HEADER_MAX as u64,
                     };
                     let need = need.min(end - body) as usize;
                     let Some(b) = run.from(body).and_then(|b| b.get(..need)) else {
@@ -559,20 +566,26 @@ impl Blocks {
                 open.group_end = None;
             }
         }
+        // The last child's payload is stepped over, not read: the cluster
+        // counts once its bytes came to its end.
+        if run.next < open.end {
+            run.at = At::Cluster(open);
+            return false;
+        }
         run.at = At::Level1(open.end);
         self.seen(open);
         true
     }
 
     /// A cluster read whole: its subtitle blocks count.
-    /// A cluster read before the head (Info and Tracks) counts for nothing:
-    /// its subtitle blocks and its tick length are not known.
+    /// A cluster begun before the head (Info and Tracks) was read counts
+    /// for nothing: its first subtitle blocks were not known as such.
     fn seen(&mut self, open: Open) {
-        let (Some(time), Some(scale), true) = (open.time, self.scale_ns, self.tracks_read) else {
+        let (Some(time), Some(scale), true) = (open.time, self.scale_ns, open.after_head) else {
             return;
         };
         let ms = |rel: i64| -> Option<u32> {
-            let ticks = u64::try_from(time as i64 + rel).ok()?;
+            let ticks = u64::try_from(i64::try_from(time).ok()?.checked_add(rel)?).ok()?;
             u32::try_from(u128::from(ticks) * u128::from(scale) / 1_000_000).ok()
         };
         let (Some(time_ms), Some(last_ms)) = (ms(0), ms(open.last.max(0))) else {
@@ -891,6 +904,23 @@ mod tests {
         assert!(!blocks.complete());
     }
 
+    /// Code review r2: a cluster begun before the head was read and closed
+    /// after it lost the subtitle blocks that came first; it counts for
+    /// nothing either.
+    #[test]
+    fn a_cluster_begun_before_the_head_does_not_count() {
+        let (bytes, offsets) = file(20, &lines(), true);
+        let (head, c2) = (offsets[0] as usize, offsets[2] as usize);
+        let mid = c2 + 60;
+        let mut blocks = Blocks::new();
+        blocks.feed(c2 as u64, &bytes[c2..mid]);
+        blocks.feed(0, &bytes[..head]);
+        blocks.feed(mid as u64, &bytes[mid..]);
+        let after: Vec<u32> = lines().into_iter().filter(|&l| l >= 15_000).collect();
+        assert_eq!(blocks.starts(), vec![(2, after)]);
+        assert_eq!(blocks.observed(), vec![(15_000, 99_001)]);
+    }
+
     #[test]
     fn a_truncated_or_interrupted_cluster_is_not_observed() {
         let (bytes, offsets) = file(10, &lines(), true);
@@ -915,6 +945,37 @@ mod tests {
             blocks.starts()[0].1,
             lines()[..lines().iter().filter(|&&l| l < 50_000).count()]
         );
+    }
+
+    /// Code review r2: a cluster counts once its bytes came to its end,
+    /// not once the head of its last child did: a read that stops inside
+    /// the last payload, and one from the next cluster on, leave a hole.
+    #[test]
+    fn a_cluster_whose_last_payload_never_came_is_not_observed() {
+        let long: Vec<(u32, usize)> = lines().iter().map(|&l| (l, 100)).collect();
+        let (bytes, offsets) = file_of(10, &long, true, b"");
+        let c4 = offsets[4] as usize;
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes[..c4 - 5]);
+        blocks.feed(c4 as u64, &bytes[c4..]);
+        assert_eq!(blocks.observed(), vec![(0, 14_001), (20_000, 49_501)]);
+        assert!(!blocks.complete(), "cluster 3 is a hole");
+        assert_eq!(blocks.clusters(), 9);
+        blocks.feed((c4 - 5) as u64, &bytes[c4 - 5..c4]);
+        assert!(blocks.complete());
+        assert_eq!(blocks.observed(), vec![(0, 49_501)]);
+    }
+
+    /// Code review r2: a cluster time near the top of the range, with a
+    /// block after it, is dropped rather than overflow.
+    #[test]
+    fn a_cluster_time_at_the_top_of_the_range_does_not_overflow() {
+        let (mut bytes, offsets) = file(2, &lines(), true);
+        let c1 = offsets[1] as usize;
+        // Cluster 1's Timestamp value: i64::MAX ticks; its blocks are later.
+        bytes[c1 + 13 + 8..c1 + 13 + 16].copy_from_slice(&i64::MAX.to_be_bytes());
+        let blocks = fed(&bytes, &[]);
+        assert_eq!(blocks.observed(), vec![(0, 4_001)]);
     }
 
     #[test]
@@ -965,6 +1026,39 @@ mod tests {
         blocks.feed(at(3) as u64, &bytes[at(3)..at(6)]);
         assert_eq!(blocks.starts(), fed(&bytes, &[]).starts());
         assert!(blocks.complete());
+    }
+
+    /// `file`'s bytes with the segment's size unknown, as a live mux
+    /// writes it, so a cluster may claim any size.
+    fn open_ended(clusters: u32) -> (Vec<u8>, Vec<u64>) {
+        let (mut bytes, offsets) = file(clusters, &lines(), false);
+        let size = el(EBML, &el(0x4282, b"matroska")).len() + 4;
+        bytes[size..size + 8].copy_from_slice(&[0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+        (bytes, offsets)
+    }
+
+    fn held(blocks: &Blocks) -> usize {
+        blocks.runs.iter().map(|r| r.buf.len()).sum()
+    }
+
+    /// Code review r2: a cluster Timestamp may claim any length, but an
+    /// EBML integer is at most 8 bytes: the reader refuses a longer one at
+    /// once rather than hold the bytes it claims.
+    #[test]
+    fn a_timestamp_claiming_more_than_eight_bytes_holds_nothing() {
+        let (mut bytes, offsets) = open_ended(1);
+        let c = offsets[0] as usize;
+        bytes.truncate(c + 12 + 9);
+        bytes[c + 4..c + 12].copy_from_slice(&[0x01, 0, 0, 0, 0x40, 0, 0, 0]);
+        bytes[c + 13..c + 21].copy_from_slice(&[0x01, 0, 0, 0, 0x20, 0, 0, 0]);
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes);
+        let chunk = vec![0u8; 1 << 20];
+        for i in 0..64u64 {
+            blocks.feed(bytes.len() as u64 + (i << 20), &chunk);
+        }
+        assert!(held(&blocks) < 1 << 16, "{} bytes held", held(&blocks));
+        assert_eq!(blocks.clusters(), 0);
     }
 
     #[test]
