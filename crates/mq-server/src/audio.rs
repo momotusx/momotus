@@ -522,7 +522,7 @@ fn same(a: Verdict, b: Verdict) -> bool {
 }
 
 /// The evaluations of one track in one play, until one is confirmed.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Evaluations {
     last: Option<Assessment>,
 }
@@ -547,25 +547,6 @@ impl Evaluations {
         self.last = Some(now);
         confirmed
     }
-}
-
-/// One evaluation on `mq_rt::spawn_blocking`, never on the request loop or
-/// a proxy worker (decision 11): the timeline is copied in, and
-/// `evaluations` goes in and comes back with the verdict to commit.
-/// `None` when the blocking task did not finish.
-pub async fn evaluate_blocking(
-    mut evaluations: Evaluations,
-    probs: Vec<u8>,
-    observed: Vec<bool>,
-    cues: Vec<(u32, u32)>,
-    r25: Option<f64>,
-) -> Option<(Evaluations, Option<Verdict>)> {
-    mq_rt::spawn_blocking(move || {
-        let committed = evaluations.evaluate(&Heard::new(&probs, &observed), &cues, r25);
-        (evaluations, committed)
-    })
-    .await
-    .ok()
 }
 
 /// Whether a window heard after a commit contradicts the committed map,
@@ -850,31 +831,6 @@ mod tests {
             evaluations.evaluate(&heard(&p, &[(0, 22)]), &late, None),
             Some(fixed(1.0, -4_000))
         );
-    }
-
-    #[tokio::test]
-    async fn evaluations_run_off_the_async_threads() {
-        let speech = film(30, 18);
-        let p = probs(&speech, 30, 19);
-        let late = moved(&speech, 1.0, -4_000);
-        let n = p.len();
-        let mask = |minutes: u32| {
-            (0..n)
-                .map(|f| f < (minutes * 6_000) as usize)
-                .collect::<Vec<bool>>()
-        };
-        let (e, first) = evaluate_blocking(
-            Evaluations::default(),
-            p.clone(),
-            mask(20),
-            late.clone(),
-            None,
-        )
-        .await
-        .unwrap();
-        assert_eq!(first, None);
-        let (_, second) = evaluate_blocking(e, p, mask(22), late, None).await.unwrap();
-        assert_eq!(second, Some(fixed(1.0, -4_000)));
     }
 
     #[test]

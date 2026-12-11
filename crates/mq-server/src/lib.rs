@@ -612,6 +612,8 @@ struct AudioFeed {
     sent_ms: AtomicU64,
     /// Bumped on each new audio track: the timeline started over.
     track: AtomicU64,
+    /// Bumped on each new `gen`: a scorer run in flight starts over.
+    gens: AtomicU64,
     /// The app said it cannot tap: the source stops.
     stopped: AtomicBool,
     /// The video's frame rate, for the 25-family ratio the scorer tries.
@@ -632,6 +634,7 @@ impl Default for AudioFeed {
             tx: tokio::sync::watch::Sender::new(Partial::new(PartialSource::Audio)),
             sent_ms: AtomicU64::new(0),
             track: AtomicU64::new(0),
+            gens: AtomicU64::new(0),
             stopped: AtomicBool::new(false),
             fps: Mutex::default(),
             listen: Mutex::default(),
@@ -653,6 +656,9 @@ impl AudioFeed {
         let change = timeline.apply(op);
         let observed = timeline.observed_ms();
         let new_track = change == speech::Change::Track;
+        if change == speech::Change::Gen {
+            self.gens.fetch_add(1, Ordering::Relaxed);
+        }
         if new_track {
             self.track.fetch_add(1, Ordering::Relaxed);
             self.sent_ms.store(0, Ordering::Relaxed);
@@ -2248,18 +2254,55 @@ fn heard_state(playback: &Weak<Playback>) -> Option<(u64, bool)> {
     ))
 }
 
-/// A copy of the speech timeline and the frame rate, for the scorer.
-fn heard_copy(playback: &Weak<Playback>) -> Option<(Vec<u8>, Vec<bool>, Option<f64>)> {
-    let p = playback.upgrade()?;
-    let fps = *lock(&p.timing.audio.fps);
-    let timeline = lock(&p.timing.audio.timeline);
-    Some((timeline.probs().to_vec(), timeline.observed().to_vec(), fps))
+/// The audio track and `gen` the timeline is on now.
+fn heard_epoch(audio: &AudioFeed) -> (u64, u64) {
+    (
+        audio.track.load(Ordering::Relaxed),
+        audio.gens.load(Ordering::Relaxed),
+    )
+}
+
+/// `score` on a copy of the speech timeline and the frame rate, on
+/// `mq_rt::spawn_blocking`, never on the request loop (decision 11). A new
+/// `gen` while it runs starts it over on the new data; a new track cancels
+/// it (`None`), as does a playback that is gone.
+async fn score_heard<T: Send + 'static>(
+    playback: &Weak<Playback>,
+    score: impl Fn(&audio::Heard, Option<f64>) -> T + Clone + Send + 'static,
+) -> Option<T> {
+    loop {
+        let (probs, observed, fps, epoch) = {
+            let p = playback.upgrade()?;
+            let audio = &p.timing.audio;
+            let fps = *lock(&audio.fps);
+            let timeline = lock(&audio.timeline);
+            let epoch = heard_epoch(audio);
+            (
+                timeline.probs().to_vec(),
+                timeline.observed().to_vec(),
+                fps,
+                epoch,
+            )
+        };
+        let run = score.clone();
+        let scored = mq_rt::spawn_blocking(move || run(&audio::Heard::new(&probs, &observed), fps))
+            .await
+            .ok()?;
+        // ponytail: a stale run finishes before the next starts; a cancel
+        // flag inside the scorer if runs grow long.
+        let now = heard_epoch(&playback.upgrade()?.timing.audio);
+        if now == epoch {
+            return Some(scored);
+        }
+        if now.0 != epoch.0 {
+            return None;
+        }
+    }
 }
 
 /// The verdict on what a growing source holds now: streamed blocks by
-/// their lines (`judge`), audio by the speech scorer on
-/// `mq_rt::spawn_blocking`, never on the request loop (decision 11), which
-/// commits only once two evaluations agree.
+/// their lines (`judge`), audio by the speech scorer (`score_heard`),
+/// which commits only once two evaluations agree.
 async fn decide_growing(
     playback: &Weak<Playback>,
     p: &Partial,
@@ -2269,14 +2312,16 @@ async fn decide_growing(
     if p.source == PartialSource::Streamed {
         return judge(p, &line.starts);
     }
-    let Some((probs, observed, fps)) = heard_copy(playback) else {
-        return Verdict::Unsure;
-    };
-    let r25 = fps.and_then(audio::r25);
-    let run = std::mem::take(evaluations);
-    match audio::evaluate_blocking(run, probs, observed, line.spoken.clone(), r25).await {
-        Some((back, verdict)) => {
-            *evaluations = back;
+    let (before, spoken) = (evaluations.clone(), line.spoken.clone());
+    let scored = score_heard(playback, move |heard, fps| {
+        let mut run = before.clone();
+        let verdict = run.evaluate(heard, &spoken, fps.and_then(audio::r25));
+        (run, verdict)
+    })
+    .await;
+    match scored {
+        Some((after, verdict)) => {
+            *evaluations = after;
             verdict.unwrap_or(Verdict::Unsure)
         }
         None => Verdict::Unsure,
@@ -2294,16 +2339,13 @@ async fn contradicted(playback: &Weak<Playback>, p: &Partial, line: &Line, timin
             timing.offset_ms,
         );
     }
-    let Some((probs, observed, _)) = heard_copy(playback) else {
-        return false;
-    };
     let spoken = line.spoken.clone();
     let committed = Verdict::Fixed {
         ratio: timing.ratio,
         offset_ms: timing.offset_ms,
     };
-    mq_rt::spawn_blocking(move || {
-        audio::contradicted(&audio::Heard::new(&probs, &observed), &spoken, committed)
+    score_heard(playback, move |heard, _| {
+        audio::contradicted(heard, &spoken, committed)
     })
     .await
     .unwrap_or(false)
@@ -3975,6 +4017,162 @@ mod tests {
         let (followed, ()) = tokio::join!(observe(&weak, &line, partial, &mut moves), grow);
         assert!(matches!(followed, Followed::Done));
         assert!(!playback.timing.watching(), "withdrawn");
+    }
+
+    /// A scorer run in flight while `apply` takes the op `during`: what
+    /// `score_heard` gives back, and how many runs it took.
+    async fn score_across(op: speech::Op) -> (Option<u32>, u32) {
+        let playback = bare_playback();
+        let weak = Arc::downgrade(&playback);
+        playback.timing.audio.apply(&speech::Op::Reset {
+            generation: 1,
+            track: "en".into(),
+        });
+        let (started, running) = std::sync::mpsc::channel();
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        let (runs, gate) = (Arc::new(AtomicU64::new(0)), Arc::new(Mutex::new(gate)));
+        let counted = runs.clone();
+        let score = move |_: &audio::Heard, _: Option<f64>| {
+            let run = counted.fetch_add(1, Ordering::Relaxed) as u32 + 1;
+            if run == 1 {
+                started.send(()).unwrap();
+                lock(&gate).recv().unwrap();
+            }
+            run
+        };
+        let during = async {
+            while running.try_recv().is_err() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            playback.timing.audio.apply(&op);
+            go.send(()).unwrap();
+        };
+        let (scored, ()) = tokio::join!(score_heard(&weak, score), during);
+        (scored, runs.load(Ordering::Relaxed) as u32)
+    }
+
+    /// Decision 11: a new `gen` while the scorer runs starts that run over
+    /// on the new data at once, rather than at the next growth step; a new
+    /// track cancels it.
+    #[tokio::test]
+    async fn a_new_gen_restarts_a_scorer_run_in_flight_and_a_new_track_cancels_it() {
+        let new_gen = speech::Op::Reset {
+            generation: 2,
+            track: "en".into(),
+        };
+        assert_eq!(score_across(new_gen).await, (Some(2), 2), "restarted");
+        let same = speech::Op::Reset {
+            generation: 1,
+            track: "en".into(),
+        };
+        assert_eq!(score_across(same).await, (Some(1), 1), "same epoch");
+        let track = speech::Op::Reset {
+            generation: 2,
+            track: "de".into(),
+        };
+        assert_eq!(score_across(track).await, (None, 1), "cancelled");
+    }
+
+    /// One second of a film's audio from `at_ms`: `line` at each onset, a
+    /// quiet tone earshot does not call speech between them.
+    fn film_second(line: &[i16], onsets: &[u32], at_ms: u64) -> Vec<i16> {
+        (0..16_000u64)
+            .map(|j| {
+                let n = at_ms * 16 + j;
+                let i = onsets.partition_point(|&t| u64::from(t) * 16 <= n);
+                let into = i
+                    .checked_sub(1)
+                    .map(|i| n - u64::from(onsets[i]) * 16)
+                    .filter(|&k| k < line.len() as u64);
+                match into {
+                    Some(k) => line[k as usize],
+                    None => ((n as f64 * 0.07).sin() * 300.0) as i16,
+                }
+            })
+            .collect()
+    }
+
+    /// Decision 11: another audio track starts the line's evaluations over.
+    /// A fix on the new track takes two evaluations of its own speech, even
+    /// when its first one agrees with the last one heard on the old track.
+    #[tokio::test]
+    async fn a_new_audio_track_starts_the_lines_evaluations_over() {
+        let line_pcm: Vec<i16> = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/spoken-line.pcm"
+        ))
+        .unwrap()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&b| i16::from_le_bytes(b))
+        .collect();
+        let (mut t, mut x, mut onsets) = (3_000u32, 11u32, Vec::new());
+        while t < 1_790_000 {
+            onsets.push(t);
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            t += 4_000 + (x >> 8) % 4_000;
+        }
+        let line = Line {
+            track: "a".into(),
+            starts: Vec::new(),
+            spans: Vec::new(),
+            spoken: onsets.iter().map(|&t| (t + 3_000, t + 5_000)).collect(),
+        };
+        let playback = bare_playback();
+        let weak = Arc::downgrade(&playback);
+        let fixes = Arc::new(AtomicU64::new(0));
+        let counted = fixes.clone();
+        *lock(&playback.timing.count) = Some(Arc::new(move |what: &str| {
+            if what == "fixed (audio shadow)" {
+                counted.fetch_add(1, Ordering::Relaxed);
+            }
+        }));
+        let feed = |generation: u64, track: &str, seconds: std::ops::Range<u64>| {
+            let track = track.to_owned();
+            for k in seconds {
+                playback.timing.audio.apply(&speech::Op::Chunk {
+                    generation,
+                    track: track.clone(),
+                    at_ms: k * 1_000,
+                    pcm: film_second(&line_pcm, &onsets, k * 1_000),
+                });
+            }
+        };
+        let partial = playback.timing.audio.tx.subscribe();
+        let (_chain, mut moves) = tokio::sync::watch::channel(Reference::Pending);
+        let fixed = |n| fixes.load(Ordering::Relaxed) == n;
+        let play = async {
+            // The first track, a minute at a time, until it commits.
+            let mut heard = 0;
+            while !fixed(1) {
+                assert!(heard < 1_140, "the first track never commits");
+                feed(1, "en", heard..heard + 60);
+                heard += 60;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            // Another track, 90 s past it in one go: its first evaluation
+            // has ten cues more than the old track's last.
+            playback.timing.audio.apply(&speech::Op::Reset {
+                generation: 2,
+                track: "de".into(),
+            });
+            feed(2, "de", 0..heard + 90);
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            assert!(fixed(1), "one evaluation of the new track commits nothing");
+            feed(2, "de", heard + 90..heard + 180);
+            for _ in 0..100 {
+                if fixed(2) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            assert!(fixed(2), "its second evaluation commits");
+        };
+        tokio::select! {
+            _ = observe(&weak, &line, partial, &mut moves) => panic!("the line stopped following"),
+            () = play => {}
+        }
     }
 
     /// A 10 s skip the runtime still calls playing is a seek: no rate is
