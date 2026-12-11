@@ -6258,10 +6258,13 @@ fn listen_for_timing(
 
 /// Picture codecs whose held-out gate passed (plans/2026-12-11-subtitle-
 /// timing-v2.md decision 6); the others are decided in shadow, logged and
-/// never applied.
-// ponytail: none until real ffmpeg and mkvmerge muxes of CC films with
-// picture subtitles are scored once (the phase 1 gate).
-const LIVE_PICTURES: [mq_media::SubtitleCodec; 0] = [];
+/// never applied. Gate of 2026-12-11 (ffmpeg and mkvmerge muxes of
+/// Sintel, Tears of Steel and Elephants Dream, each against the real rows
+/// of its own film, 159 in all, and 318 unrelated pairs): VobSub, shows
+/// only, matched the text reference on every row. PGS and DVB, whose
+/// clears are cue points too, moved one already correct row by 300 ms and
+/// missed 4 of 8 frame-rate conversions.
+const LIVE_PICTURES: [mq_media::SubtitleCodec; 1] = [mq_media::SubtitleCodec::VobSub];
 /// Hash rows read for the majority, in picker order, and how long they
 /// may take: a row still unread then counts as unread (decision 7).
 const HASH_ROWS: usize = 6;
@@ -8355,6 +8358,15 @@ mod tests {
             in_file_reference(Some(&reader), &other).await,
             Err(mq_media::ReferenceReason::NotMatroska)
         );
+    }
+
+    /// The phase 1 gate of 2026-12-11 (`LIVE_PICTURES`): VobSub passed and
+    /// applies; PGS and DVB failed and stay in shadow.
+    #[test]
+    fn only_vobsub_pictures_apply() {
+        use mq_media::SubtitleCodec::{DvbSub, Pgs, VobSub};
+        assert!(LIVE_PICTURES.contains(&VobSub));
+        assert!(!LIVE_PICTURES.contains(&Pgs) && !LIVE_PICTURES.contains(&DvbSub));
     }
 
     /// Core backlog C35: the playing file's probe marks it described when
