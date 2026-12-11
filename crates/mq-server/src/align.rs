@@ -349,8 +349,9 @@ fn floor_over(lines: usize, observed_ms: i64) -> f64 {
     (chance + 0.2).max(0.5)
 }
 
-/// No window vetoes the map, and two windows that agree on it start at
-/// least [`AGREEING_APART_MS`] apart. `times` are sorted and mapped.
+/// No window vetoes the map, and two windows that agree on it have first
+/// lines at least [`AGREEING_APART_MS`] apart (the lines themselves, not
+/// the five-minute buckets they fall in). `times` are sorted and mapped.
 fn windows_apart_agree(refs: &[i64], times: &[i64]) -> bool {
     let mut agreeing: Vec<i64> = Vec::new();
     for part in windows(times) {
@@ -362,7 +363,7 @@ fn windows_apart_agree(refs: &[i64], times: &[i64]) -> bool {
             .filter(|&&t| residual(refs, t).is_some())
             .count();
         if met >= AGREEING_LINES {
-            agreeing.push(part[0].div_euclid(WINDOW_MS) * WINDOW_MS);
+            agreeing.push(part[0]);
         }
     }
     match (agreeing.first(), agreeing.last()) {
@@ -877,6 +878,25 @@ mod tests {
             let verdict = decide_partial(&observed, &seen(&reference, &observed), &candidate);
             assert_eq!(verdict, Verdict::Unsure, "{observed:?}");
         }
+    }
+
+    /// Code review r1: "ten minutes apart" is between the windows' first
+    /// lines, not the five-minute buckets they fall in: evidence from 2 and
+    /// 10 minutes in is eight minutes apart, though its buckets are ten.
+    #[test]
+    fn windows_ten_minutes_apart_are_measured_from_their_first_lines() {
+        let reference = dialogue(120, 45);
+        let candidate = other(&reference, 1.0, 2_400.0, 46);
+        let near = [(2 * MIN, 5 * MIN), (10 * MIN, 14 * MIN)];
+        assert_eq!(
+            decide_partial(&near, &seen(&reference, &near), &candidate),
+            Verdict::Unsure
+        );
+        let apart = [(2 * MIN, 5 * MIN), (13 * MIN, 17 * MIN)];
+        assert!(matches!(
+            decide_partial(&apart, &seen(&reference, &apart), &candidate),
+            Verdict::Fixed { .. }
+        ));
     }
 
     #[test]
