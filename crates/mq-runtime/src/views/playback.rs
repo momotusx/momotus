@@ -1932,7 +1932,7 @@ impl PlaybackView {
     /// cannot tap is logged as `audio unavailable`.
     pub fn speech(&self, op: &mq_server::speech::Op) {
         if let mq_server::speech::Op::Unavailable { why, .. } = op {
-            tracing::info!("subtitle reference: audio unavailable ({why:?})");
+            tracing::info!("subtitle reference: audio unavailable ({why})");
             return;
         }
         lock(&self.speech).apply(op);

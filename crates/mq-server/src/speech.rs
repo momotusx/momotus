@@ -67,6 +67,16 @@ pub enum Unavailable {
     NoTap,
 }
 
+/// The words the log and the proof lines use.
+impl std::fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Passthrough => "passthrough",
+            Self::NoTap => "no tap",
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct SpeechTimeline {
     track: Option<String>,
@@ -83,11 +93,13 @@ struct Epoch {
     /// The timeline frame of its first sample, and that sample's `atMs`.
     start: usize,
     start_ms: i64,
-    samples: usize,
+    /// Counts that grow with the epoch are u64: a usize sample count times
+    /// 1000 wraps after 4.5 minutes on a 32-bit target (armv7).
+    samples: u64,
     pending: Vec<i16>,
-    hops: usize,
+    hops: u64,
     /// Frames written, and whether each frame not yet written is observed.
-    written: usize,
+    written: u64,
     flags: VecDeque<bool>,
     /// A jump past [`JUMP_MS`]: the epoch is unobserved and ignored.
     broken: bool,
@@ -143,7 +155,7 @@ impl SpeechTimeline {
             tracing::warn!("speech: atMs jumped within gen {generation}, epoch unobserved");
             epoch.broken = true;
             let (start, written) = (epoch.start, epoch.written);
-            let end = (start + written).min(self.observed.len());
+            let end = frame_at(start, written).min(self.observed.len());
             self.observed[start.min(end)..end].fill(false);
         }
         if let Some(epoch) = self.epoch.as_mut().filter(|e| !e.broken) {
@@ -188,6 +200,11 @@ fn write(probs: &mut Vec<u8>, observed: &mut Vec<bool>, frame: usize, prob: u8, 
     observed[frame] = seen;
 }
 
+/// The timeline frame `written` frames past `start`, saturating.
+fn frame_at(start: usize, written: u64) -> usize {
+    start.saturating_add(usize::try_from(written).unwrap_or(usize::MAX))
+}
+
 impl Epoch {
     fn new(at_ms: i64) -> Self {
         Self {
@@ -204,7 +221,9 @@ impl Epoch {
     }
 
     fn expected_ms(&self) -> i64 {
-        self.start_ms + (self.samples * 1_000 / SAMPLE_RATE) as i64
+        let ms = self.samples * 1_000 / SAMPLE_RATE as u64;
+        self.start_ms
+            .saturating_add(i64::try_from(ms).unwrap_or(i64::MAX))
     }
 
     /// Feeds `pcm`; gives back the frames now known: timeline frame,
@@ -213,11 +232,11 @@ impl Epoch {
     /// all-zero chunk (a muted player) is unobserved, not silence.
     fn feed(&mut self, pcm: &[i16]) -> Vec<(usize, u8, bool)> {
         let silent = pcm.iter().all(|&s| s == 0);
-        let first = self.samples.div_ceil(FRAME);
-        let end = (self.samples + pcm.len()).div_ceil(FRAME);
+        let first = self.samples.div_ceil(FRAME as u64);
+        let end = (self.samples + pcm.len() as u64).div_ceil(FRAME as u64);
         self.flags
-            .extend((first..end).map(|f| !silent && f >= SETTLE_FRAMES));
-        self.samples += pcm.len();
+            .extend((first..end).map(|f| !silent && f >= SETTLE_FRAMES as u64));
+        self.samples += pcm.len() as u64;
         self.pending.extend_from_slice(pcm);
         let mut out = Vec::new();
         let mut at = 0;
@@ -225,11 +244,11 @@ impl Epoch {
             let score = self.detector.predict(&self.pending[at..at + HOP]);
             at += HOP;
             let prob = (score.as_f32().clamp(0.0, 1.0) * 255.0).round() as u8;
-            while (self.written * FRAME + FRAME / 2) / HOP <= self.hops {
+            while (self.written * FRAME as u64 + FRAME as u64 / 2) / HOP as u64 <= self.hops {
                 let Some(seen) = self.flags.pop_front() else {
                     break;
                 };
-                out.push((self.start.saturating_add(self.written), prob, seen));
+                out.push((frame_at(self.start, self.written), prob, seen));
                 self.written += 1;
             }
             self.hops += 1;
@@ -358,5 +377,41 @@ mod tests {
         t.chunk(1, "a", 1_500, &second(false));
         t.chunk(2, "a", 5_000, &second(false));
         assert!(t.observed()[550] && !t.observed()[50]);
+    }
+
+    /// The audio clock of a 6 hour epoch: with a usize sample count it
+    /// wrapped after 4.5 minutes on armv7, and every later chunk read as a
+    /// jump that erased the epoch.
+    #[test]
+    fn the_audio_clock_holds_for_hours() {
+        let mut e = Epoch::new(1_000);
+        e.samples = 6 * 3_600 * SAMPLE_RATE as u64;
+        assert_eq!(e.expected_ms(), 1_000 + 6 * 3_600_000);
+        assert_eq!(frame_at(usize::MAX - 1, 5), usize::MAX);
+        assert_eq!(frame_at(7, 5), 12);
+    }
+
+    /// Over five minutes of continuous audio in one gen stays observed
+    /// (past the 268 s where a usize clock wrapped on armv7).
+    #[test]
+    fn five_minutes_of_continuous_audio_stay_observed() {
+        let mut t = SpeechTimeline::default();
+        let tone = second(false);
+        for k in 0..310u64 {
+            assert_eq!(
+                t.chunk(1, "a", k * 1_000, &tone),
+                if k == 0 { Change::Track } else { Change::None }
+            );
+        }
+        let frames = observed_frames(&t);
+        assert_eq!(frames.first(), Some(&SETTLE_FRAMES));
+        assert!(frames.len() > 309 * 100 - SETTLE_FRAMES, "{}", frames.len());
+        assert!(t.observed()[305 * 100]);
+    }
+
+    #[test]
+    fn unavailable_reads_as_the_plain_words() {
+        assert_eq!(Unavailable::Passthrough.to_string(), "passthrough");
+        assert_eq!(Unavailable::NoTap.to_string(), "no tap");
     }
 }
