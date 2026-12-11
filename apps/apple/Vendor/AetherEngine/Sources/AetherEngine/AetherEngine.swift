@@ -1871,8 +1871,8 @@ public final class AetherEngine: ObservableObject {
     }
 
     /// A playlist-axis second on the published display axis. Live loopback uses the shift latched
-    /// at join; VOD follows its producer seams.
-    func displaySeconds(forPlaylistSeconds seconds: Double) -> Double {
+    /// at join; VOD follows its producer seams. Public for hosts that tap the native item's audio.
+    public func displaySeconds(forPlaylistSeconds seconds: Double) -> Double {
         if isLive && videoRoute == .loopback {
             return seconds + liveSessionShiftSeconds
         }

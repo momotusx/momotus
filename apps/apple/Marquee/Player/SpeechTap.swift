@@ -224,7 +224,7 @@ struct SpeechResampler {
 struct SpeechEpochs {
     enum Why: String { case passthrough, noTap = "no tap" }
 
-    enum Op: Equatable {
+    enum Op: Equatable, Sendable {
         case reset(gen: Int, track: String)
         case chunk(gen: Int, track: String, atMs: Int, pcm: [Int16])
         case unavailable(gen: Int, track: String, why: Why)
@@ -239,6 +239,12 @@ struct SpeechEpochs {
             case let .unavailable(gen, track, why):
                 ["type": "speech", "gen": gen, "track": track, "unavailable": why.rawValue]
             }
+        }
+
+        /// A chunk's `atMs` on the timeline `shown` maps a media second to; any other op as it is.
+        func onTimeline(_ shown: (Double) -> Double) -> Op {
+            guard case let .chunk(gen, track, atMs, pcm) = self else { return self }
+            return .chunk(gen: gen, track: track, atMs: Int((shown(Double(atMs) / 1000) * 1000).rounded()), pcm: pcm)
         }
 
         /// s16le in base64.
@@ -330,14 +336,14 @@ struct SpeechEpochs {
 /// call from the main actor is queued behind the drains before it, so a `gen` change lands between the right blocks.
 final class SpeechFeed: @unchecked Sendable {
     private let queue = DispatchQueue(label: "app.momotus.speech", qos: .utility)
-    private let send: @MainActor @Sendable ([String: any Sendable]) -> Void
+    private let send: @MainActor @Sendable (SpeechEpochs.Op) -> Void
     private var timer: DispatchSourceTimer?
     // Confined to `queue`.
     private var epochs = SpeechEpochs()
     private var ring: SpeechRing?
     private var listening = false
 
-    init(send: @escaping @MainActor @Sendable ([String: any Sendable]) -> Void) {
+    init(send: @escaping @MainActor @Sendable (SpeechEpochs.Op) -> Void) {
         self.send = send
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + .milliseconds(250), repeating: .milliseconds(250))
@@ -391,8 +397,7 @@ final class SpeechFeed: @unchecked Sendable {
 
     private func emit(_ ops: [SpeechEpochs.Op]) {
         guard !ops.isEmpty else { return }
-        let commands = ops.map(\.fields)
         let send = send
-        DispatchQueue.main.async { MainActor.assumeIsolated { for command in commands { send(command) } } }
+        DispatchQueue.main.async { MainActor.assumeIsolated { for op in ops { send(op) } } }
     }
 }

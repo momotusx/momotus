@@ -200,3 +200,15 @@ private func listening(_ track: String = "k#0", rate: Float = 1, playing: Bool =
     let none = SpeechEpochs.Op.unavailable(gen: 4, track: "a1", why: .noTap).fields
     #expect(none["unavailable"] as? String == "no tap")
 }
+
+/// Code review r2: the second engine's native path stamps chunks on its item's axis, and its subtitles follow the
+/// display axis. A source whose presentation starts at 5 s shows from 0, so a chunk heard 12 s into the item goes out at
+/// 7 s, where the subtitles drawn over it are; resets and stops carry no time.
+@Test func aChunkGoesOutOnTheTimelineTheSubtitlesAreDrawnOn() {
+    let fromFive = { (itemSeconds: Double) in itemSeconds - 5 }
+    let chunk = SpeechEpochs.Op.chunk(gen: 1, track: "k#0", atMs: 12_000, pcm: [7])
+    #expect(chunk.onTimeline(fromFive) == .chunk(gen: 1, track: "k#0", atMs: 7_000, pcm: [7]))
+    #expect(chunk.onTimeline { $0 } == chunk)
+    let reset = SpeechEpochs.Op.reset(gen: 2, track: "k#0")
+    #expect(reset.onTimeline(fromFive) == reset)
+}
