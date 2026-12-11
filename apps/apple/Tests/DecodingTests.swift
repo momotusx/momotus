@@ -241,6 +241,14 @@ private func playback(_ extra: String) throws -> PlaybackSnapshot {
     #expect(now.release == "Film.2020.1080p.WEB-FLUX-hi")
 }
 
+// Listening for the audio timing (plans/2026-12-11-subtitle-timing-v2.md decision 13).
+
+@Test func listenDecodesAndAnOlderCoreSendsNone() throws {
+    #expect(try playback("").listen == nil)
+    #expect(try playback(#", "listen": true"#).listen == true)
+    #expect(try playback(#", "listen": false"#).listen == false)
+}
+
 @Test func foregroundSaysWhenTheStreamServerMoved() throws {
     let decode = { (json: String) in try JSONDecoder().decode(ForegroundReply.self, from: Data(json.utf8)) }
     // Moved: the URLs handed out before are dead, and the player opens its source again.

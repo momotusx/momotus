@@ -268,6 +268,10 @@ struct PlaybackSnapshot: Decodable, Hashable, Sendable {
     let autoSecondSubtitle: String?
     /// The tag the core reads the audio in, for the Spoken language row; nil when not known.
     let spokenLanguage: String?
+    /// The core is listening to the played audio to time the shown or second subtitle line
+    /// (plans/2026-12-11-subtitle-timing-v2.md decision 13): send `speech` chunks while true;
+    /// nil from an older core, read as false.
+    let listen: Bool?
     /// Try again taken in this view, one more each time it is accepted: show
     /// "Trying again" from it, so a retry that fails again at once still reads
     /// as a new try (optional for older cores).

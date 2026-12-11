@@ -29,6 +29,7 @@
   "engine": null,
   "filename": null,
   "key": null,
+  "listen": false,
   "manifest": false,
   "moved": null,
   "next": null,

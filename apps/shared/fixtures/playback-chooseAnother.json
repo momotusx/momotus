@@ -19,6 +19,7 @@
   "engine": null,
   "filename": null,
   "key": "url:http://127.0.0.1:1/v1.mp4",
+  "listen": false,
   "manifest": false,
   "moved": "Playing 720p WEB: the 1080p WEB stopped loading here",
   "next": null,

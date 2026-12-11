@@ -130,6 +130,12 @@ pub struct PlaybackSnapshot {
     /// low-vision viewers (its container flag or its name, read as the file
     /// opens): the player's AD mark (core backlog C35).
     pub audio_description: bool,
+    /// The core is listening to the played audio to time the shown or the
+    /// second subtitle line (plans/2026-12-11-subtitle-timing-v2.md
+    /// decisions 11 and 13): the app sends `speech` chunks while it is
+    /// true. Never set for a line with the viewer's own timing; false after
+    /// the commit's observation ends. An older core never sends it.
+    pub listen: bool,
     /// The audio languages every app starts the file in, most wanted first:
     /// the profile's audio languages when the user chose some, else the
     /// title's original language once TMDB names it. A player turns on the
@@ -949,6 +955,7 @@ impl State {
                 spoken_language: None,
                 start_subtitle_failed: false,
                 audio_description: false,
+                listen: false,
                 audio_languages: Vec::new(),
                 next: None,
                 binge_group: None,
