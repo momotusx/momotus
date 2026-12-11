@@ -2036,8 +2036,15 @@ async fn follow(
                     _ => None,
                 };
                 verdict_line(playback, verdict_word(verdict), timing, source, None);
-                if timing.is_some() {
-                    report(playback, &line.track, timing);
+                // Before any progress report nothing has played; once the
+                // play is on, a late one (a hash row) waits for a gap too.
+                let played = playback
+                    .upgrade()
+                    .is_some_and(|p| p.timing.playhead.borrow().is_some());
+                match timing {
+                    Some(_) if played => publish(playback, line, None, timing).await,
+                    Some(_) => report(playback, &line.track, timing),
+                    None => {}
                 }
                 return;
             }
@@ -2265,13 +2272,10 @@ async fn observe(
         if !live {
             _listening = None;
         }
+        // What the source grew is read before a waiting fix may show: a
+        // contradiction in at the gap's moment cancels the fix.
         tokio::select! {
-            () = async {
-                match pending.as_mut() {
-                    Some(shown) => shown.await,
-                    None => std::future::pending().await,
-                }
-            } => pending = None,
+            biased;
             head = next_head(&mut heads), if live && p.source == PartialSource::Audio => {
                 match head {
                     Some(Some(head)) => clock.played(head),
@@ -2304,6 +2308,12 @@ async fn observe(
                     _ => Followed::Done,
                 };
             }
+            () = async {
+                match pending.as_mut() {
+                    Some(shown) => shown.await,
+                    None => std::future::pending().await,
+                }
+            } => pending = None,
         }
     }
 }

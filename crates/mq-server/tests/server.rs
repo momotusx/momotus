@@ -1162,6 +1162,86 @@ async fn a_contradiction_while_a_fix_waits_for_a_gap_cancels_it() {
     );
 }
 
+/// Code review r2: a contradiction already in when the gap opens is read
+/// first, every time: the stale fix never wins the race to the screen.
+#[tokio::test]
+async fn a_contradiction_ready_with_the_gap_is_read_first() {
+    let reference = dialogue_for(60, 3);
+    let candidate: Vec<u32> = reference
+        .iter()
+        .map(|&t| t - 2_400)
+        .filter_map(|t| match t {
+            t if t < 25 * MIN => Some(t),
+            t if t < 25 * MIN + 40_000 => None,
+            t => Some(t - 40_000),
+        })
+        .collect();
+    let body: &'static [u8] = srt_at(&candidate).leak();
+    // An even race lets the fix through in some of these.
+    for trial in 0..12 {
+        let http = HttpClient::new(ClientConfig::default()).unwrap();
+        let server = StreamServer::start(http.clone()).await.unwrap();
+        let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
+        let slot = lease.subtitles();
+        let heard = hear(&slot);
+        let url = slot
+            .add_fetched(
+                "1:1",
+                "eng",
+                Arc::new(move || Box::pin(async move { Some(body.to_vec()) })),
+            )
+            .unwrap();
+        assert!(text_of(&http, &url).await.contains("Line 0"));
+        slot.report_playhead(u64::from(15 * MIN), true);
+        let (feed, growing) =
+            tokio::sync::watch::channel(partial(&reference, &[(0, 6 * MIN), (12 * MIN, 18 * MIN)]));
+        slot.set_growing(growing);
+        assert_eq!(heard_after(&heard, 300).await, 0, "inside the lines");
+        // Both at once: the window that contradicts, and the gap.
+        feed.send_replace(partial(
+            &reference,
+            &[(0, 6 * MIN), (12 * MIN, 18 * MIN), (30 * MIN, 36 * MIN)],
+        ));
+        slot.report_playhead(5_000, false);
+        slot.report_playhead(5_000, true);
+        assert_eq!(heard_after(&heard, 300).await, 0, "trial {trial}");
+    }
+}
+
+/// Code review r2: a whole-file reference that comes once the play is on
+/// (a hash row near its deadline) waits for a gap like a growing one, so a
+/// line on screen never jumps.
+#[tokio::test]
+async fn a_late_whole_file_reference_waits_for_a_gap() {
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
+    let slot = lease.subtitles();
+    let heard = hear(&slot);
+    let reference = dialogue();
+    let late: &'static [u8] =
+        srt_at(&reference.iter().map(|t| t + 3_000).collect::<Vec<_>>()).leak();
+    let url = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(late.to_vec()) })),
+        )
+        .unwrap();
+    assert!(text_of(&http, &url).await.contains("Line 0"));
+    slot.report_playhead(u64::from(reference[3]), true);
+    slot.set_reference(Some(Anchor::new(reference).with_source("hash")));
+    assert_eq!(heard_after(&heard, 500).await, 0, "a line is on screen");
+    // Past the last line.
+    slot.report_playhead(u64::from(23 * MIN), false);
+    slot.report_playhead(u64::from(23 * MIN), true);
+    let fixed = mq_server::Timing {
+        ratio: 1.0,
+        offset_ms: -3_000,
+    };
+    assert_eq!(heard_n(&heard, 1).await, vec![(url, Some(fixed))]);
+}
+
 /// A slot serving `body` as one subtitle, timed by a growing reference
 /// that fixes it at +2.4 s at once (`dialogue_for(60, 3)`).
 async fn fixing(
