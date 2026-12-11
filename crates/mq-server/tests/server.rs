@@ -1203,6 +1203,8 @@ async fn a_late_fix_waits_out_a_sound_cue_on_screen() {
     slot.report_playhead(5_000, true);
     let (_url, _feed) = fixing(&http, &slot, body).await;
     assert_eq!(heard_after(&heard, 600).await, 0, "[MUSIC] is on screen");
+    // A seek on, then the play goes on there.
+    slot.report_playhead(20_000, false);
     slot.report_playhead(20_000, true);
     assert_eq!(heard_n(&heard, 1).await.len(), 1, "then a gap");
 }
@@ -1225,6 +1227,7 @@ async fn a_late_fix_waits_for_a_gap_in_the_map_the_player_shows() {
     slot.report_playhead(8_000, true);
     let (_url, _feed) = fixing(&http, &slot, srt_at(&early_by(2_400))).await;
     assert_eq!(heard_after(&heard, 500).await, 0, "a line is drawn there");
+    slot.report_playhead(1_000, false);
     slot.report_playhead(1_000, true);
     assert_eq!(heard_n(&heard, 1).await.len(), 1, "then a gap");
 }
