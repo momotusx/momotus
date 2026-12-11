@@ -919,6 +919,9 @@ pub struct PlaybackView {
     /// Counted as a play while it is open (Home's Continue Watching waits
     /// for its end, `watch_continue`).
     _playing: crate::core::Playing,
+    /// The speech in the audio the app plays (decision 11 of
+    /// plans/2026-12-11-subtitle-timing-v2.md), for the audio reference.
+    speech: Arc<Mutex<mq_server::speech::SpeechTimeline>>,
 }
 
 impl State {
@@ -1177,6 +1180,7 @@ impl PlaybackView {
                 trakt: None,
                 denied: true,
                 _playing: core.playing(),
+                speech: Arc::default(),
             };
         }
         let progress = core
@@ -1239,6 +1243,7 @@ impl PlaybackView {
             trakt,
             denied: false,
             _playing: core.playing(),
+            speech: Arc::default(),
         };
         view.spawn_resolve();
         view
@@ -1914,6 +1919,16 @@ impl PlaybackView {
         ) {
             tracing::warn!("subtitle memory not written: {e}");
         }
+    }
+
+    /// A `speech` op: earshot runs on the chunk here, inline. An app that
+    /// cannot tap is logged as `audio unavailable`.
+    pub fn speech(&self, op: &mq_server::speech::Op) {
+        if let mq_server::speech::Op::Unavailable { why, .. } = op {
+            tracing::info!("subtitle reference: audio unavailable ({why:?})");
+            return;
+        }
+        lock(&self.speech).apply(op);
     }
 
     /// The player knows the duration of the version `key`: look its skip

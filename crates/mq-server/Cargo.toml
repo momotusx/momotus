@@ -25,6 +25,8 @@ getrandom = "0.3"
 encoding_rs = "0.8"
 # DASH manifests (plans/c21-c23-loopback.md 3.3); already in Cargo.lock.
 quick-xml = "0.41"
+# Speech in the played audio (plans/2026-12-11-subtitle-timing-v2.md decision 11).
+earshot = "2"
 flate2 = "1"
 thiserror.workspace = true
 url.workspace = true
@@ -45,4 +47,5 @@ serde_json = { workspace = true, optional = true }
 mq-http = { path = "../mq-http", features = ["test-dns"] }
 tokio = { workspace = true, features = ["net", "io-util", "fs", "process"] }
 tempfile = "3"
+serde_json.workspace = true
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }

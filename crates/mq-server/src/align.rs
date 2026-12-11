@@ -333,7 +333,7 @@ fn one_per_line(starts: Vec<u32>) -> Vec<u32> {
 
 /// A line with words someone says: not only "[door slams]", "(sighs)" or
 /// music signs.
-fn spoken(text: &str) -> bool {
+pub(crate) fn spoken(text: &str) -> bool {
     let mut depth = 0i32;
     let mut in_tag = false;
     text.chars().any(|c| {

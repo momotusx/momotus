@@ -1110,12 +1110,13 @@ impl Request {
     /// 2.7): only these keep Incognito's 60-minute bound from running out.
     /// What the apps send on their own never counts: the web's `syncNow`
     /// every minute, `ping`, every `lifecycle` event, the debrid
-    /// handshakes, Calendar's `setToday`, a `duration` or a paused report.
+    /// handshakes, Calendar's `setToday`, a `duration`, a paused report or
+    /// the audio's `speech` chunks.
     /// No wildcard.
     fn person_driven(&self) -> bool {
         match self {
             Request::Command { command, .. } => match command.get("type").and_then(Value::as_str) {
-                Some("setToday" | "duration") => false,
+                Some("setToday" | "duration" | "speech") => false,
                 Some("progress") => command.get("paused").and_then(Value::as_bool) != Some(true),
                 _ => true,
             },
@@ -3690,6 +3691,7 @@ impl Session {
                     .ok_or("durationMs missing")?;
                 playback.report_duration(&param(command, "key")?, duration_ms);
             }
+            (View::Playback(playback), "speech") => playback.speech(&speech_op(command)?),
             (View::Playback(playback), "retry") => playback.retry(),
             (View::Playback(playback), "playedOn") => {
                 playback.played_on(&param(command, "key")?, &param(command, "engine")?)?;
@@ -4030,6 +4032,64 @@ fn param(params: &Value, key: &str) -> Result<String, String> {
         .and_then(Value::as_str)
         .map(str::to_owned)
         .ok_or_else(|| format!("missing parameter: {key}"))
+}
+
+/// The most PCM one `speech` op may carry: 2 s of 16 kHz s16 (an op holds
+/// 1 s; the cap keeps a bad sender from growing a chunk without bound).
+const MAX_SPEECH_BYTES: usize = 2 * mq_runtime::speech::SAMPLE_RATE * 2;
+
+/// A `speech` command (plans/2026-12-11-subtitle-timing-v2.md decision
+/// 11): `{gen, track, atMs, channel, pcm}` with base64 16 kHz mono s16le,
+/// `{gen, track, reset: true}`, or `{gen, track, unavailable}`. Only the
+/// downmix is accepted (section 8.4).
+fn speech_op(command: &Value) -> Result<mq_runtime::speech::Op, String> {
+    use base64::Engine;
+    use mq_runtime::speech::{Op, Unavailable};
+    let generation = command
+        .get("gen")
+        .and_then(Value::as_u64)
+        .ok_or("gen missing")?;
+    let track = param(command, "track")?;
+    if let Some(why) = command.get("unavailable") {
+        let why = match why.as_str() {
+            Some("passthrough") => Unavailable::Passthrough,
+            Some("no tap") => Unavailable::NoTap,
+            _ => return Err("unavailable is passthrough or no tap".into()),
+        };
+        return Ok(Op::Unavailable {
+            generation,
+            track,
+            why,
+        });
+    }
+    if command.get("reset").and_then(Value::as_bool) == Some(true) {
+        return Ok(Op::Reset { generation, track });
+    }
+    if command.get("channel").and_then(Value::as_str) != Some("downmix") {
+        return Err("channel must be downmix".into());
+    }
+    let at_ms = command
+        .get("atMs")
+        .and_then(Value::as_u64)
+        .ok_or("atMs missing")?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(param(command, "pcm")?)
+        .map_err(|_| "pcm is not base64")?;
+    if bytes.len() % 2 != 0 || bytes.len() > MAX_SPEECH_BYTES {
+        return Err("pcm is not 16-bit samples of at most 2 s".into());
+    }
+    let pcm = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&b| i16::from_le_bytes(b))
+        .collect();
+    Ok(Op::Chunk {
+        generation,
+        track,
+        at_ms,
+        pcm,
+    })
 }
 
 fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, String> {
@@ -5418,6 +5478,7 @@ mod incognito_clock {
             json!({"op": "command", "id": 1, "sub": 1, "command": {"type": "setToday"}}),
             json!({"op": "command", "id": 1, "sub": 1, "command": {"type": "duration"}}),
             json!({"op": "command", "id": 1, "sub": 1, "command": {"type": "progress", "paused": true}}),
+            json!({"op": "command", "id": 1, "sub": 1, "command": {"type": "speech", "gen": 1}}),
         ];
         for r in person {
             assert!(request(r.clone()).person_driven(), "{r}");
@@ -5425,5 +5486,57 @@ mod incognito_clock {
         for r in automatic {
             assert!(!request(r.clone()).person_driven(), "{r}");
         }
+    }
+}
+
+#[cfg(test)]
+mod speech_op {
+    use super::*;
+
+    /// The three forms of `speech`, and what it refuses.
+    #[test]
+    fn speech_ops_parse() {
+        use mq_runtime::speech::{Op, Unavailable};
+        let chunk = json!({"type": "speech", "gen": 3, "track": "a1", "atMs": 61_000,
+            "channel": "downmix", "pcm": "AQD//w=="});
+        assert_eq!(
+            speech_op(&chunk),
+            Ok(Op::Chunk {
+                generation: 3,
+                track: "a1".into(),
+                at_ms: 61_000,
+                pcm: vec![1, -1]
+            })
+        );
+        let reset = json!({"gen": 4, "track": "a1", "reset": true});
+        assert_eq!(
+            speech_op(&reset),
+            Ok(Op::Reset {
+                generation: 4,
+                track: "a1".into()
+            })
+        );
+        let none = json!({"gen": 1, "track": "a1", "unavailable": "passthrough"});
+        assert_eq!(
+            speech_op(&none),
+            Ok(Op::Unavailable {
+                generation: 1,
+                track: "a1".into(),
+                why: Unavailable::Passthrough
+            })
+        );
+        let centre = json!({"gen": 1, "track": "a1", "atMs": 0, "channel": "centre", "pcm": ""});
+        assert!(speech_op(&centre).is_err(), "only the downmix ships");
+        let odd = json!({"gen": 1, "track": "a1", "atMs": 0, "channel": "downmix", "pcm": "AQ=="});
+        assert!(speech_op(&odd).is_err());
+        // Base64 of an even byte count just under, and just over, 2 s.
+        let pcm = |bytes: usize| "A".repeat(bytes / 3 * 4);
+        let sized = |bytes| json!({"gen": 1, "track": "a1", "atMs": 0, "channel": "downmix", "pcm": pcm(bytes)});
+        assert!(speech_op(&sized(MAX_SPEECH_BYTES - 4)).is_ok());
+        assert!(speech_op(&sized(MAX_SPEECH_BYTES + 2)).is_err());
+        assert!(
+            speech_op(&json!({"track": "a1", "reset": true})).is_err(),
+            "gen missing"
+        );
     }
 }
