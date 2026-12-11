@@ -79,3 +79,26 @@ async fn picture_bench() {
         }
     }
 }
+
+/// The hash majority of each episode's first six hash rows, as the
+/// product takes it: `MQ_HASH_ROWS` holds `episode path` lines in picker
+/// order; prints the row whose starts are the reference.
+#[test]
+#[ignore = "needs MQ_HASH_ROWS"]
+fn hash_reference() {
+    let lines = std::fs::read_to_string(std::env::var("MQ_HASH_ROWS").unwrap()).unwrap();
+    let mut episodes: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (episode, path) in lines.lines().filter_map(|l| l.split_once('\t')) {
+        match episodes.last_mut() {
+            Some((e, paths)) if *e == episode => paths.push(path),
+            _ => episodes.push((episode, vec![path])),
+        }
+    }
+    for (episode, paths) in episodes {
+        let paths = &paths[..paths.len().min(6)];
+        let rows: Vec<Option<Vec<u32>>> = paths.iter().map(|p| Some(starts(p))).collect();
+        let (anchor, reason) = mq_server::hash_majority(&rows);
+        let path = anchor.and_then(|a| paths.iter().find(|p| starts(p) == a.starts()).copied());
+        println!("HASHREF\t{episode}\t{reason}\t{}", path.unwrap_or("-"));
+    }
+}
