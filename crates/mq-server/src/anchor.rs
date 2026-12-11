@@ -28,6 +28,8 @@ pub struct Anchor {
     starts: Vec<u32>,
     hash: Option<HashSources>,
     shadow: Vec<u32>,
+    /// Where it comes from, for the verdict line ("in-file text").
+    source: String,
 }
 
 /// Every distinct hash source read (its rows, the first one standing for
@@ -56,6 +58,18 @@ impl Anchor {
     /// one: for the log only.
     pub fn shadow_verdict(&self, candidate: &[u32]) -> Option<Verdict> {
         (!self.shadow.is_empty()).then(|| decide(&self.shadow, candidate))
+    }
+
+    /// The same reference, said to come from `source` in the verdict line.
+    pub fn with_source(self, source: impl Into<String>) -> Self {
+        Self {
+            source: source.into(),
+            ..self
+        }
+    }
+
+    pub fn source(&self) -> &str {
+        &self.source
     }
 
     pub fn starts(&self) -> &[u32] {
@@ -132,6 +146,7 @@ pub fn hash_majority(rows: &[Option<Vec<u32>>]) -> (Option<Anchor>, ReferenceRea
             sources: grouped,
         }),
         shadow: Vec::new(),
+        source: String::new(),
     };
     (Some(anchor), reason)
 }
