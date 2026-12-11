@@ -7,6 +7,7 @@
   "scripts": {
     "nsc": "bun scripts/nsc.ts",
     "dto": "bun scripts/dto.ts",
+    "speech-vectors": "bun scripts/speech-vectors.ts",
     "tokens": "bun scripts/tokens.ts",
     "icons": "bun scripts/icons.ts",
     "capture": "bun scripts/capture-trace.ts",

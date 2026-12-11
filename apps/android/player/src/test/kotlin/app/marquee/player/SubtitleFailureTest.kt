@@ -10,6 +10,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.TrackGroup
@@ -607,6 +608,34 @@ class SubtitleFailureTest {
         }
         until("the buffer is heard") { controller.loadingFill > 0f }
         assertEquals(START_BUFFER_MS / 2f / REBUFFER_MS, controller.loadingFill, 1e-4f)
+        controller.release()
+    }
+
+    /** A seek and a speed change are told at once: a late subtitle change waits for a gap where the player is. */
+    @Test
+    fun `a seek and a speed change tell the core where the player is at once`() {
+        val (player, controller) = open()
+        player.media(video264, 600_000_000L)
+        player.state(Player.STATE_READY)
+        player.renderFirstFrame()
+        until("the picture shows") { controller.picture }
+        val positions = { commands("progress").map { it["command"]!!.jsonObject["positionMs"]!!.jsonPrimitive.long } }
+        // Paused, so no five-second report comes in between.
+        controller.pause()
+        until("the pause is told") {
+            commands("progress").any {
+                it["command"]!!.jsonObject["paused"]!!.jsonPrimitive.content ==
+                    "true"
+            }
+        }
+        runFor(300)
+        val before = positions().size
+        controller.seekTo(120_000L)
+        until("the seek is told") { positions().size > before }
+        assertEquals(120_000L, positions().last())
+        val then = positions().size
+        player.setPlaybackSpeed(1.5f)
+        until("the speed change is told") { positions().size > then }
         controller.release()
     }
 
@@ -1776,6 +1805,20 @@ class SubtitleFailureTest {
             trackSelectionParameters: TrackSelectionParameters,
         ): ListenableFuture<*> {
             current = current.buildUpon().setTrackSelectionParameters(trackSelectionParameters).build()
+            return Futures.immediateVoidFuture()
+        }
+
+        override fun handleSeek(
+            mediaItemIndex: Int,
+            positionMs: Long,
+            seekCommand: Int,
+        ): ListenableFuture<*> {
+            current = current.buildUpon().setContentPositionMs(positionMs.coerceAtLeast(0L)).build()
+            return Futures.immediateVoidFuture()
+        }
+
+        override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
+            current = current.buildUpon().setPlaybackParameters(playbackParameters).build()
             return Futures.immediateVoidFuture()
         }
 
