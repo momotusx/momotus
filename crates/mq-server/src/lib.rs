@@ -1776,7 +1776,7 @@ async fn follow(
                     Verdict::Fixed { ratio, offset_ms } => Some(Timing { ratio, offset_ms }),
                     _ => None,
                 };
-                verdict_line(playback, verdict_word(verdict), timing, source, source);
+                verdict_line(playback, verdict_word(verdict), timing, source, None);
                 if timing.is_some() {
                     report(playback, &line.track, timing);
                 }
@@ -1842,11 +1842,17 @@ async fn observe(
                         if p.applies() {
                             publish(playback, line, None, Some(timing)).await;
                         }
-                        verdict_line(playback, "fixed", Some(timing), &p.reason(), &p.kind());
+                        verdict_line(
+                            playback,
+                            "fixed",
+                            Some(timing),
+                            &p.kind(),
+                            Some(&p.reason()),
+                        );
                         committed = Some((timing, p.observed_ms()));
                     }
                     Verdict::Fits => {
-                        verdict_line(playback, "fits", None, &p.reason(), &p.kind());
+                        verdict_line(playback, "fits", None, &p.kind(), Some(&p.reason()));
                         return Followed::Done;
                     }
                     Verdict::Unsure => {}
@@ -1863,7 +1869,13 @@ async fn observe(
                         if p.applies() {
                             publish(playback, line, Some(timing), None).await;
                         }
-                        verdict_line(playback, "withdrawn", Some(timing), &p.reason(), &p.kind());
+                        verdict_line(
+                            playback,
+                            "withdrawn",
+                            Some(timing),
+                            &p.kind(),
+                            Some(&p.reason()),
+                        );
                         return Followed::Done;
                     }
                 }
@@ -1872,7 +1884,7 @@ async fn observe(
                 if committed.is_some() {
                     return Followed::Done;
                 }
-                verdict_line(playback, "unsure", None, &p.reason(), &p.kind());
+                verdict_line(playback, "unsure", None, &p.kind(), Some(&p.reason()));
                 live = false;
             }
         }
@@ -1885,7 +1897,7 @@ async fn observe(
                         return Followed::Done;
                     }
                     if p.observed_ms() > 0 {
-                        verdict_line(playback, "unsure", None, &p.reason(), &p.kind());
+                        verdict_line(playback, "unsure", None, &p.kind(), Some(&p.reason()));
                     }
                     live = false;
                 }
@@ -2019,15 +2031,19 @@ pub(crate) fn count(playback: &Weak<Playback>, what: &str) {
 }
 
 /// The one line each decided track logs (decision 20), with no URL, and
-/// its count by source `kind`.
+/// its count by `source`; a growing reference first says its `reason`
+/// (`streamed (n lines, m min)`, decision 19).
 fn verdict_line(
     playback: &Weak<Playback>,
     word: &str,
     timing: Option<Timing>,
     source: &str,
-    kind: &str,
+    reason: Option<&str>,
 ) {
-    count(playback, &format!("{word} ({kind})"));
+    count(playback, &format!("{word} ({source})"));
+    if let Some(reason) = reason {
+        tracing::info!("subtitle reference: {reason}");
+    }
     match timing {
         Some(Timing { ratio, offset_ms }) => {
             tracing::info!("subtitle timing: {word} {ratio} {offset_ms} ({source})");
