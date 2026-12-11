@@ -23,7 +23,7 @@ enum SpeechTap {
 /// to `blockFrames` mono samples, each stamped with the media time of its first sample and its rate. Writing allocates
 /// nothing and takes no lock; a full ring drops the block, and the stamps show the gap.
 final class SpeechRing: @unchecked Sendable {
-    static let blockFrames = 4096
+    static let blockFrames = 1024
     let capacity: Int
     /// The core asked for audio (`listen`): off, the audio thread copies nothing.
     let enabled = Atomic<Bool>(false)
@@ -36,8 +36,9 @@ final class SpeechRing: @unchecked Sendable {
     private let written = Atomic<Int>(0)
     private let read = Atomic<Int>(0)
 
-    /// 64 blocks hold about 5 s at 48 kHz: the consumer drains four times a second.
-    init(capacity: Int = 64) {
+    /// Every callback takes at least one block, so the ring is sized for small ones: 256 blocks (1 MiB) hold 2.7 s of
+    /// 512-frame callbacks at 48 kHz and 5.5 s of larger ones; the consumer drains four times a second.
+    init(capacity: Int = 256) {
         self.capacity = capacity
         samples = .allocate(capacity: capacity * Self.blockFrames)
         samples.initialize(repeating: 0, count: capacity * Self.blockFrames)
