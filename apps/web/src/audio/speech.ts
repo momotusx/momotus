@@ -3,7 +3,8 @@
  * 16): the media element's sound goes to the core as `speech` ops, 1 s of 16 kHz mono s16le each, while the playback
  * snapshot says `listen`. Nothing is decoded or fetched on the side.
  *
- * `Resampler` and `Chunker` run inside the timing worklet (./speech-worklet.ts) and allocate nothing once made;
+ * `Resampler` and `Chunker` run inside the timing worklet (./speech-worklet.ts), on the render thread, and allocate
+ * nothing per block once made (a chunk's message is one small object a second);
  * `SpeechEpochs` runs on the page and holds the protocol's `gen`, `reset` and `unavailable` rules.
  */
 
@@ -87,7 +88,7 @@ export class Resampler {
   push(input: Float32Array, n: number, emit: (sample: number) => void) {
     for (let at = 0; at < n; at += this.block) {
       const count = Math.min(this.block, n - at);
-      this.hist.set(input.subarray(at, at + count), this.len);
+      for (let i = 0; i < count; i++) this.hist[this.len + i] = input[at + i]!;
       this.len += count;
       this.run(emit);
     }

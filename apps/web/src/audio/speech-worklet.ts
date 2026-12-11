@@ -22,7 +22,10 @@ class SpeechProcessor extends AudioWorkletProcessor {
   private readonly chunker = new Chunker(sampleRate);
   private mono = new Float32Array(128);
   private pending: { gen: number; mediaMs: number; frame: number } | null = null;
-  private readonly post = (chunk: Chunk) => this.port.postMessage({ type: "chunk", ...chunk }, [chunk.pcm.buffer as ArrayBuffer]);
+  /** The context frame the current block ends at: a chunk completes inside it. */
+  private end = 0;
+  private readonly post = (chunk: Chunk) =>
+    this.port.postMessage({ type: "chunk", ...chunk, frame: this.end }, [chunk.pcm.buffer as ArrayBuffer]);
   private readonly full = (gen: number) => this.port.postMessage({ type: "full", gen });
 
   constructor() {
@@ -47,10 +50,14 @@ class SpeechProcessor extends AudioWorkletProcessor {
       this.chunker.start(pending.gen, Math.round(pending.mediaMs + ((currentFrame - pending.frame) * 1000) / sampleRate));
     }
     if (!this.chunker.on) return true;
+    this.end = currentFrame + n;
     if (this.mono.length < n) this.mono = new Float32Array(n);
     const mono = this.mono;
     mono.fill(0, 0, n);
-    for (const channel of input) for (let i = 0; i < n; i++) mono[i] = mono[i]! + channel[i]!;
+    for (let c = 0; c < input.length; c++) {
+      const channel = input[c]!;
+      for (let i = 0; i < n; i++) mono[i] = mono[i]! + channel[i]!;
+    }
     const scale = 1 / input.length;
     for (let i = 0; i < n; i++) mono[i] = mono[i]! * scale;
     this.chunker.push(mono, n, this.post, this.full);

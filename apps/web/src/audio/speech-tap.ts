@@ -9,7 +9,8 @@ import { speechNode } from "./web-audio";
 /** Each one starts a new `gen` (decision 11); `emptied` is a reload. */
 const EVENTS = ["seeking", "seeked", "play", "pause", "waiting", "playing", "stalled", "ratechange", "emptied"] as const;
 
-type FromWorklet = ({ type: "chunk" } & Chunk) | { type: "full"; gen: number };
+/** A chunk carries the context frame its block ended at, so a page that reads it late still checks it in time. */
+type FromWorklet = ({ type: "chunk"; frame: number } & Chunk) | { type: "full"; gen: number };
 
 export function createSpeechTap(video: HTMLVideoElement, send: (command: SpeechCommand) => void) {
   const epochs = new SpeechEpochs();
@@ -18,8 +19,10 @@ export function createSpeechTap(video: HTMLVideoElement, send: (command: SpeechC
   let waiting = false;
   let node: AudioWorkletNode | undefined;
   let tapped: boolean | undefined;
+  let stopped = false;
   const out = (commands: SpeechCommand[]) => commands.forEach(send);
-  const state = (): SpeechState => ({ track, listening: listen, playing: !video.paused, waiting, rate: video.playbackRate });
+  // A seeking element still hands the graph its old buffer or silence until `seeked`: no chunk goes out meanwhile.
+  const state = (): SpeechState => ({ track, listening: listen, playing: !video.paused && !video.seeking, waiting, rate: video.playbackRate });
   /**
    * The element's media time for the sound the worklet takes in now. The element's clock is what it hands the graph,
    * not what the speakers play: adding `outputLatency` stamped every onset that much late (72 ms in Chrome).
@@ -50,8 +53,11 @@ export function createSpeechTap(video: HTMLVideoElement, send: (command: SpeechC
       if (m.gen === epochs.gen) update(true);
       return;
     }
-    // The sample count left the element's clock: start over from the clock.
-    if (m.gen === epochs.gen && sends(epochs.state) && drifted(m, mediaMs())) update(true);
+    // The sample count left the element's clock: start over from the clock. The clock is read now, so the time the
+    // context has played since the chunk's block is taken off first: a busy page is not drift.
+    const ctx = node?.context;
+    const lateMs = ctx ? ((ctx.currentTime * ctx.sampleRate - m.frame) * 1000) / ctx.sampleRate : 0;
+    if (m.gen === epochs.gen && sends(epochs.state) && drifted(m, mediaMs() - lateMs)) update(true);
     else {
       const command = epochs.chunk(m);
       if (command) send(command);
@@ -70,6 +76,7 @@ export function createSpeechTap(video: HTMLVideoElement, send: (command: SpeechC
       if (tapped !== undefined) return;
       tapped = true;
       void speechNode(video).then((made) => {
+        if (stopped) return;
         node = made;
         tapped = !!made;
         if (!made) return out(epochs.unavailable("no tap"));
@@ -78,6 +85,7 @@ export function createSpeechTap(video: HTMLVideoElement, send: (command: SpeechC
       });
     },
     stop() {
+      stopped = true;
       for (const type of EVENTS) video.removeEventListener(type, onEvent);
       if (!node) return;
       node.port.onmessage = null;
