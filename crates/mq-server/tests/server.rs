@@ -1113,6 +1113,55 @@ fn partial(reference: &[u32], observed: &[(u32, u32)]) -> mq_server::Partial {
     }
 }
 
+/// Code review r1: a fix waiting for a gap still reads what the source
+/// grows. A contradiction that comes before the gap cancels it: nothing is
+/// ever published, not the fix and then its withdraw.
+#[tokio::test]
+async fn a_contradiction_while_a_fix_waits_for_a_gap_cancels_it() {
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let lease = server.register(local_upstream(PLAYBACK.into()), "v.mkv");
+    let slot = lease.subtitles();
+    let heard = hear(&slot);
+    let reference = dialogue_for(60, 3);
+    let candidate: Vec<u32> = reference
+        .iter()
+        .map(|&t| t - 2_400)
+        .filter_map(|t| match t {
+            t if t < 25 * MIN => Some(t),
+            t if t < 25 * MIN + 40_000 => None,
+            t => Some(t - 40_000),
+        })
+        .collect();
+    let body: &'static [u8] = srt_at(&candidate).leak();
+    let url = slot
+        .add_fetched(
+            "1:1",
+            "eng",
+            Arc::new(move || Box::pin(async move { Some(body.to_vec()) })),
+        )
+        .unwrap();
+    assert!(text_of(&http, &url).await.contains("Line 0"));
+    // Mid-dialogue: the fix waits for a gap.
+    slot.report_playhead(u64::from(15 * MIN), true);
+    let (feed, growing) =
+        tokio::sync::watch::channel(partial(&reference, &[(0, 6 * MIN), (12 * MIN, 18 * MIN)]));
+    slot.set_growing(growing);
+    assert_eq!(heard_after(&heard, 400).await, 0, "inside the lines");
+    feed.send_replace(partial(
+        &reference,
+        &[(0, 6 * MIN), (12 * MIN, 18 * MIN), (30 * MIN, 36 * MIN)],
+    ));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Then the gap.
+    slot.report_playhead(5_000, true);
+    assert_eq!(
+        heard_after(&heard, 800).await,
+        0,
+        "the stale fix stays unpublished"
+    );
+}
+
 /// A served subtitle whose lines are 2.4 s early and, from 25 minutes on,
 /// 40 s further early (a cut): a growing reference commits on its early
 /// windows, publishes only in a gap between lines while the player plays,

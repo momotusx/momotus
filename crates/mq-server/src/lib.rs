@@ -1818,7 +1818,9 @@ const AUDIO_AFTER_COMMIT_MS: u64 = 20 * 60_000;
 
 /// Times `line` against one growing source: decides on each growth step,
 /// commits at most once, keeps observing after the commit and withdraws it
-/// when a later window contradicts it (decision 3).
+/// when a later window contradicts it (decision 3). A fix waiting for a
+/// gap keeps observing too: a contradiction before the gap cancels it
+/// unpublished.
 async fn observe(
     playback: &Weak<Playback>,
     line: &Line,
@@ -1828,6 +1830,7 @@ async fn observe(
     let mut committed: Option<(Timing, u64)> = None;
     let mut decided: Option<(usize, u64)> = None;
     let mut live = true;
+    let mut pending: Option<std::pin::Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
     loop {
         let p = partial.borrow_and_update().clone();
         if live && due(&p, decided) {
@@ -1840,7 +1843,7 @@ async fn observe(
                             p.timing.committed.store(true, Ordering::Relaxed);
                         }
                         if p.applies() {
-                            publish(playback, line, None, Some(timing)).await;
+                            pending = Some(Box::pin(publish(playback, line, None, Some(timing))));
                         }
                         verdict_line(
                             playback,
@@ -1866,7 +1869,8 @@ async fn observe(
                         timing.offset_ms,
                     );
                     if wrong {
-                        if p.applies() {
+                        // A fix still waiting for its gap was never shown.
+                        if p.applies() && pending.take().is_none() {
                             publish(playback, line, Some(timing), None).await;
                         }
                         verdict_line(
@@ -1882,6 +1886,7 @@ async fn observe(
             }
             if !within_budget(&p, committed.map(|(_, at)| at)) {
                 if committed.is_some() {
+                    finish(pending).await;
                     return Followed::Done;
                 }
                 verdict_line(playback, "unsure", None, &p.kind(), Some(&p.reason()));
@@ -1889,11 +1894,18 @@ async fn observe(
             }
         }
         tokio::select! {
+            () = async {
+                match pending.as_mut() {
+                    Some(shown) => shown.await,
+                    None => std::future::pending().await,
+                }
+            } => pending = None,
             fed = partial.changed(), if live => {
                 if fed.is_err() {
                     // The source stopped feeding: a commit stands; otherwise
                     // the line waits for the next source.
                     if committed.is_some() {
+                        finish(pending).await;
                         return Followed::Done;
                     }
                     if p.observed_ms() > 0 {
@@ -1903,12 +1915,22 @@ async fn observe(
                 }
             }
             moved = reference.changed() => {
+                if committed.is_some() {
+                    finish(pending).await;
+                }
                 return match (moved, committed) {
                     (Ok(()), None) => Followed::Moved,
                     _ => Followed::Done,
                 };
             }
         }
+    }
+}
+
+/// A fix that stands once its source is done is still shown.
+async fn finish(pending: Option<std::pin::Pin<Box<dyn Future<Output = ()> + Send + '_>>>) {
+    if let Some(shown) = pending {
+        shown.await;
     }
 }
 
