@@ -1565,8 +1565,9 @@ async fn a_whole_file_reference_is_never_held_behind_streamed_blocks() {
 /// reader, and the origin is asked nothing more for it.
 #[tokio::test]
 async fn kept_blocks_of_a_resumed_play_feed_the_reader() {
-    let reference = dialogue_for(15, 11);
-    let data = mkv(15, &reference);
+    // Long enough for two windows ten minutes apart from their first lines.
+    let reference = dialogue_for(25, 11);
+    let data = mkv(25, &reference);
     let dir = tempfile::tempdir().unwrap();
     let http = HttpClient::new(ClientConfig::default()).unwrap();
     let server = StreamServer::start(http.clone()).await.unwrap();
