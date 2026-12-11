@@ -1,3 +1,4 @@
+@testable import AetherEngine
 import AVFoundation
 import Foundation
 import Testing
@@ -242,4 +243,15 @@ private func listening(_ track: String = "k#0", rate: Float = 1, playing: Bool =
         resets += e.feed(block, at: 5 + Double(k) * 0.02).filter { if case .reset = $0 { true } else { false } }.count
     }
     #expect(resets == 1, "\(resets) resets")
+}
+
+/// App review r2: a chunk from the second engine's native item is stamped on the item's own clock, which the published
+/// playhead shifts by the playlist shift and the source's presentation origin. The tap's mapping is the clock's own.
+@MainActor @Test func aNativeItemSecondLandsWhereThePlayheadDoes() throws {
+    let engine = try AetherEngine()
+    engine.playlistShiftSeconds = 30
+    engine.sourcePresentationOrigin = 5
+    engine.applyNativeHostClockTick(10)
+    #expect(engine.clock.currentTime == 35)
+    #expect(engine.playheadSeconds(forItemSeconds: 10) == engine.clock.currentTime)
 }

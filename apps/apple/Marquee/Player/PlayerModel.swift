@@ -1903,11 +1903,11 @@ final class PlayerModel {
     }
 
     /// Where a tapped item's media second sits on the timeline the subtitles are drawn on. The second engine's native
-    /// path plays its item on the playlist axis while its subtitles follow the display axis, which a source's
-    /// presentation origin moves (one that starts at 5 s presents from 0).
+    /// path plays its item on its own axis while its playhead, and the subtitles with it, adds the playlist shift and
+    /// takes off the source's presentation origin (one that starts at 5 s presents from 0).
     private func shownSeconds(_ itemSeconds: Double) -> Double {
         guard backend == .aether, let engine = aether?.engine, engine.playbackBackend == .native else { return itemSeconds }
-        return engine.displaySeconds(forPlaylistSeconds: itemSeconds)
+        return engine.playheadSeconds(forItemSeconds: itemSeconds)
     }
 
     /// The audio track the chunks belong to: this source's, so another source or track starts the core's timeline over.

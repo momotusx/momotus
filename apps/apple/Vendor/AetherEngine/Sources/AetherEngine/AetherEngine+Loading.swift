@@ -36,11 +36,7 @@ extension AetherEngine {
         if pendingRecoverySeekClockTarget == nil {
             // AE#105: fold the disc's clip-0 STC base back out so the published playhead sits on the same
             // 0-based axis as the MPLS duration (origin 0 for normal/live -> no-op).
-            clock.currentTime = isLive && videoRoute == .loopback
-                ? value + liveSessionShiftSeconds + liveItemAxisOffsetSeconds
-                : PresentationAxis.display(
-                    sourcePTS: value + playlistShiftSeconds + liveItemAxisOffsetSeconds,
-                    origin: displayOrigin(forShift: playlistShiftSeconds))
+            clock.currentTime = playheadSeconds(forItemSeconds: value)
         }
         // The live edge and playhead use the same stable session shift across source PTS rebases.
         if isLive {
