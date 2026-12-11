@@ -29,7 +29,7 @@ const kaiser = (x: number, beta = 9): number => (Math.abs(x) > 1 ? 0 : bessel0(b
 
 /**
  * Any rate to 16 kHz, the one resampler definition of the plan (17): ffmpeg's swresample defaults, a Kaiser windowed
- * sinc (beta 9, cutoff 0.97 of the new Nyquist, 16 output samples each side), with no delay: output `k` is the media
+ * sinc (beta 9, cutoff 0.97 of the new Nyquist, filter size 32), with no delay: output `k` is the media
  * time `k / 16000` after the first input sample. Inputs before the first count as zero. Checked against
  * `apps/shared/fixtures/speech-resample.json`, made with ffmpeg; Apple's SpeechResampler is the same definition.
  */
@@ -53,18 +53,24 @@ export class Resampler {
     const g = gcd(inRate, RATE);
     this.up = RATE / g;
     this.down = inRate / g;
-    const reach = (16 * inRate) / RATE;
-    this.half = Math.floor(reach);
-    this.width = 2 * this.half + 2;
-    const cutoff = (0.97 * RATE) / 2 / inRate;
+    // As libswresample's build_filter: the cutoff as a share of the input's Nyquist, 32 filter sizes of taps (even),
+    // a Kaiser window over all of them, and each phase summing to 1.
+    const factor = Math.min(1, (0.97 * RATE) / inRate);
+    const size = Math.ceil(32 / factor);
+    this.width = size + (size % 2);
+    this.half = this.width / 2 - 1;
     this.taps = new Float32Array(this.up * this.width);
+    const row = new Float64Array(this.width);
     for (let p = 0; p < this.up; p++) {
+      let norm = 0;
       for (let i = 0; i < this.width; i++) {
         const d = this.half - i + p / this.up;
-        const x = 2 * cutoff * d;
+        const x = factor * d;
         const sinc = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
-        this.taps[p * this.width + i] = 2 * cutoff * sinc * kaiser(d / reach);
+        row[i] = sinc * kaiser((2 * d) / this.width);
+        norm += row[i]!;
       }
+      for (let i = 0; i < this.width; i++) this.taps[p * this.width + i] = row[i]! / norm;
     }
     this.block = block;
     this.hist = new Float32Array(this.width + block);

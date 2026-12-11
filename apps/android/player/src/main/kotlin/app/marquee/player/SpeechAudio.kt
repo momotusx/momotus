@@ -86,7 +86,7 @@ internal fun toS16(x: Float): Short = (x * 32_768f).roundToInt().coerceIn(-32_76
 /**
  * A streaming windowed-sinc resampler from [inRate] to [outRate], ffmpeg's default (filter size 32, cutoff 0.97, Kaiser
  * beta 9, one phase per step of an exact ratio), so the core hears what the bench decoded; checked against ffmpeg's
- * output in apps/shared/speech-resample-vectors.json. The first output sample is the first input sample's moment;
+ * output in apps/shared/fixtures/speech-resample.json. The first output sample is the first input sample's moment;
  * before it the input is silence (ffmpeg mirrors it, which differs over the first millisecond only).
  */
 internal class Resampler(

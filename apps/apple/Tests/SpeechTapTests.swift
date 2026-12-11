@@ -35,8 +35,8 @@ private func vectors() throws -> [String: Vector] {
         }
         // The last outputs wait for input past the end; everything up to there is out.
         #expect(out.count <= vector.output.count && out.count >= vector.output.count - 20, "\(rate): \(out.count)")
-        let worst = (32..<out.count - 32).map { abs(Int(out[$0]) - Int(vector.output[$0])) }.max() ?? 0
-        #expect(worst <= 8, "\(rate): \(worst) LSB")
+        let worst = (16..<out.count).map { abs(Int(out[$0]) - Int(vector.output[$0])) }.max() ?? 0
+        #expect(worst <= 2, "\(rate): \(worst) LSB")
     }
 }
 

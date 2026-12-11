@@ -128,7 +128,7 @@ final class SpeechRing: @unchecked Sendable {
 // MARK: - The resampler
 
 /// Any rate to 16 kHz, the one resampler definition of the plan (17): ffmpeg's swresample defaults, a Kaiser windowed
-/// sinc (beta 9, cutoff 0.97 of the new Nyquist, 16 output samples each side), with no delay: output sample `k` is the
+/// sinc (beta 9, cutoff 0.97 of the new Nyquist, filter size 32), with no delay: output sample `k` is the
 /// media time `k / 16000` after the first input sample. Inputs before the first count as zero. Checked against
 /// `apps/shared/fixtures/speech-resample.json`, made with ffmpeg.
 struct SpeechResampler {
@@ -148,18 +148,23 @@ struct SpeechResampler {
         self.inRate = inRate
         let g = Self.gcd(inRate, SpeechTap.rate)
         (up, down) = (SpeechTap.rate / g, inRate / g)
-        let reach = 16.0 * Double(inRate) / Double(SpeechTap.rate)
-        half = Int(reach)
-        let cutoff = 0.97 * Double(SpeechTap.rate) / 2 / Double(inRate)
-        let width = 2 * half + 2
-        var taps = [Float](repeating: 0, count: up * width)
-        for p in 0..<up {
-            for i in 0..<width {
-                let d = Double(half - i) + Double(p) / Double(up)
-                let x = 2 * cutoff * d
+        // As libswresample's build_filter: the cutoff as a share of the input's Nyquist, 32 filter sizes of taps (even),
+        // a Kaiser window over all of them, and each phase summing to 1.
+        let factor = min(1, 0.97 * Double(SpeechTap.rate) / Double(inRate))
+        let size = Int((32 / factor).rounded(.up))
+        let width = size + size % 2
+        let (half, phases) = (width / 2 - 1, SpeechTap.rate / g)
+        self.half = half
+        var taps = [Float](repeating: 0, count: phases * width)
+        for p in 0..<phases {
+            let row = (0..<width).map { i in
+                let d = Double(half - i) + Double(p) / Double(phases)
+                let x = factor * d
                 let sinc = x == 0 ? 1 : sin(.pi * x) / (.pi * x)
-                taps[p * width + i] = Float(2 * cutoff * sinc * Self.kaiser(d / reach))
+                return sinc * Self.kaiser(2 * d / Double(width))
             }
+            let norm = row.reduce(0, +)
+            for i in 0..<width { taps[p * width + i] = Float(row[i] / norm) }
         }
         self.taps = taps
     }

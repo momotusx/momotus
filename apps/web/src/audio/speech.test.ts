@@ -21,8 +21,8 @@ test("the resampler matches ffmpeg's vector within a few LSB, fed in uneven piec
     expect(out.length).toBeLessThanOrEqual(output.length);
     expect(out.length).toBeGreaterThanOrEqual(output.length - 20);
     let worst = 0;
-    for (let i = 32; i < out.length - 32; i++) worst = Math.max(worst, Math.abs(out[i]! - output[i]!));
-    expect(worst).toBeLessThanOrEqual(8);
+    for (let i = 16; i < out.length; i++) worst = Math.max(worst, Math.abs(out[i]! - output[i]!));
+    expect(worst).toBeLessThanOrEqual(2);
   }
 });
 

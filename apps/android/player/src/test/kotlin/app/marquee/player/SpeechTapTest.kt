@@ -5,6 +5,8 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.audio.AudioSink
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.float
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -14,7 +16,6 @@ import java.io.File
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.Base64
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -53,51 +54,55 @@ class SpeechTapTest {
         assertEquals(0, bytesPerSample(C.ENCODING_PCM_16BIT_BIG_ENDIAN), "big-endian PCM is not tapped")
     }
 
-    /** The one resampler definition: ffmpeg's output for the same input, made by apps/android/scripts/speech-vectors.ts. */
+    /** The shared resampler vector: ffmpeg's output, made by apps/android/scripts/speech-vectors.ts. */
+    private val vector =
+        Json
+            .parseToJsonElement(
+                File("../../shared/fixtures/speech-resample.json").readText(),
+            ).jsonObject
+
+    private fun JsonElement.floats() = jsonArray.map { it.jsonPrimitive.float }.toFloatArray()
+
+    private fun JsonElement.shorts() = jsonArray.map { it.jsonPrimitive.int.toShort() }.toShortArray()
+
     @Test
-    fun `the downmix and resampler match ffmpeg's vectors`() {
-        val vectors = Json.parseToJsonElement(File("../../shared/speech-resample-vectors.json").readText()).jsonObject
-        val skip = vectors["skip"]!!.jsonPrimitive.int
-        val tolerance = vectors["tolerance"]!!.jsonPrimitive.int
-        for (case in vectors["cases"]!!.jsonArray.map { it.jsonObject }) {
-            fun shorts(key: String): ShortArray {
-                val bytes = Base64.getDecoder().decode(case[key]!!.jsonPrimitive.content)
-                return ShortArray(bytes.size / 2) {
-                    (
-                        (bytes[2 * it].toInt() and 0xff) or
-                            (bytes[2 * it + 1].toInt() shl 8)
-                    ).toShort()
-                }
-            }
-            val rate = case["rate"]!!.jsonPrimitive.int
-            val channels = case["channels"]!!.jsonPrimitive.int
-            val input = shorts("in")
-            val want = shorts("out")
-            val weights = downmixWeights(channels)
-            val frames = input.size / channels
-            val mono =
-                FloatArray(frames) { f ->
-                    (0 until channels)
-                        .sumOf { c ->
-                            (input[f * channels + c] / 32_768.0) *
-                                weights[c]
-                        }.toFloat()
-                }
+    fun `the resampler matches ffmpeg's vector`() {
+        for (rate in listOf(48_000, 44_100)) {
+            val case = vector["$rate"]!!.jsonObject
+            val input = case["input"]!!.floats()
+            val want = case["output"]!!.shorts()
             // In uneven pieces, as buffers come.
             val resampler = Resampler(rate)
             val got = ArrayList<Short>()
             var at = 0
             for (piece in generateSequence(1) { it * 3 % 997 + 1 }) {
-                if (at >= frames) break
-                val n = minOf(piece, frames - at)
+                if (at >= input.size) break
+                val n = minOf(piece, input.size - at)
                 val out = FloatArray(resampler.most(n))
-                val k = resampler.push(mono.copyOfRange(at, at + n), n, out)
+                val k = resampler.push(input.copyOfRange(at, at + n), n, out)
                 for (i in 0 until k) got += toS16(out[i])
                 at += n
             }
-            assertTrue(got.size >= want.size - 40, "${case["name"]}: ${got.size} of ${want.size}")
-            val worst = (skip until got.size).maxOf { abs(got[it] - want[it]) }
-            assertTrue(worst <= tolerance, "${case["name"]}: off by $worst")
+            assertTrue(got.size >= want.size - 40, "$rate: ${got.size} of ${want.size}")
+            // ffmpeg mirrors the input before its start; a tap counts silence there, which differs over 1 ms.
+            val worst = (16 until got.size).maxOf { abs(got[it] - want[it]) }
+            assertTrue(worst <= 2, "$rate: off by $worst")
+        }
+    }
+
+    @Test
+    fun `the downmix matches ffmpeg's mono mix`() {
+        for (case in vector["downmix"]!!.jsonArray.map { it.jsonObject }) {
+            val channels = case["channels"]!!.jsonPrimitive.int
+            val input = case["input"]!!.shorts()
+            val want = case["output"]!!.shorts()
+            val weights = downmixWeights(channels)
+            val got =
+                ShortArray(input.size / channels) { f ->
+                    toS16((0 until channels).sumOf { c -> input[f * channels + c] / 32_768.0 * weights[c] }.toFloat())
+                }
+            val worst = got.indices.maxOf { abs(got[it] - want[it]) }
+            assertTrue(worst <= 1, "${case["layout"]}: off by $worst")
         }
     }
 
