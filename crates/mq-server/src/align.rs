@@ -63,6 +63,12 @@ const RATIO_MARGIN: f64 = 0.15;
 pub(crate) const FITS_MS: i64 = 200;
 /// The steppers' grid: an offset lands on it so Reset meets it exactly.
 const GRID_MS: i64 = 50;
+/// A partial reference (`decide_partial`) applies only once two windows
+/// agree on the map, each with this many lines that meet, their starts at
+/// least ten minutes apart: one stretch of film, or a recap two edits
+/// share, never decides alone.
+const AGREEING_LINES: usize = 10;
+const AGREEING_APART_MS: i64 = 600_000;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Verdict {
@@ -86,6 +92,19 @@ pub fn line_starts(vtt: &str) -> Vec<u32> {
         .collect();
     starts.sort_unstable();
     one_per_line(starts)
+}
+
+/// When a WebVTT's spoken lines are drawn, in ms: the cues `line_starts`
+/// counts, as `(start, end)`, sorted by start.
+pub fn line_spans(vtt: &str) -> Vec<(u32, u32)> {
+    let mut spans: Vec<(u32, u32)> = vtt
+        .split("\n\n")
+        .filter_map(cue)
+        .filter(|(_, _, text)| spoken(text))
+        .filter_map(|(start, end, _)| Some((u32::try_from(start).ok()?, u32::try_from(end).ok()?)))
+        .collect();
+    spans.sort_unstable();
+    spans
 }
 
 /// The known ratio nearest `ratio` (within 1e-4), else 1: a ratio sent back
@@ -128,17 +147,215 @@ pub fn decide(reference: &[u32], candidate: &[u32]) -> Verdict {
     if !confident(&refs, candidate, &chosen, floor) {
         return Verdict::Unsure;
     }
-    if chosen.ratio == 1.0 && chosen.offset_ms.abs() < FITS_MS {
+    verdict_at(chosen.ratio, chosen.offset_ms)
+}
+
+/// The verdict for a clear map: it fits, or it lands on the steppers' grid.
+fn verdict_at(ratio: f64, offset_ms: i64) -> Verdict {
+    if ratio == 1.0 && offset_ms.abs() < FITS_MS {
         return Verdict::Fits;
     }
-    let offset = (chosen.offset_ms as f64 / GRID_MS as f64).round() as i64 * GRID_MS;
+    let offset = (offset_ms as f64 / GRID_MS as f64).round() as i64 * GRID_MS;
     // Refined past the minute the steppers reach: Reset could never meet it.
     if offset.abs() > MAX_OFFSET_MS {
         return Verdict::Unsure;
     }
     Verdict::Fixed {
-        ratio: chosen.ratio,
+        ratio,
         offset_ms: offset as i32,
+    }
+}
+
+/// `decide` for a reference known only over the `observed` spans (ms) of
+/// the film: blocks read from what was served, or speech heard
+/// (plans/2026-12-11-subtitle-timing-v2.md decision 9). Every map in the
+/// running (no change, each ratio's best, the leading ratio's other peaks)
+/// is scored on the same candidate lines, those every one of them lands
+/// inside the observed spans, so no map gains by pushing its misses out of
+/// sight. Chance is reckoned over the observed time, windows vote only on
+/// what was observed and never search past the minute, and a map applies
+/// only once two windows ten minutes apart agree on it.
+pub fn decide_partial(observed: &[(u32, u32)], reference: &[u32], candidate: &[u32]) -> Verdict {
+    let reference = one_per_line(reference.to_vec());
+    if reference.len() < MIN_LINES || candidate.len() < MIN_LINES {
+        return Verdict::Unsure;
+    }
+    let refs: Vec<i64> = reference.iter().map(|&s| i64::from(s)).collect();
+    let spans = merged(observed);
+    let maps = rivals(&refs, candidate);
+    let support: Vec<u32> = candidate
+        .iter()
+        .copied()
+        .filter(|&c| maps.iter().all(|m| inside(&spans, m.at(c))))
+        .collect();
+    if support.len() < MIN_LINES {
+        return Verdict::Unsure;
+    }
+    let scored: Vec<(Map, f64)> = maps
+        .iter()
+        .map(|&m| (m, share(&refs, &m.times(&support), 0)))
+        .collect();
+    // Ties keep the first: no change, then ratio 1.
+    let Some(&(chosen, best)) = scored.iter().reduce(|a, b| if b.1 > a.1 { b } else { a }) else {
+        return Verdict::Unsure;
+    };
+    let best_where = |keep: &dyn Fn(&Map) -> bool| {
+        scored
+            .iter()
+            .filter(|(m, _)| keep(m))
+            .map(|(_, s)| *s)
+            .fold(0.0, f64::max)
+    };
+    let other_ratio = best_where(&|m| m.ratio != chosen.ratio);
+    let far =
+        best_where(&|m| m.ratio == chosen.ratio && (m.offset_ms - chosen.offset_ms).abs() > FAR_MS);
+    let met = (best * support.len() as f64).round() as usize;
+    let observed_ms: i64 = spans.iter().map(|(a, b)| b - a).sum();
+    if (chosen.ratio != 1.0 && best - other_ratio < RATIO_MARGIN)
+        || met < MIN_LINES
+        || best < floor_over(refs.len(), observed_ms)
+        || best - far < MARGIN
+    {
+        return Verdict::Unsure;
+    }
+    let mut times = chosen.times(&support);
+    times.sort_unstable();
+    if !windows_apart_agree(&refs, &times) {
+        return Verdict::Unsure;
+    }
+    verdict_at(chosen.ratio, chosen.offset_ms)
+}
+
+/// A window of what is observed is clearly better explained by another
+/// offset than by the committed `ratio` and `offset_ms`: the commit was
+/// wrong there (a cut, another edit) and is withdrawn.
+pub fn contradicts(
+    observed: &[(u32, u32)],
+    reference: &[u32],
+    candidate: &[u32],
+    ratio: f64,
+    offset_ms: i32,
+) -> bool {
+    let refs: Vec<i64> = one_per_line(reference.to_vec())
+        .iter()
+        .map(|&s| i64::from(s))
+        .collect();
+    let spans = merged(observed);
+    let map = Map {
+        ratio,
+        offset_ms: i64::from(offset_ms),
+    };
+    let mut times: Vec<i64> = map
+        .times(candidate)
+        .into_iter()
+        .filter(|&t| inside(&spans, t))
+        .collect();
+    times.sort_unstable();
+    windows(&times).any(|part| window_vetoes(&refs, part))
+}
+
+/// One map a candidate time may take: `t * ratio + offset_ms`.
+#[derive(Debug, Clone, Copy)]
+struct Map {
+    ratio: f64,
+    offset_ms: i64,
+}
+
+impl Map {
+    fn at(&self, t: u32) -> i64 {
+        (f64::from(t) * self.ratio).round() as i64 + self.offset_ms
+    }
+
+    fn times(&self, candidate: &[u32]) -> Vec<i64> {
+        candidate.iter().map(|&c| self.at(c)).collect()
+    }
+}
+
+/// The maps a partial reference weighs: no change first, the best peak of
+/// each ratio, and every peak of the ratio whose best peak is strongest.
+fn rivals(refs: &[i64], candidate: &[u32]) -> Vec<Map> {
+    let peaked: Vec<(f64, Vec<(i64, f64)>)> = RATIOS
+        .iter()
+        .map(|&ratio| {
+            let mapped = Map {
+                ratio,
+                offset_ms: 0,
+            }
+            .times(candidate);
+            let mut found = peaks(refs, &mapped, MAX_OFFSET_MS);
+            found.sort_by(|a, b| b.1.total_cmp(&a.1));
+            (ratio, found)
+        })
+        .collect();
+    // Ties keep the first, ratio 1.
+    let lead = peaked
+        .iter()
+        .filter(|(_, found)| !found.is_empty())
+        .reduce(|a, b| if b.1[0].1 > a.1[0].1 { b } else { a })
+        .map(|(ratio, _)| *ratio);
+    let mut maps = vec![Map {
+        ratio: 1.0,
+        offset_ms: 0,
+    }];
+    for (ratio, found) in &peaked {
+        let take = if Some(*ratio) == lead { found.len() } else { 1 };
+        maps.extend(found.iter().take(take).map(|&(offset_ms, _)| Map {
+            ratio: *ratio,
+            offset_ms,
+        }));
+    }
+    maps
+}
+
+/// Spans sorted, overlapping and touching ones joined.
+fn merged(spans: &[(u32, u32)]) -> Vec<(i64, i64)> {
+    let mut sorted: Vec<(i64, i64)> = spans
+        .iter()
+        .filter(|(a, b)| b > a)
+        .map(|&(a, b)| (i64::from(a), i64::from(b)))
+        .collect();
+    sorted.sort_unstable();
+    let mut out: Vec<(i64, i64)> = Vec::with_capacity(sorted.len());
+    for (a, b) in sorted {
+        match out.last_mut() {
+            Some(last) if a <= last.1 => last.1 = last.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+
+fn inside(spans: &[(i64, i64)], t: i64) -> bool {
+    let i = spans.partition_point(|&(a, _)| a <= t);
+    i > 0 && t < spans[i - 1].1
+}
+
+/// [`chance_floor`] over the `observed_ms` of film that holds `lines`
+/// reference starts, rather than over their first to last.
+fn floor_over(lines: usize, observed_ms: i64) -> f64 {
+    let chance = (lines as f64 * (2 * MATCH_MS) as f64 / observed_ms.max(1) as f64).min(1.0);
+    (chance + 0.2).max(0.5)
+}
+
+/// No window vetoes the map, and two windows that agree on it start at
+/// least [`AGREEING_APART_MS`] apart. `times` are sorted and mapped.
+fn windows_apart_agree(refs: &[i64], times: &[i64]) -> bool {
+    let mut agreeing: Vec<i64> = Vec::new();
+    for part in windows(times) {
+        if window_vetoes(refs, part) {
+            return false;
+        }
+        let met = part
+            .iter()
+            .filter(|&&t| residual(refs, t).is_some())
+            .count();
+        if met >= AGREEING_LINES {
+            agreeing.push(part[0].div_euclid(WINDOW_MS) * WINDOW_MS);
+        }
+    }
+    match (agreeing.first(), agreeing.last()) {
+        (Some(first), Some(last)) => last - first >= AGREEING_APART_MS,
+        _ => false,
     }
 }
 
@@ -286,29 +503,12 @@ fn confident(refs: &[i64], candidate: &[u32], fit: &Fit, floor: f64) -> bool {
 /// with at least [`WINDOW_VOTES_FROM`] lines. `times` are already mapped.
 fn windows_agree(refs: &[i64], times: &[i64]) -> bool {
     let n = times.len();
-    let mut windows = vec![
+    let ends = [
         &times[..n.min(END_WINDOW_LINES)],
         &times[n.saturating_sub(END_WINDOW_LINES)..],
     ];
-    let mut start = 0;
-    while start < n {
-        let window = times[start].div_euclid(WINDOW_MS);
-        let len = times[start..]
-            .iter()
-            .take_while(|&&t| t.div_euclid(WINDOW_MS) == window)
-            .count();
-        if len >= WINDOW_VOTES_FROM {
-            windows.push(&times[start..start + len]);
-        }
-        start += len;
-    }
-    windows.into_iter().all(|part| {
+    ends.into_iter().chain(windows(times)).all(|part| {
         let here = share(refs, part, 0);
-        let near = peaks(refs, part, MAX_OFFSET_MS)
-            .into_iter()
-            .any(|(offset, own)| {
-                offset.abs() > 2 * MATCH_MS && own >= WINDOW_CLEAR && own >= here + WINDOW_MARGIN
-            });
         let far = || {
             peaks(refs, part, FAR_REACH_MS)
                 .into_iter()
@@ -316,8 +516,40 @@ fn windows_agree(refs: &[i64], times: &[i64]) -> bool {
                     offset.abs() > MAX_OFFSET_MS && own >= FAR_CLEAR && own >= here + FAR_MARGIN
                 })
         };
-        !near && !(here < UNMATCHED && far())
+        !window_vetoes(refs, part) && !(here < UNMATCHED && far())
     })
+}
+
+/// The five-minute windows of sorted `times` that hold at least
+/// [`WINDOW_VOTES_FROM`] lines.
+fn windows(times: &[i64]) -> impl Iterator<Item = &[i64]> {
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        while start < times.len() {
+            let window = times[start].div_euclid(WINDOW_MS);
+            let len = times[start..]
+                .iter()
+                .take_while(|&&t| t.div_euclid(WINDOW_MS) == window)
+                .count();
+            let part = &times[start..start + len];
+            start += len;
+            if len >= WINDOW_VOTES_FROM {
+                return Some(part);
+            }
+        }
+        None
+    })
+}
+
+/// Another offset within the minute explains a window clearly better than
+/// the map its `part` is already mapped by.
+fn window_vetoes(refs: &[i64], part: &[i64]) -> bool {
+    let here = share(refs, part, 0);
+    peaks(refs, part, MAX_OFFSET_MS)
+        .into_iter()
+        .any(|(offset, own)| {
+            offset.abs() > 2 * MATCH_MS && own >= WINDOW_CLEAR && own >= here + WINDOW_MARGIN
+        })
 }
 
 /// Sorted starts with those of one line merged.
@@ -577,6 +809,232 @@ mod tests {
                    00:00:05.040 --> 00:00:06.000\nFine.\n\n\
                    00:00:08.000 --> 00:00:09.000\nJOHN: Go.\n";
         assert_eq!(line_starts(vtt), [5_000, 8_000]);
+    }
+
+    const MIN: u32 = 60_000;
+
+    /// The reference starts inside `observed`: what a partial reference
+    /// holds.
+    fn seen(reference: &[u32], observed: &[(u32, u32)]) -> Vec<u32> {
+        reference
+            .iter()
+            .copied()
+            .filter(|&t| observed.iter().any(|&(a, b)| (a..b).contains(&t)))
+            .collect()
+    }
+
+    /// A release with `cut_ms` of film missing at `at`: its lines after the
+    /// cut come that much early.
+    fn cut(reference: &[u32], offset: f64, at: u32, cut_ms: u32, seed: u32) -> Vec<u32> {
+        other(reference, 1.0, offset, seed)
+            .into_iter()
+            .filter_map(|t| match t {
+                t if t < at => Some(t),
+                t if t < at + cut_ms => None,
+                t => Some(t - cut_ms),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_partial_reference_over_a_seek_fixes_a_long_film() {
+        // A 2 h film watched 0 to 6 and, after a seek, 40 to 46 minutes.
+        let reference = dialogue(120, 40);
+        let observed = [(0, 6 * MIN), (40 * MIN, 46 * MIN)];
+        let candidate = other(&reference, 1.0, 2_400.0, 41);
+        let (ratio, offset) = fixed(decide_partial(
+            &observed,
+            &seen(&reference, &observed),
+            &candidate,
+        ));
+        assert_eq!(ratio, 1.0);
+        assert!((f64::from(offset) - 2_400.0).abs() <= 100.0, "{offset}");
+        let fits = other(&reference, 1.0, 0.0, 42);
+        assert_eq!(
+            decide_partial(&observed, &seen(&reference, &observed), &fits),
+            Verdict::Fits
+        );
+    }
+
+    #[test]
+    fn one_observed_stretch_stays_undecided() {
+        let reference = dialogue(120, 43);
+        let candidate = other(&reference, 1.0, 2_400.0, 44);
+        // Nine minutes in one go: its windows start five minutes apart.
+        for observed in [vec![(0, 6 * MIN)], vec![(20 * MIN, 29 * MIN)]] {
+            let verdict = decide_partial(&observed, &seen(&reference, &observed), &candidate);
+            assert_eq!(verdict, Verdict::Unsure, "{observed:?}");
+        }
+    }
+
+    #[test]
+    fn windows_far_apart_with_few_lines_do_not_count() {
+        // Under ten lines in the second window: one window agrees.
+        let reference = dialogue(120, 45);
+        let candidate = other(&reference, 1.0, 2_400.0, 46);
+        let observed = [(0, 6 * MIN), (40 * MIN, 40 * MIN + 30_000)];
+        assert_eq!(
+            decide_partial(&observed, &seen(&reference, &observed), &candidate),
+            Verdict::Unsure
+        );
+    }
+
+    #[test]
+    fn an_unrelated_candidate_is_refused_on_a_partial_reference() {
+        let reference = dialogue(120, 47);
+        let observed = [(0, 6 * MIN), (40 * MIN, 46 * MIN), (80 * MIN, 90 * MIN)];
+        for seed in 48..56 {
+            let verdict = decide_partial(
+                &observed,
+                &seen(&reference, &observed),
+                &dialogue(120, seed),
+            );
+            assert_eq!(verdict, Verdict::Unsure, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn a_cut_is_refused_once_both_sides_are_observed() {
+        // 40 s missing at 30 minutes, 2.4 s late before it.
+        let reference = dialogue(120, 57);
+        let candidate = cut(&reference, 2_400.0, 30 * MIN, 40_000, 58);
+        let observed = [(0, 50 * MIN)];
+        assert_eq!(
+            decide_partial(&observed, &seen(&reference, &observed), &candidate),
+            Verdict::Unsure
+        );
+    }
+
+    #[test]
+    fn a_contradiction_before_the_commit_means_nothing_is_ever_applied() {
+        // Watched in order, five minutes at a time; the cut at 7 minutes
+        // shows before two windows ten minutes apart can agree.
+        let reference = dialogue(120, 59);
+        let candidate = cut(&reference, 2_400.0, 7 * MIN, 40_000, 60);
+        for end in (5..=60).step_by(5) {
+            let observed = [(0, end * MIN)];
+            let verdict = decide_partial(&observed, &seen(&reference, &observed), &candidate);
+            assert!(
+                !matches!(verdict, Verdict::Fixed { .. }),
+                "{end} min: {verdict:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cut_after_the_commit_is_withdrawn_when_it_shows() {
+        // Both early windows share the offset; 40 s go missing at 25
+        // minutes, after the commit.
+        let reference = dialogue(120, 61);
+        let candidate = cut(&reference, 2_400.0, 25 * MIN, 40_000, 62);
+        let early = [(0, 5 * MIN), (12 * MIN, 17 * MIN)];
+        let (ratio, offset) = fixed(decide_partial(
+            &early,
+            &seen(&reference, &early),
+            &candidate,
+        ));
+        assert!((f64::from(offset) - 2_400.0).abs() <= 100.0, "{offset}");
+        assert!(!contradicts(
+            &early,
+            &seen(&reference, &early),
+            &candidate,
+            ratio,
+            offset
+        ));
+        let later = [early[0], early[1], (30 * MIN, 36 * MIN)];
+        assert!(contradicts(
+            &later,
+            &seen(&reference, &later),
+            &candidate,
+            ratio,
+            offset
+        ));
+    }
+
+    #[test]
+    fn a_window_needs_ten_lines_that_meet_to_agree() {
+        // The later window keeps one line in `k`: the first `k` at which
+        // it still votes but holds under ten lines that meet.
+        let reference = dialogue(120, 63);
+        let observed = [(0, 6 * MIN), (40 * MIN, 46 * MIN)];
+        let full = other(&reference, 1.0, 2_400.0, 64);
+        let thinned = |k: usize| -> Vec<u32> {
+            let (early, late): (Vec<u32>, Vec<u32>) = full.iter().partition(|&&t| t < 30 * MIN);
+            early
+                .into_iter()
+                .chain(late.into_iter().step_by(k))
+                .collect()
+        };
+        let refs: Vec<i64> = seen(&reference, &observed)
+            .iter()
+            .map(|&t| i64::from(t))
+            .collect();
+        let met_late = |candidate: &[u32]| -> Vec<usize> {
+            let mut times: Vec<i64> = candidate.iter().map(|&t| i64::from(t) + 2_400).collect();
+            times.retain(|&t| (41 * MIN..45 * MIN).contains(&(t as u32)));
+            windows(&times)
+                .map(|part| {
+                    part.iter()
+                        .filter(|&&t| residual(&refs, t).is_some())
+                        .count()
+                })
+                .collect()
+        };
+        let k = (2..12)
+            .find(|&k| met_late(&thinned(k)).iter().any(|&m| m < AGREEING_LINES))
+            .expect("a thinning under ten lines that still votes");
+        assert_eq!(
+            decide_partial(&observed, &seen(&reference, &observed), &thinned(k)),
+            Verdict::Unsure,
+            "one in {k}"
+        );
+    }
+
+    #[test]
+    fn a_candidate_barely_above_chance_on_a_dense_partial_reference_is_refused() {
+        // A dense reference (a line every 0.6 to 1.8 s) seen over twelve
+        // minutes: chance alone meets about half the lines at some offset.
+        // Seven lines in ten that belong give a clear map; a quarter do
+        // not stand out of chance.
+        let (mut t, mut x, mut reference) = (2_000u32, 65u32, Vec::new());
+        while t < 60 * MIN {
+            reference.push(t);
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            t += 600 + (x >> 8) % 1_200;
+        }
+        let observed = [(0, 6 * MIN), (40 * MIN, 46 * MIN)];
+        let mixed = |keep: u32| -> Vec<u32> {
+            let mut x = 66u32;
+            let mut out: Vec<u32> = reference
+                .iter()
+                .map(|&r| {
+                    x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                    if (x >> 8) % 100 < keep {
+                        r.saturating_sub(2_400) + (x >> 4) % 100
+                    } else {
+                        (x >> 3) % (60 * MIN)
+                    }
+                })
+                .collect();
+            out.sort_unstable();
+            out
+        };
+        let partial = seen(&reference, &observed);
+        assert!(matches!(
+            decide_partial(&observed, &partial, &mixed(70)),
+            Verdict::Fixed { .. }
+        ));
+        assert_eq!(
+            decide_partial(&observed, &partial, &mixed(25)),
+            Verdict::Unsure
+        );
+    }
+
+    #[test]
+    fn line_spans_keep_the_spoken_cues() {
+        let vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n[door slams]\n\n\
+                   00:00:05.000 --> 00:00:06.500\nFine.\n";
+        assert_eq!(line_spans(vtt), [(5_000, 6_500)]);
     }
 
     #[test]

@@ -42,7 +42,9 @@ mod torrent_support;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
-pub use align::{Verdict, decide, known_ratio, line_starts};
+pub use align::{
+    Verdict, contradicts, decide, decide_partial, known_ratio, line_spans, line_starts,
+};
 pub use anchor::{Anchor, hash_majority, pick_picture};
 pub use subtitles::to_vtt;
 
