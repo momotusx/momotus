@@ -1,6 +1,7 @@
 package app.marquee.ui.phone
 
 import android.media.AudioManager
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -35,6 +36,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -221,6 +223,9 @@ fun PhonePlayer(
     // A hold (plans/hold-to-speed.md): the speed it puts back when the finger lifts, and the one it plays at now.
     var heldFrom by remember { mutableStateOf<Float?>(null) }
     var holdSpeedNow by remember { mutableFloatStateOf(HOLD_SPEEDS[1]) }
+    // When the last hold ended: a hold on the second press of a double tap cancels it, and the tap detector then
+    // answers the first press as a tap in the same dispatch; that tap is the hold's, not the viewer's.
+    var holdEndedAt by remember { mutableLongStateOf(0L) }
     // The pointer layer keeps its callbacks while it stays enabled: they reach the controller through this.
     val playing by rememberUpdatedState(controller)
     val ended = stage == Stage.Ended
@@ -348,6 +353,7 @@ fun PhonePlayer(
                 if (!live || opening) return@pointerInput
                 detectTapGestures(
                     onTap = {
+                        if (SystemClock.uptimeMillis() - holdEndedAt < HOLD_TAP_MS) return@detectTapGestures
                         // A tap on the picture while a strip or the picker is open closes it, nothing else (D21).
                         when {
                             strip != null -> closeStrip()
@@ -449,6 +455,7 @@ fun PhonePlayer(
                 onHoldEnd = {
                     heldFrom?.let { playing.changeSpeed(it) }
                     heldFrom = null
+                    holdEndedAt = SystemClock.uptimeMillis()
                 },
             ),
         )
@@ -1071,6 +1078,9 @@ private const val LEVEL_HOLD_MS = 800L
 /** The bands along the sides and the ends where a touch is the system's, at the least. */
 private val SIDE_BAND = 24.dp
 private val END_BAND = 32.dp
+
+/** How soon after a hold a tap is still the hold's (it comes in the same dispatch as the hold's lift). */
+private const val HOLD_TAP_MS = 100L
 
 /** Below this window height Up Next and the controls do not show together. */
 private val UP_NEXT_ROOM = 420.dp

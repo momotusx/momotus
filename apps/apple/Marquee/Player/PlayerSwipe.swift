@@ -146,8 +146,15 @@ struct HoldSpeed: UIGestureRecognizerRepresentable {
         init(converter: CoordinateSpaceConverter) { self.converter = converter }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let hold, hold.allowed, recognizer.numberOfTouches == 1 else { return false }
-            return SwipeRules.side(start: converter.localLocation, size: hold.size, bands: hold.bands) != nil
+            guard let hold, hold.allowed, let press = recognizer as? UILongPressGestureRecognizer,
+                  press.numberOfTouches == 1 else { return false }
+            // The finger may have drifted out of a band within the press's tolerance: the bands grow by it, so a touch
+            // that began in one stays the system's.
+            let drift = press.allowableMovement
+            let bands = SwipeRules.Bands(
+                left: hold.bands.left + drift, top: hold.bands.top + drift, right: hold.bands.right + drift,
+                bottom: hold.bands.bottom + drift)
+            return SwipeRules.side(start: converter.localLocation, size: hold.size, bands: bands) != nil
         }
     }
 }

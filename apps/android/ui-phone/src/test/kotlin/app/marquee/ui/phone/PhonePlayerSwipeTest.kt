@@ -381,10 +381,15 @@ class PhonePlayerSwipeTest {
 
     /** A finger down at [x], [y] (fractions of the root), resting past the long press time. */
     private fun hold(
-        x: Float = 0.6f,
-        y: Float = 0.5f,
+        x: Float = 0.75f,
+        y: Float = 0.45f,
     ) {
         compose.onRoot().performTouchInput { down(Offset(width * x, height * y)) }
+        rest()
+    }
+
+    /** Past the long press time. */
+    private fun rest() {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
     }
@@ -479,12 +484,27 @@ class PhonePlayerSwipeTest {
     fun `a tap then a hold leaves the controls hidden`() {
         playing()
         compose.waitUntil(3_000) { controlsShown() }
-        compose.onRoot().performTouchInput { click(Offset(width * 0.6f, height * 0.5f)) }
+        compose.onRoot().performTouchInput { click(Offset(width * 0.75f, height * 0.45f)) }
         compose.mainClock.advanceTimeBy(100)
         hold()
         assertEquals(2f, speed())
         lift()
         assertEquals(1f, speed())
         assertTrue(!controlsShown(), "the first tap never comes back after the hold")
+    }
+
+    @Test
+    fun `a finger that wandered out and back before the hold time is no hold`() {
+        playing()
+        val (across, down) = with(compose.density) { 9.dp.toPx() to 17.dp.toPx() }
+        compose.onRoot().performTouchInput {
+            down(Offset(width * 0.75f, height * 0.45f))
+            moveBy(Offset(across, down))
+            moveBy(Offset(-across, -down))
+        }
+        rest()
+        assertEquals(1f, speed())
+        assertTrue(!holdShown())
+        lift()
     }
 }

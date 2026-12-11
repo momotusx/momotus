@@ -180,14 +180,17 @@ internal fun Modifier.levelSwipes(
             val side = swipeSide(down.position, size.toSize(), bands()) ?: return@awaitEachGesture
             val threshold = COMMIT.toPx()
             var decided = false
+            // A touch still undecided can have wandered (9 across, 17 down is neither), even out and back: a hold
+            // needs it near its down the whole time.
+            val slop = viewConfiguration.touchSlop
+            var wandered = false
             val early =
                 withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                    awaitCommit(down.id, down.position, threshold).also { decided = true }
+                    awaitCommit(down.id, down.position, threshold) { if (it.getDistance() > slop) wandered = true }
+                        .also { decided = true }
                 }
-            // A touch still undecided can have wandered (9 across, 17 down is neither): a hold needs it near its down.
             val now = currentEvent.changes.firstOrNull { it.id == down.id }
-            val slop = viewConfiguration.touchSlop
-            val still = now != null && now.pressed && (now.position - down.position).getDistance() <= slop
+            val still = !wandered && now != null && now.pressed
             if (!decided && still && onHold()) {
                 hold(down.id, down.position.x, HOLD_STEP.toPx(), onHoldSpeed, onHoldEnd)
                 return@awaitEachGesture
@@ -236,12 +239,14 @@ private suspend fun AwaitPointerEventScope.awaitCommit(
     id: PointerId,
     down: Offset,
     threshold: Float,
+    onTravel: (Offset) -> Unit = {},
 ): Offset? {
     while (true) {
         val event = awaitPointerEvent()
         val change = event.changes.firstOrNull { it.id == id } ?: return null
         if (event.changes.size > 1 || !change.pressed || change.isConsumed) return null
         val travel = change.position - down
+        onTravel(travel)
         when (commits(travel.x, travel.y, threshold)) {
             true -> {
                 change.consume()
