@@ -84,22 +84,23 @@ private func free(_ list: UnsafeMutableAudioBufferListPointer) {
     #expect(blocks.isEmpty, "off until the core listens")
 
     ring.enabled.store(true, ordering: .relaxed)
-    ring.write(list, frames: 5000, gain: 2, stamp: 10, rate: 48_000)
+    let block = SpeechRing.blockFrames
+    ring.write(list, frames: 2 * block + 100, gain: 2, stamp: 10, rate: 48_000)
     ring.drain { samples, stamp, rate in
         #expect(rate == 48_000)
         blocks.append((samples.count, samples[0], stamp))
     }
-    #expect(blocks.map(\.count) == [4096, 904])
+    #expect(blocks.map(\.count) == [block, block, 100])
     #expect(blocks.allSatisfy { $0.first == 0.5 })
-    #expect(blocks.map(\.stamp) == [10, 10 + 4096.0 / 48_000])
+    #expect(blocks.map(\.stamp) == [10, 10 + Double(block) / 48_000, 10 + Double(2 * block) / 48_000])
 
     // Three blocks fit; the fourth is dropped.
-    ring.write(list, frames: 5000, gain: 1, stamp: 20, rate: 48_000)
-    ring.write(list, frames: 5000, gain: 1, stamp: 30, rate: 48_000)
+    ring.write(list, frames: 2 * block, gain: 1, stamp: 20, rate: 48_000)
+    ring.write(list, frames: 2 * block, gain: 1, stamp: 30, rate: 48_000)
     #expect(ring.dropped.load(ordering: .relaxed) == 1)
     var stamps: [Double] = []
     ring.drain { _, stamp, _ in stamps.append(stamp) }
-    #expect(stamps == [20, 20 + 4096.0 / 48_000, 30])
+    #expect(stamps == [20, 20 + Double(block) / 48_000, 30])
 }
 
 /// `seconds` of a 300 Hz tone at 48 kHz.
@@ -254,4 +255,17 @@ private func listening(_ track: String = "k#0", rate: Float = 1, playing: Bool =
     engine.applyNativeHostClockTick(10)
     #expect(engine.clock.currentTime == 35)
     #expect(engine.playheadSeconds(forItemSeconds: 10) == engine.clock.currentTime)
+}
+
+/// App review r2: the ring is sized in frames, not callbacks. AVPlayer's taps often get 512 frames at a time, and the
+/// feed drains every 250 ms on a utility queue: 2 s of such callbacks at 48 kHz fit with nothing dropped.
+@Test func theRingHoldsTwoSecondsOfSmallCallbacks() {
+    let ring = SpeechRing()
+    ring.enabled.store(true, ordering: .relaxed)
+    let list = stereo(frames: 512, left: 0.5, right: 0.5)
+    defer { free(list) }
+    for k in 0..<(2 * 48_000 / 512) {
+        ring.write(list, frames: 512, gain: 1, stamp: Double(k * 512) / 48_000, rate: 48_000)
+    }
+    #expect(ring.dropped.load(ordering: .relaxed) == 0)
 }
