@@ -3899,7 +3899,7 @@ fn timing_of(s: &PlaybackSnapshot, file: &str) -> (f64, i32, Option<(f64, i32)>)
 fn spoken_line() -> Vec<i16> {
     std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/spoken-line.pcm"
+        "/../mq-server/tests/fixtures/spoken-line.pcm"
     ))
     .unwrap()
     .as_chunks::<2>()
