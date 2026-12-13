@@ -79,7 +79,8 @@ class MainApplyTest {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
-        assertEquals(listOf("snapshot true", "updates true"), written.take(2))
+        // The reply resumes its waiter on the waiter's dispatcher: before or after the update's batch.
+        assertEquals(listOf("snapshot true", "updates true"), written.filter { it != "reply false" }, "$written")
         assertTrue("reply false" in written, "the awaiting coroutine resumes on its own dispatcher: $written")
     }
 
