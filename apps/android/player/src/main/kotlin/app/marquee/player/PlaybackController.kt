@@ -643,7 +643,10 @@ class PlaybackController(
                 s.start?.let { loadingFill = maxOf(loadingFill, it.progress) }
                 // The core moved on to the ranking's next version by itself: say which.
                 val trying = s.trying
-                if (trying != null) {
+                if (s.reopened) {
+                    // The source that played, opened again where it was: no other source is said.
+                    status = RECONNECTING
+                } else if (trying != null) {
                     status = "Trying the next version: ${trying.label}"
                     // The Versions button names the version being tried.
                     playingKey = trying.key
@@ -673,9 +676,12 @@ class PlaybackController(
         }
         // After a new source's load, which starts the second line over: the core's second line as a level until the
         // viewer picks one, a change to null turning it off.
-        val want = followSecond(s.autoSecondSubtitle, choseSecond, second.url)
-        val track = s.subtitles.firstOrNull { it.url == want && it.url !in dead }
-        if (track?.url != second.url) showSecond(track)
+        // The same source opened again lists its files once it is ready: its second line stays until then.
+        if (!s.reopened || s.phase == PlaybackPhase.Ready) {
+            val want = followSecond(s.autoSecondSubtitle, choseSecond, second.url)
+            val track = s.subtitles.firstOrNull { it.url == want && it.url !in dead }
+            if (track?.url != second.url) showSecond(track)
+        }
         refreshTracks()
     }
 
@@ -695,13 +701,21 @@ class PlaybackController(
         url: String,
     ) {
         stallEnded()
+        // The core left a source that still plays here (a stall): its position is where the next one starts, not an
+        // older failure's (review).
+        if (loadedUrl != null && !handlingFailure && player.mediaItemCount > 0) {
+            lastPositionMs = player.currentPosition.coerceAtLeast(0L)
+        }
         val again = loadedUrl != null || handlingFailure
-        val from =
-            when {
-                again -> lastPositionMs
-                startOver -> 0L
-                else -> s.resumeMs ?: 0L
-            }
+        val from = startPositionMs(s.reopened, again, startOver, s.resumeMs, lastPositionMs)
+        // The same file again (the server moved, or the core reopened the source that played): its delays, its
+        // second line and its pick stay, and nothing is announced.
+        val same = reopening || s.reopened
+        reopenedLoad = s.reopened
+        // The reopened file lists its subtitles at new addresses, and the core picks its second line again: a line
+        // the viewer turned on follows the core's pick, as after any change of source (review r1); one turned off
+        // stays off (review r8). A server move keeps the viewer's.
+        if (s.reopened && second.url != null) choseSecond = false
         loadedUrl = url
         playingKey = s.key
         playingAttempt = s.attempt
@@ -723,7 +737,7 @@ class PlaybackController(
         // Another source is another file: the delays set on this one's tracks (the file's own are known by their
         // group, "0", "1") do not carry over. A delay not told to the core yet goes first. The same source at a
         // new address (the server moved) is the same file: its delays stay.
-        if (again && !reopening) {
+        if (again && !same) {
             sendDelay()
             delays.clear()
             resets.clear()
@@ -742,7 +756,7 @@ class PlaybackController(
                 next.url != carried.url -> turnOn(next)
             }
         }
-        if (again && !reopening) announce("Playing a different source")
+        if (again && !same) announce("Playing a different source")
         reopening = false
     }
 
@@ -821,6 +835,8 @@ class PlaybackController(
                 // Not a seek or a new source: the connection fell behind the file.
                 if (firstFrame && player.playWhenReady && !seekPending) {
                     stalledAt = SystemClock.elapsedRealtime()
+                    // A delay still settling goes first: a long stall reopens the source, whose tracks then move.
+                    sendDelay()
                     // The core's stall rule moves on, or offers another version (plans/play-every-version.md 2e).
                     view?.stalled(true, player.currentPosition)
                 }
@@ -910,11 +926,13 @@ class PlaybackController(
     ) {
         lastPositionMs = player.currentPosition.coerceAtLeast(0L)
         handlingFailure = true
+        // A reopened source that failed again before its picture is still the one that played.
+        val hadPicture = picture || reopenedLoad
         player.stop()
         player.clearMediaItems()
         startOver()
         stage = Stage.Buffering
-        status = "${failure.message}, trying the next source"
+        status = failOverStatus(failure.message, hadPicture)
         // While this source's key is still the view's: after the failover the delay would go to the next one.
         sendDelay()
         playback.failOver("${failure.message} $detail".trim(), playingAttempt, failure.kind.wire, failure.status)
@@ -1500,7 +1518,8 @@ class PlaybackController(
      * the play is asked for again, and the new address loads where this one was.
      */
     fun serverMoved() {
-        if (loadedUrl == null || released) return
+        // A failover in flight already asks the core for this play: a retry now would start it over.
+        if (loadedUrl == null || released || handlingFailure) return
         lastPositionMs = player.currentPosition.coerceAtLeast(0L)
         reopening = true
         startOver()
@@ -1516,6 +1535,9 @@ class PlaybackController(
 
     // The same source at a new address (the server moved): nothing to announce when it loads.
     private var reopening = false
+
+    // The loaded source is the one that played, opened again by the core after a drop.
+    private var reopenedLoad = false
 
     private fun find(
         type: Int,

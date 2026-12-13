@@ -4145,3 +4145,163 @@ async fn hash_rows_that_disagree_or_stand_alone_time_nothing() {
         assert_eq!(drawn, (1.0, 0, None), "{hashed} hash rows");
     }
 }
+
+/// Reports the player at `from_ms` and on in 5 s steps to `to_ms`, as a
+/// player that plays does.
+fn play(view: &PlaybackView, from_ms: u64, to_ms: u64) {
+    for at in (from_ms..=to_ms).step_by(5_000) {
+        view.report_progress(at, 5_400_000, false);
+    }
+}
+
+/// Two sources with their own files on one counted origin: the first
+/// played, the second is the next one.
+fn two_sources(base: &str) -> String {
+    format!(
+        r#"{{"streams":[
+          {{"name":"First","url":"{base}/a.mkv","behaviorHints":{{"filename":"A.mkv"}}}},
+          {{"name":"Second","url":"{base}/b.mkv","behaviorHints":{{"filename":"B.mkv"}}}}
+        ]}}"#
+    )
+}
+
+fn plays(s: &PlaybackSnapshot, file: &str) -> bool {
+    s.phase == PlaybackPhase::Ready && s.url.as_deref().is_some_and(|u| u.ends_with(file))
+}
+
+/// plans/firetv-midplay-failure-2026-12-12.md 5.1: a source that played and
+/// timed out (a Wi-Fi dip) opens again, the same one where it was, with no
+/// attempt line, no start budget, and the next source untouched.
+#[tokio::test]
+async fn a_source_that_played_and_timed_out_opens_again_where_it_was() {
+    let (base, asked) = counted_origin().await;
+    let core = Core::temporary("p").unwrap();
+    let view = PlaybackView::open(&core, setup(&core, &two_sources(&base)), target());
+    let first = settled(&view).await;
+    assert!(plays(&first, "/A.mkv"), "{first:?}");
+    play(&view, 1_600_000, 1_635_000);
+    let before = asked.load(Ordering::SeqCst);
+    view.fail_over(Some(first.attempt), Some("timeout"), None, "Source error");
+    let reopening = view.snapshot();
+    assert!(reopening.reopened, "{reopening:?}");
+    assert_eq!(reopening.phase, PlaybackPhase::Resolving);
+    assert_eq!(reopening.resume_ms, Some(1_635_000));
+    assert_eq!(reopening.start_budget_ends_at, None);
+    assert!(reopening.attempts.is_empty(), "{reopening:?}");
+    let again = until(&view, "the same source again", |s| {
+        s.phase == PlaybackPhase::Ready
+    })
+    .await;
+    assert!(plays(&again, "/A.mkv"), "{again:?}");
+    assert!(again.reopened && again.attempt > first.attempt, "{again:?}");
+    assert!(again.attempts.is_empty(), "{again:?}");
+    assert_eq!(again.moved, None);
+    assert!(
+        asked.load(Ordering::SeqCst) > before,
+        "the source was not asked again"
+    );
+}
+
+/// 5.2 and 5.3: four reopens that never play on end on the next source,
+/// with today's attempt line; one that plays on clears `reopened`, and the
+/// next drop has its tries again. Waits the whole back-off (37 s).
+#[tokio::test]
+async fn reopens_end_on_the_next_source_and_a_played_on_one_starts_over() {
+    let (base, _) = counted_origin().await;
+    let core = Core::temporary("p").unwrap();
+    let view = PlaybackView::open(&core, setup(&core, &two_sources(&base)), target());
+    let first = settled(&view).await;
+    play(&view, 0, 35_000);
+    // One drop, then 30 s played on.
+    view.fail_over(Some(first.attempt), Some("network"), None, "Source error");
+    let back = until(&view, "reopened", |s| s.phase == PlaybackPhase::Ready).await;
+    play(&view, 35_000, 75_000);
+    let on = view.snapshot();
+    assert!(!on.reopened && plays(&on, "/A.mkv"), "{on:?}");
+    // Five drops with no play between: four reopens, then the next source.
+    let mut attempt = back.attempt;
+    for n in 0..4 {
+        view.fail_over(Some(attempt), Some("timeout"), None, "Source error");
+        let s = until(&view, "reopened again", |s| {
+            s.phase == PlaybackPhase::Ready && s.attempt > attempt
+        })
+        .await;
+        assert!(plays(&s, "/A.mkv") && s.reopened, "reopen {n}: {s:?}");
+        attempt = s.attempt;
+    }
+    view.fail_over(Some(attempt), Some("timeout"), None, "Source error");
+    let next = until(&view, "the next source", |s| {
+        s.phase == PlaybackPhase::Ready && s.attempt > attempt
+    })
+    .await;
+    assert!(plays(&next, "/B.mkv") && !next.reopened, "{next:?}");
+    assert_eq!(next.attempts.len(), 1, "{next:?}");
+}
+
+/// 5.4 and 5.7: a decode failure, a drop before 30 s of play and a plain
+/// link's 404 keep today's rules: the next source plays.
+#[tokio::test]
+async fn failures_that_are_not_the_moments_keep_todays_rules() {
+    let (base, _) = counted_origin().await;
+    let core = Core::temporary("p").unwrap();
+    for (played, kind, status) in [
+        (true, "decode", None),
+        (false, "timeout", None),
+        (true, "http", Some(404)),
+    ] {
+        let view = PlaybackView::open(&core, setup(&core, &two_sources(&base)), target());
+        let first = settled(&view).await;
+        if played {
+            play(&view, 0, 35_000);
+        }
+        view.fail_over(Some(first.attempt), Some(kind), status, "Source error");
+        assert!(!view.snapshot().reopened, "{kind}");
+        let next = until(&view, "the next source", |s| {
+            s.phase != PlaybackPhase::Resolving
+        })
+        .await;
+        assert!(plays(&next, "/B.mkv"), "{kind}: {next:?}");
+        assert_eq!(next.attempts.len(), 1, "{kind}: {next:?}");
+    }
+}
+
+/// 5.5: Try again starts with the source that played last.
+#[tokio::test]
+async fn try_again_starts_with_the_source_that_played() {
+    let (base, _) = counted_origin().await;
+    let core = Core::temporary("p").unwrap();
+    let view = PlaybackView::open(&core, setup(&core, &two_sources(&base)), target());
+    let first = settled(&view).await;
+    view.fail_over(Some(first.attempt), Some("decode"), None, "decoder error");
+    let second = until(&view, "the second", |s| plays(s, "/B.mkv")).await;
+    play(&view, 0, 35_000);
+    view.fail_over(Some(second.attempt), Some("decode"), None, "decoder error");
+    let failed = settled(&view).await;
+    assert_eq!(failed.phase, PlaybackPhase::Failed, "{failed:?}");
+    view.retry();
+    let s = until(&view, "Try again", |s| {
+        s.phase == PlaybackPhase::Ready && s.attempt > failed.attempt
+    })
+    .await;
+    assert!(plays(&s, "/B.mkv"), "{s:?}");
+}
+
+/// 5.6: a view closed while a reopen waits its back-off opens nothing.
+#[tokio::test]
+async fn a_view_closed_in_the_back_off_opens_nothing() {
+    let (base, asked) = counted_origin().await;
+    let core = Core::temporary("p").unwrap();
+    let view = PlaybackView::open(&core, setup(&core, &two_sources(&base)), target());
+    let first = settled(&view).await;
+    play(&view, 0, 35_000);
+    view.fail_over(Some(first.attempt), Some("timeout"), None, "Source error");
+    assert!(view.snapshot().reopened);
+    let before = asked.load(Ordering::SeqCst);
+    drop(view);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        before,
+        "a closed view opened its source"
+    );
+}

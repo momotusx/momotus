@@ -38,13 +38,22 @@ const RING: usize = 30;
 const DRAIN_AFTER: Duration = Duration::from_secs(5);
 const FIRST_UPLOAD: Duration = Duration::from_secs(30);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
-const AFTER_CRASH: Duration = Duration::from_secs(60);
+/// A crash or a playback failure goes up this soon after it is drained,
+/// not at the next 6 h tick (plans/firetv-midplay-failure-2026-12-12.md
+/// 4.4: a drop waited on a Fire TV that slept half an hour later).
+const SOON: Duration = Duration::from_secs(60);
+/// Early uploads keep this far apart: a household behind one address shares
+/// the relay's day cap of 100 rows.
+const EARLY_GAP: Duration = Duration::from_secs(10 * 60);
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// Back-off after a failed upload: 1 min, 5 min, 30 min, then 6 h.
 const BACKOFF_MS: [u64; 4] = [60_000, 300_000, 1_800_000, 21_600_000];
 
 /// Entries pushed since the last drain.
 static LIST: Mutex<Vec<Report>> = Mutex::new(Vec::new());
+/// A drain took in a crash or a playback entry that the uploader has not
+/// scheduled yet: set by every drain (`background`'s too), taken by `run`.
+static URGENT: AtomicBool = AtomicBool::new(false);
 /// The last warn and error callsites: `level target file:line`.
 static RING_LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 /// The switch as the drain last read it. It starts false (capture on) until
@@ -350,9 +359,9 @@ impl Core {
         if self.start_reports() {
             // The first drain here, before the answer: the switch is read and
             // the pending files are in the queue (or gone, when off) by then.
-            let crashed = drain(self.device_library());
+            drain(self.device_library());
             if mq_rt::in_runtime() {
-                mq_rt::spawn(run(self.clone(), crashed));
+                mq_rt::spawn(run(self.clone()));
             }
         }
     }
@@ -404,31 +413,54 @@ fn switched_off(library: &Library) -> bool {
 
 /// The drain and the uploader for one open (plans/error-reports.md 5.2,
 /// 5.3): the list 5 s after a push, at each upload and on `background`;
-/// uploads 30 s after start, every 6 hours, and 60 s after a crash kind,
-/// never before `reports.next`.
-async fn run(core: Core, mut crashed: bool) {
-    let mut next = mq_rt::Instant::now() + FIRST_UPLOAD;
+/// uploads 30 s after start, every 6 hours, and `SOON` after a crash or a
+/// playback entry drains, never before `reports.next`. Entries an upload
+/// left (a failure, a full batch) go at `reports.next`, not at the next 6 h
+/// tick. Uploads that send keep `EARLY_GAP` apart: a household behind one
+/// address shares the relay's limits.
+async fn run(core: Core) {
+    let mut regular = mq_rt::Instant::now() + FIRST_UPLOAD;
+    let mut next = regular;
+    let mut sent_at: Option<mq_rt::Instant> = None;
     loop {
-        if crashed {
-            next = next.min(mq_rt::Instant::now() + AFTER_CRASH);
+        if URGENT.swap(false, Ordering::SeqCst) {
+            next = next.min(mq_rt::Instant::now() + SOON);
         }
+        let next_at = spaced(next, sent_at);
         tokio::select! {
             () = NOTIFY.notified() => {
                 mq_rt::sleep(DRAIN_AFTER).await;
-                crashed = drain(core.device_library());
-            }
-            () = mq_rt::sleep_until(next) => {
                 drain(core.device_library());
-                upload(&core).await;
-                crashed = false;
-                next = mq_rt::Instant::now() + EVERY;
+            }
+            () = mq_rt::sleep_until(next_at) => {
+                drain(core.device_library());
+                // What this drain took goes up now: no early upload after it.
+                URGENT.store(false, Ordering::SeqCst);
+                let (sent, left) = upload(&core).await;
+                let now = mq_rt::Instant::now();
+                if sent {
+                    sent_at = Some(now);
+                }
+                if next >= regular {
+                    regular = now + EVERY;
+                }
+                next = regular;
+                if let Some(wait) = left {
+                    next = next.min(now + wait.max(SOON));
+                }
             }
         }
     }
 }
 
+/// When an upload due at `due` may go: never within `EARLY_GAP` of the last
+/// one that sent.
+fn spaced(due: mq_rt::Instant, sent_at: Option<mq_rt::Instant>) -> mq_rt::Instant {
+    sent_at.map_or(due, |at| due.max(at + EARLY_GAP))
+}
+
 /// The list and the pending files into `reports.queue`. Returns whether a
-/// crash kind came in. With the switch off, both are deleted unread.
+/// crash kind or a playback entry came in. With the switch off, both are deleted unread.
 fn drain(library: &Library) -> bool {
     // One drain at a time (the task's, `background`'s, an upload's removal):
     // each reads and writes the whole queue.
@@ -440,7 +472,9 @@ fn drain(library: &Library) -> bool {
     if off || entries.is_empty() {
         return false;
     }
-    let crashed = entries.iter().any(|e| e.kind.is_crash());
+    let urgent = entries
+        .iter()
+        .any(|e| e.kind.is_crash() || e.kind == Kind::Playback);
     let mut queue = read_queue(library);
     for entry in entries {
         add(&mut queue, entry, MAX_QUEUE_BYTES);
@@ -448,7 +482,12 @@ fn drain(library: &Library) -> bool {
     let oldest = now_ms().saturating_sub(MAX_AGE_MS);
     queue.retain(|e| e.at >= oldest);
     write_queue(library, &queue);
-    crashed
+    // Set once the entries are in the queue: an upload that clears it reads
+    // them (review r9).
+    if urgent {
+        URGENT.store(true, Ordering::SeqCst);
+    }
+    urgent
 }
 
 fn read_queue(library: &Library) -> Vec<Report> {
@@ -471,15 +510,39 @@ fn wait_until(library: &Library, ms: u64) {
     let _ = library.set_device_value(NEXT_KEY, &ms.to_string());
 }
 
+/// One upload (`upload_batch`): whether a request went out, and how long
+/// until the entries it left may go (`reports.next`); none when nothing is
+/// left or nothing may go.
+async fn upload(core: &Core) -> (bool, Option<Duration>) {
+    let sent = upload_batch(core).await;
+    let library = core.device_library();
+    let sends = guard(&CONTEXT)
+        .as_ref()
+        .is_some_and(|(_, server)| !server.is_empty());
+    if !sends || switched_off(library) || read_queue(library).is_empty() {
+        return (sent, None);
+    }
+    let next: u64 = library
+        .device_value(NEXT_KEY)
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    (
+        sent,
+        Some(Duration::from_millis(next.saturating_sub(now_ms()))),
+    )
+}
+
 /// One batch to `<server>/v1/reports`, cleaned on the way (the one
 /// client-side scrub), with the answer rules of plans/error-reports.md 5.3.
-async fn upload(core: &Core) {
+async fn upload_batch(core: &Core) -> bool {
     let library = core.device_library();
     let Some((device, server)) = guard(&CONTEXT).clone() else {
-        return;
+        return false;
     };
     if server.is_empty() || switched_off(library) {
-        return;
+        return false;
     }
     let now = now_ms();
     let next: u64 = library
@@ -489,11 +552,11 @@ async fn upload(core: &Core) {
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
     if now < next {
-        return;
+        return false;
     }
     let queue = read_queue(library);
     if queue.is_empty() {
-        return;
+        return false;
     }
     let generation = GENERATION.load(Ordering::SeqCst);
     let (batch, taken) = mq_reports::Batch::build(device, &queue);
@@ -508,7 +571,7 @@ async fn upload(core: &Core) {
     if taken == 0 {
         // One entry that cannot fit a batch alone never will.
         remove(1);
-        return;
+        return false;
     }
     let url = format!("{}/v1/reports", server.trim_end_matches('/'));
     match core.http().post_json(&url, &batch, &options(&server)).await {
@@ -548,6 +611,7 @@ async fn upload(core: &Core) {
             );
         }
     }
+    true
 }
 
 fn options(server: &str) -> RequestOptions {
@@ -579,4 +643,22 @@ pub fn debug_panic() {
 #[cfg(all(debug_assertions, target_arch = "wasm32"))]
 pub fn debug_panic() {
     mq_rt::spawn(async { panic!("debugPanic: a test panic from the dev hooks") });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// plans/firetv-midplay-failure-2026-12-12.md 4.4: an upload goes when
+    /// it is due, but never within ten minutes of the last one that sent.
+    #[test]
+    fn uploads_that_send_keep_ten_minutes_apart() {
+        let now = mq_rt::Instant::now();
+        let soon = now + SOON;
+        assert_eq!(spaced(soon, None), soon);
+        let just = now - Duration::from_secs(60);
+        assert_eq!(spaced(soon, Some(just)), just + EARLY_GAP);
+        let long_ago = now - Duration::from_secs(3600);
+        assert_eq!(spaced(soon, Some(long_ago)), soon);
+    }
 }

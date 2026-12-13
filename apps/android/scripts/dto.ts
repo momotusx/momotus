@@ -111,6 +111,8 @@ const DEFAULTED = new Map([
   ["PlaybackSnapshot.startSubtitleFailed", "false"],
   // The playing file's audio description (core backlog C35): an older core never says so.
   ["PlaybackSnapshot.audioDescription", "false"],
+  // A source reopened after a mid-play drop (plans/firetv-midplay-failure-2026-12-12.md 4.2): an older core never says so.
+  ["PlaybackSnapshot.reopened", "false"],
   // Dual subtitles (plans/dual-subtitles.md 3.1): an older core or recording has no second line.
   ["Prefs.subtitleLayout", "SubtitleLayout.Stacked"],
   ["Prefs.secondOnPause", "false"],

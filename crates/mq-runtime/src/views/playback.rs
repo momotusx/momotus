@@ -178,6 +178,12 @@ pub struct PlaybackSnapshot {
     /// the quiet "Choose another version" beside Back
     /// (plans/play-every-version.md 2e).
     pub choose_another: bool,
+    /// The source that played is being opened again after it failed mid-play
+    /// (plans/firetv-midplay-failure-2026-12-12.md 4.1): the same file, at
+    /// `resume_ms`, from this `resolving` through its `ready`, until it has
+    /// played 30 s again or another source plays. An app loads it quietly:
+    /// its delays and lines stay, and no "different source" is said.
+    pub reopened: bool,
     /// Why nothing played, once `phase` is `failed`: the zero-playable words
     /// for what happened (`empty.<kind>` in stream-choice-words.json):
     /// notStarted when the start's budget ran out; else nothingPlaysHere
@@ -827,6 +833,13 @@ struct State {
     /// gives the engine its exact rate (`report_duration`).
     #[cfg(feature = "torrent")]
     rate_of: Option<(mq_engine::TorrentHandle, usize, u64)>,
+    /// The playing torrent's claim, and the one a reopen holds through its
+    /// back-off: the swarm stays loaded, peers and all, until the reopen's
+    /// own lease claims it again (review r1).
+    #[cfg(feature = "torrent")]
+    claim: Option<mq_engine::Claim>,
+    #[cfg(feature = "torrent")]
+    held: Option<mq_engine::Claim>,
     /// The player's last reported pause, sent to the engine on a change.
     paused: bool,
     /// The last report moved on by a step of playback (not a seek, not a
@@ -850,6 +863,37 @@ struct State {
     /// The release a Resume plays (the title's remembered one, with a
     /// resume point): a stall never moves it.
     resume_key: Option<String>,
+    /// The source that played and failed mid-play, being opened again
+    /// before any other (plans/firetv-midplay-failure-2026-12-12.md 4.1).
+    recover: Option<Recover>,
+    /// Reopens in this view, all sources: at most `REOPENS`, so a source
+    /// that keeps dropping cannot hold the view for ever.
+    reopens: u8,
+    /// The source that last played past its start in this view: "Try
+    /// again" starts with it.
+    last_played: Option<ParsedStream>,
+    /// The debrid link the playing source streams from: forgotten by the
+    /// resolver when the source is reopened, so the store gives a new one.
+    debrid_link: Option<String>,
+}
+
+/// A source being opened again after it failed mid-play.
+#[derive(Clone, Copy, Debug)]
+struct Recover {
+    /// Its candidate: a key names a version, not one of its sources.
+    idx: usize,
+    /// Its reopens so far.
+    tries: u8,
+    /// The back-off the resolve sleeps before it opens it.
+    wait: Option<Duration>,
+    /// It was adopted again, and how long it has played since, forward
+    /// steps of playback only: `PLAYED_PAST_START` of it is played on.
+    adopted: bool,
+    played: u64,
+    /// What dropped it first, for the outcome's report, and whether a stall
+    /// did: spent, a stall leaves the version as `move_stalled` does.
+    kind: &'static str,
+    from_stall: bool,
 }
 
 pub struct PlaybackView {
@@ -906,6 +950,7 @@ impl State {
                 start: None,
                 moved: None,
                 choose_another: false,
+                reopened: false,
                 empty: None,
                 start_budget_ends_at: None,
                 container: None,
@@ -976,6 +1021,10 @@ impl State {
             torrents: Vec::new(),
             #[cfg(feature = "torrent")]
             rate_of: None,
+            #[cfg(feature = "torrent")]
+            claim: None,
+            #[cfg(feature = "torrent")]
+            held: None,
             paused: false,
             advancing: false,
             stall: 0,
@@ -985,6 +1034,10 @@ impl State {
             stutter: Vec::new(),
             stall_from: None,
             resume_key: None,
+            recover: None,
+            reopens: 0,
+            last_played: None,
+            debrid_link: None,
         }
     }
 
@@ -1223,8 +1276,22 @@ impl PlaybackView {
             }
             // A fresh start of the pick itself, after any moves on (code
             // review 2026-10-20 P1-1), each torrent with the full deadline.
-            s.candidates = s.first.clone();
-            s.tried = s.first.iter().map(|c| c.key.clone()).collect();
+            // The source that played goes first: what failed may have been
+            // the moment (plans/firetv-midplay-failure-2026-12-12.md 4.1).
+            // Only when it is one of the pick's own: another version's source
+            // would carry its failures over to this version's chain.
+            let last = s.last_played.clone().filter(|l| s.first.contains(l));
+            let mut chain: Vec<ParsedStream> = last.iter().cloned().collect();
+            let rest: Vec<ParsedStream> = (s.first.iter())
+                .filter(|c| last.as_ref() != Some(*c))
+                .cloned()
+                .collect();
+            chain.extend(rest);
+            s.tried = chain.iter().map(|c| c.key.clone()).collect();
+            s.candidates = chain;
+            s.recover = None;
+            s.reopens = 0;
+            s.snapshot.reopened = false;
             s.local_tried = false;
             s.retry_until = Some(mq_rt::Instant::now() + RETRY_BUDGET);
             s.start_at = None;
@@ -1431,10 +1498,52 @@ impl PlaybackView {
             if s.snapshot.phase != PlaybackPhase::Ready || other || s.closed {
                 return;
             }
+            // A source that played and failed for a passing reason is opened
+            // again, the same one at the same position, before anything is
+            // listed or remembered against it
+            // (plans/firetv-midplay-failure-2026-12-12.md 4.1).
+            if let Some(idx) = s.next.checked_sub(1)
+                && passing(kind, status, s.debrid_link.is_some())
+                && may_reopen(&s, idx)
+            {
+                let link = s.debrid_link.clone();
+                let stream = s.candidates.get(idx).cloned();
+                let played_ms = s.played_ms;
+                #[cfg(feature = "torrent")]
+                let torrent = s.rate_of.map(|(t, ..)| t);
+                #[cfg(not(feature = "torrent"))]
+                let torrent = ();
+                s.run += 1;
+                begin_reopen(&mut s, idx, true, static_kind(kind));
+                self.snapshot.set(s.snapshot.clone());
+                drop(s);
+                if let (Some(link), Some(resolver)) = (link, self.core.debrid()) {
+                    resolver.forget(&link);
+                }
+                report_swarm_drop(
+                    &self.core,
+                    torrent,
+                    (kind, stream, status, played_ms),
+                    None,
+                    player_said,
+                );
+                self.spawn_resolve();
+                return;
+            }
+            // Its reopens are spent, or this failure is not the moment's:
+            // the rules below take it as they take any source that played.
+            let spent = end_reopen(&mut s, false);
             // The running task's work for this source ends here.
             s.run += 1;
             let local = s.local_open;
             let progressed = s.progressed;
+            // The source that failed, before a starved swarm moves the
+            // cursor past its other sources (review r1).
+            let failed = s
+                .next
+                .checked_sub(1)
+                .and_then(|i| s.candidates.get(i))
+                .cloned();
             #[cfg(feature = "torrent")]
             {
                 starved = swarm_starved(&mut s, fault);
@@ -1443,17 +1552,13 @@ impl PlaybackView {
             if local && s.next >= s.candidates.len() {
                 s.candidates.extend(online);
             }
-            let failed = s
-                .next
-                .checked_sub(1)
-                .and_then(|i| s.candidates.get(i))
-                .cloned();
             if let Some(stream) = &failed {
                 s.snapshot.attempts.push(attempt(stream, error));
                 if s.report_attempts.len() < 5 {
                     s.report_attempts.push(report_attempt(stream, kind, status));
                 }
             }
+            leave_stalled(&self.core, &mut s, spent);
             // The player could not decode it before it ever played (Apple
             // reports a frame that never came this way): the version's own
             // failure, and this device remembers it. A decode error after
@@ -1899,6 +2004,10 @@ impl PlaybackView {
             if s.played_ms >= PLAYED_PAST_START.as_millis() as u64 {
                 if !s.progressed {
                     kept_up = s.network.clone().flatten();
+                    // "Try again" starts with it.
+                    if s.snapshot.phase == PlaybackPhase::Ready {
+                        s.last_played = s.playing().cloned();
+                    }
                 }
                 s.progressed = true;
                 // A later move begins a start of its own.
@@ -1906,6 +2015,23 @@ impl PlaybackView {
                 s.tries = 0;
                 s.snapshot.start_budget_ends_at = None;
                 s.failed_as = None;
+            }
+            // A reopened source that played on: its reopens are over, and
+            // the next drop has every try again.
+            let ready = s.snapshot.phase == PlaybackPhase::Ready;
+            let advancing = s.advancing;
+            if let Some(r) = s
+                .recover
+                .as_mut()
+                .filter(|r| r.adopted && ready && advancing)
+            {
+                r.played += step.unwrap_or(0);
+            }
+            let past = PLAYED_PAST_START.as_millis() as u64;
+            let played_on = s.recover.is_some_and(|r| r.adopted && r.played >= past);
+            if played_on {
+                end_reopen(&mut s, true);
+                self.snapshot.set(s.snapshot.clone());
             }
             s.last = Some((position_ms, duration_ms));
             s.dirty = !off && !s.zap_held;
@@ -2125,6 +2251,160 @@ const STUTTER_WINDOW: Duration = Duration::from_secs(60);
 const REACH: Duration = Duration::from_secs(5);
 /// Why a version was left mid-play, in the words of `moved`.
 const STALLED: &str = "stopped loading here";
+/// Reopens of one source that played, before the next source plays
+/// (plans/firetv-midplay-failure-2026-12-12.md 4.1): a Wi-Fi dip of three
+/// minutes on the owner's Fire TV ended a film 27 min in, and the swarm sent
+/// again two minutes later.
+const REOPEN_TRIES: u8 = 4;
+/// The wait before each reopen of a source.
+const REOPEN_BACKOFF: [Duration; REOPEN_TRIES as usize] = [
+    Duration::from_secs(2),
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+    Duration::from_secs(20),
+];
+/// Reopens in one view, every source counted.
+const REOPENS: u8 = 8;
+
+/// A passing failure's kind as the closed word it is.
+fn static_kind(kind: Option<&str>) -> &'static str {
+    match kind {
+        Some("timeout") => "timeout",
+        Some("network") => "network",
+        Some("stall") => "stall",
+        Some("http") => "http",
+        _ => "other",
+    }
+}
+
+/// Whether a failure of a source that played may be the moment's: the
+/// network, a timeout, a stall, or an HTTP answer that can pass (no status,
+/// 403, 408, 429, 5xx). A debrid link takes any status: opening it again
+/// asks the store for a fresh link. A plain link's 404 or 410 is the
+/// link's.
+fn passing(kind: Option<&str>, status: Option<u16>, debrid: bool) -> bool {
+    match kind {
+        Some("timeout" | "network" | "stall") => true,
+        Some("http") => debrid || status.is_none_or(|s| matches!(s, 403 | 408 | 429 | 500..=599)),
+        _ => false,
+    }
+}
+
+/// Whether the candidate `idx`, which just failed for a passing reason, is
+/// opened again: it played past its start in this view or is the one being
+/// reopened, it is not a download's own file, and tries are left.
+fn may_reopen(s: &State, idx: usize) -> bool {
+    let tries = s.recover.filter(|r| r.idx == idx).map(|r| r.tries);
+    !s.local_open
+        && (s.progressed || tries.is_some())
+        && tries.unwrap_or(0) < REOPEN_TRIES
+        && s.reopens < REOPENS
+}
+
+/// The candidate `idx` is opened again, at the position it reached, after
+/// its back-off when `back_off`: nothing is listed or remembered against it
+/// (no attempt line, no slow or dead swarm, no failure to the pick). The
+/// caller bumps `run` first, publishes, and starts the resolve.
+fn begin_reopen(s: &mut State, idx: usize, back_off: bool, kind: &'static str) {
+    #[cfg(feature = "torrent")]
+    let held = s.claim.take().or_else(|| s.held.take());
+    release_all(s);
+    #[cfg(feature = "torrent")]
+    {
+        s.held = held;
+    }
+    let was = s.recover.filter(|r| r.idx == idx);
+    let tries = was.map_or(0, |r| r.tries);
+    s.recover = Some(Recover {
+        idx,
+        tries: tries + 1,
+        wait: back_off.then(|| REOPEN_BACKOFF[usize::from(tries).min(REOPEN_BACKOFF.len() - 1)]),
+        adopted: false,
+        played: 0,
+        kind: was.map_or(kind, |r| r.kind),
+        // Any full stall in the reopens leaves the version once they are spent.
+        from_stall: kind == "stall" || was.is_some_and(|r| r.from_stall),
+    });
+    s.reopens += 1;
+    s.next = idx;
+    if let Some(at) = s.reported_ms {
+        s.snapshot.resume_ms = Some(at);
+    }
+    s.snapshot.reopened = true;
+    s.snapshot.phase = PlaybackPhase::Resolving;
+    s.snapshot.key = None;
+    s.snapshot.moved = None;
+    s.snapshot.subtitles_pending = false;
+    s.snapshot.choose_another = false;
+    // The same file: its skip segments and Up Next stay (review r9).
+}
+
+/// The reopens of a source are over, played on or spent: one report says
+/// which, with what dropped it first (plans/firetv-midplay-failure-2026-12-12.md
+/// 4.4). Spent after a stall, the version is left as `move_stalled` leaves
+/// it: the caller lists the source first. The reopens that ended.
+fn end_reopen(s: &mut State, played_on: bool) -> Option<Recover> {
+    let ended = s.recover.take()?;
+    #[cfg(feature = "torrent")]
+    {
+        s.held = None;
+    }
+    s.snapshot.reopened = false;
+    let (kind, words) = if played_on {
+        ("recovered", "same source played on after a reopen")
+    } else {
+        ("unrecovered", "same source failed every reopen")
+    };
+    let mut report = mq_reports::Report::new(mq_reports::Kind::Playback, mq_library::hlc::now_ms());
+    report.context = Some(mq_reports::Context {
+        failure_kind: Some(kind.into()),
+        ..Default::default()
+    });
+    report.message = Some(words.into());
+    report.attempts = (s.playing())
+        .map(|p| report_attempt(p, Some(ended.kind), None))
+        .into_iter()
+        .collect();
+    crate::reports::push(report);
+    Some(ended)
+}
+
+/// Spent reopens that a stall began: the version is left for the next, as
+/// `move_stalled` leaves it (its other sources carry the same swarm), once
+/// in this play, and its swarm, which stopped with the network up, is
+/// remembered as stalled for a day (`remember_dead`, outside the lock).
+fn leave_stalled(core: &Core, s: &mut State, ended: Option<Recover>) {
+    let Some(r) = ended.filter(|r| r.from_stall) else {
+        return;
+    };
+    s.stall_moved = true;
+    s.version_failed = Some(STALLED);
+    s.next = s.candidates.len();
+    if let Some(Source::Torrent { info_hash, .. }) = s.candidates.get(r.idx).map(|c| &c.source) {
+        let (core, hash) = (core.clone(), info_hash.clone());
+        mq_rt::spawn(async move { remember_dead(&core, vec![hash]) });
+    }
+}
+
+/// The debrid link a source streams from, which the resolver may hold:
+/// a torrent or a client-resolve source served over HTTP with no install.
+fn debrid_link(stream: &ParsedStream, upstream: &Upstream) -> Option<String> {
+    match (upstream, &stream.source) {
+        (
+            Upstream::Http {
+                url,
+                addon_url: None,
+                ..
+            },
+            Source::Torrent { .. } | Source::ClientResolve(_),
+        ) => Some(url.clone()),
+        _ => None,
+    }
+}
+
+/// A reopen's own limit, whatever source it is: its open past this counts
+/// as a try that failed.
+const REOPEN_OPEN: Duration = Duration::from_secs(60);
 
 /// One stall: its generation (`State::stall`), the position it began at,
 /// whether it came during steady playback, and how long it may last.
@@ -2199,7 +2479,9 @@ async fn watch_stall(m: Mover, stall: Stalled) {
             (stream, torrent)
         };
         if reachable(&m.core, &stream, torrent).await {
-            move_stalled(&m, &state, stall);
+            if !reopen_stalled(&m, &state, stall) {
+                move_stalled(&m, &state, stall);
+            }
             return;
         }
         // A lost network waits; the viewer may choose meanwhile.
@@ -2307,6 +2589,56 @@ fn swarm_starved(s: &mut State, fault: Option<(&str, Option<u16>)>) -> Option<St
     Some(hash)
 }
 
+/// A full stall (not a stutter) of a source that played, with the network
+/// up: the same source is opened again first, at the stall's position,
+/// with no back-off, since it waited `STALL_MOVE` already
+/// (plans/firetv-midplay-failure-2026-12-12.md 4.1). Whether it was; when
+/// not, the version moves on as before.
+fn reopen_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) -> bool {
+    if stall.wait != STALL_MOVE {
+        return false;
+    }
+    let (stream, played_ms, lasted, torrent, link) = {
+        let mut s = lock(state);
+        if s.stall != stall.generation || s.closed || s.snapshot.phase != PlaybackPhase::Ready {
+            return false;
+        }
+        let Some(idx) = s.next.checked_sub(1).filter(|&idx| may_reopen(&s, idx)) else {
+            return false;
+        };
+        let lasted = s
+            .stall_from
+            .take()
+            .map_or(stall.wait, |(_, began)| began.elapsed())
+            .max(STALL_REPORT);
+        let stream = s.candidates.get(idx).cloned();
+        let played_ms = s.played_ms;
+        #[cfg(feature = "torrent")]
+        let torrent = s.rate_of.map(|(t, ..)| t);
+        #[cfg(not(feature = "torrent"))]
+        let torrent = ();
+        let link = s.debrid_link.clone();
+        s.run += 1;
+        begin_reopen(&mut s, idx, false, "stall");
+        s.snapshot.resume_ms = Some(stall.at);
+        m.snapshot.set(s.snapshot.clone());
+        (stream, played_ms, lasted, torrent, link)
+    };
+    // The link that stalled is not given again from the cache (review r5).
+    if let (Some(link), Some(resolver)) = (link, m.core.debrid()) {
+        resolver.forget(&link);
+    }
+    report_swarm_drop(
+        &m.core,
+        torrent,
+        (Some("stall"), stream, None, played_ms),
+        Some(lasted),
+        "",
+    );
+    spawn_resolve(&m.core, &m.target, &m.plays, state, &m.snapshot, &m.task);
+    true
+}
+
 /// The stalled version is left for the ranking's next one, at the stall's
 /// position, once in this play.
 fn move_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) {
@@ -2331,6 +2663,9 @@ fn move_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) {
             Some(lasted),
             "",
         );
+        // A reopened source that stalls again leaves its version: its
+        // reopens end here (review r1 1).
+        end_reopen(&mut s, false);
         s.run += 1;
         release_all(&mut s);
         let stalled = s
@@ -2532,6 +2867,13 @@ fn release_all(s: &mut State) {
     s.network = None;
     s.in_use = None;
     s.local_open = false;
+    s.debrid_link = None;
+    #[cfg(feature = "torrent")]
+    {
+        s.rate_of = None;
+        s.claim = None;
+        s.held = None;
+    }
 }
 
 /// The container of the file a source opened (plans/apple-second-engine.md
@@ -2676,6 +3018,76 @@ fn report_drop(
     ));
 }
 
+/// How long a drop's swarm sample may take before it says "unknown".
+#[cfg(feature = "torrent")]
+const SWARM_SAMPLE: Duration = Duration::from_secs(2);
+
+/// A drop of a source that is opened again, as `report_drop`, with its
+/// swarm at the drop when it is a torrent: the engine's stats read outside
+/// the view's lock, within `SWARM_SAMPLE`. A weak link and a dying swarm
+/// look alike in a drop alone (plans/firetv-midplay-failure-2026-12-12.md
+/// 3, 4.4).
+fn report_swarm_drop(
+    core: &Core,
+    #[cfg(feature = "torrent")] torrent: Option<mq_engine::TorrentHandle>,
+    #[cfg(not(feature = "torrent"))] _torrent: (),
+    (kind, stream, status, played_ms): (Option<&str>, Option<ParsedStream>, Option<u16>, u64),
+    stalled: Option<Duration>,
+    player_said: &str,
+) {
+    let report = drop_report(
+        kind,
+        stream.as_ref(),
+        status,
+        played_ms,
+        stalled,
+        player_said,
+    );
+    #[cfg(feature = "torrent")]
+    if let Some(torrent) = torrent {
+        let core = core.clone();
+        mq_rt::spawn(async move {
+            let stats = async { core.torrent_engine().await.ok()?.stats(torrent).await.ok() };
+            let stats = mq_rt::timeout(SWARM_SAMPLE, stats).await.ok().flatten();
+            let mut report = report;
+            let words = swarm_words(stats.map(|s| (s.peers, s.down_bytes_per_s)));
+            report.message = Some(match report.message.take() {
+                Some(said) => format!("{said}, {words}"),
+                None => words,
+            });
+            crate::reports::push(report);
+        });
+        return;
+    }
+    let _ = core;
+    crate::reports::push(report);
+}
+
+/// A swarm's peers and download rate (bytes a second) as closed words with
+/// no digits, so the queue's merge (digits folded) keeps the buckets apart
+/// and the scrubber has nothing to take.
+#[cfg_attr(not(feature = "torrent"), allow(dead_code))]
+fn swarm_words(stats: Option<(usize, u64)>) -> String {
+    let Some((peers, bytes_per_s)) = stats else {
+        return "swarm unknown".into();
+    };
+    let peers = match peers {
+        0 => "no peers",
+        1..=4 => "few peers",
+        5..=19 => "some peers",
+        _ => "many peers",
+    };
+    let bits = bytes_per_s.saturating_mul(8);
+    let rate = if bits < 100_000 {
+        "swarm idle"
+    } else if bits < 4_000_000 {
+        "swarm slow"
+    } else {
+        "swarm fast"
+    };
+    format!("{rate} with {peers}")
+}
+
 fn drop_report(
     kind: Option<&str>,
     stream: Option<&ParsedStream>,
@@ -2761,6 +3173,7 @@ fn drop_words(played_ms: u64, stalled: Option<Duration>) -> String {
 /// Nothing played: the failure card, with why, and a `playback` report
 /// with the sources tried (never in Incognito: `reports::push` drops it).
 fn failed(s: &mut State) {
+    end_reopen(s, false);
     if s.snapshot.phase != PlaybackPhase::Failed {
         let mut report =
             mq_reports::Report::new(mq_reports::Kind::Playback, mq_library::hlc::now_ms());
@@ -2803,9 +3216,27 @@ fn adopt(s: &mut State, run: u64, lease: Lease) -> bool {
     // failure, and the move on that led here is over (code review
     // 2026-10-20 P3: a later source failover is not a next version).
     s.version_failed = None;
-    s.progressed = false;
     s.reported_ms = None;
-    s.played_ms = 0;
+    // The source that played, opened again: it keeps what it played, so a
+    // second drop is still a drop and never a start that failed.
+    let reopened = s
+        .recover
+        .is_some_and(|r| s.next.checked_sub(1) == Some(r.idx));
+    if reopened {
+        if let Some(r) = s.recover.as_mut() {
+            r.adopted = true;
+        }
+        // Its own lease claims the swarm now.
+        #[cfg(feature = "torrent")]
+        {
+            s.held = None;
+        }
+    } else {
+        s.recover = None;
+        s.snapshot.reopened = false;
+        s.progressed = false;
+        s.played_ms = 0;
+    }
     // A source plays: the "Try again" run is over, its patience and its
     // budget with it (code review 2026-10-20 r4 P3-2).
     s.retry_until = None;
@@ -2813,7 +3244,7 @@ fn adopt(s: &mut State, run: u64, lease: Lease) -> bool {
     s.snapshot.trying = None;
     s.snapshot.choose_another = false;
     s.failed_on = None;
-    s.snapshot.moved = s.left_because.and_then(|why| {
+    s.snapshot.moved = s.left_because.filter(|_| !reopened).and_then(|why| {
         let playing = s.candidates.get(s.next.checked_sub(1)?)?;
         let announced = s.first.first()?;
         let (now, then) = (
@@ -3060,6 +3491,21 @@ async fn resolve_next(
     };
     let hvc1_only = lock(&state).pick.as_ref().is_some_and(|p| p.caps.hvc1_only);
     loop {
+        // A source opened again waits its back-off first, inside this task:
+        // a newer run or a closed view aborts it.
+        let wait = {
+            let mut s = lock(&state);
+            if !current(&s, run) {
+                return;
+            }
+            s.recover.as_mut().and_then(|r| r.wait.take())
+        };
+        if let Some(wait) = wait {
+            mq_rt::sleep(wait).await;
+            if !current(&lock(&state), run) {
+                return;
+            }
+        }
         let stream = {
             let mut s = lock(&state);
             if s.closed {
@@ -3080,7 +3526,8 @@ async fn resolve_next(
             };
             s.next += 1;
             // A first play's attempt: the first one's add starts the budget.
-            if !s.patient {
+            // A reopen has none: it is not a start (its tries bound it).
+            if !s.patient && s.recover.is_none() {
                 if s.start_at.is_none() {
                     s.start_at = Some(mq_rt::Instant::now());
                     let ends = mq_library::hlc::now_ms() + START_BUDGET.as_millis() as u64;
@@ -3102,9 +3549,13 @@ async fn resolve_next(
             (stream, swarm)
         };
         let (stream, swarm) = stream;
+        // The debrid link this attempt resolved, for a reopen whose own limit
+        // ends it before its probe does (review r6).
+        let tried_link = Mutex::new(None::<String>);
         let work = async {
             match open_source(&core, &stream, &target, (&state, &snapshot, run)).await {
                 Ok((upstream, filename, size)) => {
+                    *lock(&tried_link) = debrid_link(&stream, &upstream);
                     // The first byte comes through the server now (review
                     // P3-8): the fill and its words do not sit at the last
                     // count meanwhile.
@@ -3157,6 +3608,15 @@ async fn resolve_next(
                             if words.contains(&e.as_str()) {
                                 not_here(&state);
                             }
+                            // A reopen's fresh debrid link the server could
+                            // not read is not asked for again from the cache
+                            // (review r4).
+                            let reopening = lock(&state).recover.is_some();
+                            if let (true, Some(link), Some(resolver)) =
+                                (reopening, debrid_link(&stream, &upstream), core.debrid())
+                            {
+                                resolver.forget(&link);
+                            }
                             Err(e)
                         }
                     }
@@ -3169,6 +3629,9 @@ async fn resolve_next(
         // "Choose another version" at `CHOOSE_AFTER`, and the budget's end.
         // A torrent's own watch ends at the budget's end and closes its
         // swarm; every other source ends here.
+        // A reopen has its own limit for the whole open, whatever source.
+        let reopen_end =
+            (lock(&state).recover.is_some()).then(|| mq_rt::Instant::now() + REOPEN_OPEN);
         let opened = loop {
             let (end, choose) = {
                 let s = lock(&state);
@@ -3180,6 +3643,12 @@ async fn resolve_next(
             };
             tokio::select! {
                 opened = &mut work => break opened,
+                () = until(reopen_end) => {
+                    if let (Some(link), Some(resolver)) = (lock(&tried_link).take(), core.debrid()) {
+                        resolver.forget(&link);
+                    }
+                    break Err("it did not open again in time".to_owned());
+                }
                 () = until(end) => {
                     let mut s = lock(&state);
                     if current(&s, run) {
@@ -3233,6 +3702,7 @@ async fn resolve_next(
                         return;
                     }
                     s.network = streams_from_network(&core, &stream, &target, &upstream);
+                    s.debrid_link = debrid_link(&stream, &upstream);
                     // A download's own file holds it from `open_source` on:
                     // a delete since then must still wait (code review r2 R1).
                     if s.in_use.is_none() {
@@ -3499,6 +3969,34 @@ async fn resolve_next(
                 return;
             }
             Err(error) => {
+                // A reopen that did not open counts a try and opens the same
+                // source again after its back-off, until its tries are spent.
+                {
+                    let mut s = lock(&state);
+                    if !current(&s, run) {
+                        return;
+                    }
+                    // A torrent that opened but failed after (the server's
+                    // probe) is not played: its claim goes, and a reopen
+                    // still holds the one it began with (review r2).
+                    #[cfg(feature = "torrent")]
+                    {
+                        s.claim = None;
+                        s.rate_of = None;
+                    }
+                    let idx = s.next.checked_sub(1);
+                    if let Some(idx) = idx.filter(|&i| s.recover.is_some_and(|r| r.idx == i)) {
+                        if may_reopen(&s, idx) {
+                            // This run goes on: the loop's top sleeps the
+                            // back-off and takes the same candidate.
+                            begin_reopen(&mut s, idx, true, "other");
+                            snapshot.set(s.snapshot.clone());
+                            continue;
+                        }
+                        let ended = end_reopen(&mut s, false);
+                        leave_stalled(&core, &mut s, ended);
+                    }
+                }
                 let pick = {
                     let mut s = lock(&state);
                     if names_full_disk(&error) {
@@ -3661,7 +4159,8 @@ fn may_cut_early(s: &State) -> bool {
             .as_ref()
             .is_some_and(|p| p.recommended() && p.next_version(&s.tried, None).is_some())
     };
-    !s.patient && (s.next < s.candidates.len() || next_version())
+    // A reopen of a source that played is never cut as a dead swarm.
+    !s.patient && s.recover.is_none() && (s.next < s.candidates.len() || next_version())
 }
 
 /// Every source of the version failed. When it failed for a reason of its
@@ -3695,6 +4194,9 @@ fn move_on(s: &mut State) -> bool {
         .extend(next.candidates.iter().map(|c| c.key.clone()));
     s.candidates = next.candidates;
     s.next = 0;
+    // A reopen names a candidate of the list just left.
+    s.recover = None;
+    s.snapshot.reopened = false;
     s.snapshot.trying = Some(other);
     true
 }
@@ -3912,6 +4414,11 @@ async fn open_torrent(
     use mq_engine::FileHint;
     let state = run.0;
     let hash = torrent_id(info_hash);
+    // A swarm that played, opened again after a drop: a start that fails
+    // now is the moment's (the link's, the network's), so nothing is
+    // remembered against the swarm and its torrent stays in the engine,
+    // peers and all (plans/firetv-midplay-failure-2026-12-12.md 4.1).
+    let reopening = lock(state).recover.is_some();
     {
         let mut s = lock(state);
         if s.failed_hashes.contains(&hash) {
@@ -4012,6 +4519,9 @@ async fn open_torrent(
             let now = {
                 let mut s = lock(state);
                 failed_to_start(&mut s);
+                if reopening {
+                    return "No peer sent the torrent's details in time".to_owned();
+                }
                 s.failed_hashes.push(hash.clone());
                 if full {
                     s.dead.failed(info_hash, false)
@@ -4156,6 +4666,7 @@ async fn open_torrent(
     let short = engine.short_of_space(torrent);
     // Another source of a swarm that did not start is skipped in this view.
     if !short
+        && !reopening
         && started
             .as_ref()
             .is_ok_and(|(_, _, started)| not_started(started))
@@ -4177,7 +4688,13 @@ async fn open_torrent(
             let _ = engine
                 .set_rate(torrent, file, rate_of(info.len), metered)
                 .await;
-            lock(state).rate_of = Some((torrent, file, info.len));
+            {
+                let mut s = lock(state);
+                if current(&s, run.2) {
+                    s.rate_of = Some((torrent, file, info.len));
+                    s.claim = Some(claim.clone());
+                }
+            }
             let upstream = Upstream::Torrent { claim, file };
             return Ok((upstream, Some(name), Some(info.len)));
         }
@@ -4193,7 +4710,7 @@ async fn open_torrent(
         Ok((_, _, Started::Late { unchoked })) => {
             did_not_start();
             failed_to_start(&mut lock(state));
-            if unchoked {
+            if unchoked && !reopening {
                 let now = lock(state).dead.reached();
                 remember_dead(core, now);
                 remember_slow(core, info_hash, begun);
@@ -4208,14 +4725,16 @@ async fn open_torrent(
             let now = {
                 let mut s = lock(state);
                 failed_to_start(&mut s);
-                if nothing {
+                if reopening {
+                    Vec::new()
+                } else if nothing {
                     s.dead.failed(info_hash, true)
                 } else {
                     s.dead.reached()
                 }
             };
             remember_dead(core, now);
-            if !nothing {
+            if !nothing && !reopening {
                 remember_slow(core, info_hash, begun);
             }
             "the swarm sent almost nothing".to_owned()
@@ -4237,7 +4756,9 @@ async fn open_torrent(
     // another playback still claims it (the engine then keeps it). What it
     // held before this start stays.
     drop(claim);
-    let _ = engine.remove(torrent, kept).await;
+    if !reopening {
+        let _ = engine.remove(torrent, kept).await;
+    }
     Err(failed)
 }
 
@@ -4487,7 +5008,8 @@ fn begin_start(s: &mut State, stage: StartStage) {
         source,
         sources,
         progress,
-        caption: (source > 1).then(|| format!("Trying source {source} of {sources}")),
+        caption: (source > 1 && s.recover.is_none())
+            .then(|| format!("Trying source {source} of {sources}")),
     });
 }
 
@@ -4498,6 +5020,7 @@ fn show_start(s: &mut State, x: Sample) {
     s.snapshot.choose_another = s.loading_since.elapsed() >= CHOOSE_AFTER;
     let long = s.source_since.elapsed() >= LONG_STAGE;
     let base = s.start_base;
+    let reopening = s.recover.is_some();
     let Some(start) = s.snapshot.start.as_mut() else {
         return;
     };
@@ -4505,7 +5028,7 @@ fn show_start(s: &mut State, x: Sample) {
         // Real numbers show at once, live: what the swarm sent of the start
         // the player needs, and how fast (owner, 2026-12-05).
         StartStage::Buffering if x.need > 0 => Some(buffering_words(&x)),
-        _ if !long => (start.source > 1)
+        _ if !long => (start.source > 1 && !reopening)
             .then(|| format!("Trying source {} of {}", start.source, start.sources)),
         StartStage::Details => Some("Getting the file's details".into()),
         StartStage::Connecting if x.peers == 0 => Some("Finding peers".into()),
@@ -6951,6 +7474,47 @@ pub(crate) fn kept_stream(core: &Core, item_id: &str, key: &str) -> Option<Parse
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A drop's swarm in closed words with no digits
+    /// (plans/firetv-midplay-failure-2026-12-12.md 4.4).
+    #[test]
+    fn a_drops_swarm_is_said_in_closed_words() {
+        assert_eq!(swarm_words(None), "swarm unknown");
+        assert_eq!(swarm_words(Some((0, 0))), "swarm idle with no peers");
+        assert_eq!(swarm_words(Some((3, 200_000))), "swarm slow with few peers");
+        assert_eq!(
+            swarm_words(Some((12, 800_000))),
+            "swarm fast with some peers"
+        );
+        assert_eq!(
+            swarm_words(Some((40, 12_499))),
+            "swarm idle with many peers"
+        );
+        for words in [swarm_words(Some((7, 5_000_000))), swarm_words(None)] {
+            assert!(!words.contains(|c: char| c.is_ascii_digit() || c == ':' || c == '='));
+        }
+    }
+
+    /// Only the moment's failures of a source that played reopen it, and a
+    /// debrid link takes any status (its link is asked for anew).
+    #[test]
+    fn only_a_passing_failure_reopens() {
+        assert!(passing(Some("timeout"), None, false));
+        assert!(passing(Some("network"), None, false));
+        assert!(passing(Some("http"), None, false));
+        assert!(passing(Some("http"), Some(503), false));
+        assert!(passing(Some("http"), Some(403), false));
+        assert!(!passing(Some("http"), Some(404), false));
+        assert!(passing(Some("http"), Some(404), true));
+        assert!(!passing(Some("decode"), None, true));
+        assert!(!passing(None, None, false));
+        let mut s = State::new(Vec::new(), None);
+        assert!(!may_reopen(&s, 0), "never played");
+        s.progressed = true;
+        assert!(may_reopen(&s, 0));
+        s.local_open = true;
+        assert!(!may_reopen(&s, 0), "a download's own file");
+    }
 
     /// The prepare lane reads a play's point only once it plays on past its
     /// start; a seek, a stall or a new start hide it until it plays on.

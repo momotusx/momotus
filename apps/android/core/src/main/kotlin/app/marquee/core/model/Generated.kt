@@ -1382,6 +1382,8 @@ data class PlaybackSnapshot(
     val moved: String? = null,
     /** The start has taken `CHOOSE_AFTER` (20 s): the loading screen shows the quiet "Choose another version" beside Back (plans/play-every-version.md 2e). */
     val chooseAnother: Boolean = false,
+    /** The source that played is being opened again after it failed mid-play (plans/firetv-midplay-failure-2026-12-12.md 4.1): the same file, at `resume_ms`, from this `resolving` through its `ready`, until it has played 30 s again or another source plays. An app loads it quietly: its delays and lines stay, and no "different source" is said. */
+    val reopened: Boolean = false,
     /** Why nothing played, once `phase` is `failed`: the zero-playable words for what happened (`empty.<kind>` in stream-choice-words.json): notStarted when the start's budget ran out; else nothingPlaysHere when every failure was the versions' own on this device, else unreachable. */
     val empty: EmptyKind? = null,
     /** When a first play's start budget (90 s from its first attempt's add) ends, in epoch ms, while it runs: from the first attempt until a source played past its start (or the playback failed). Time the app spends after `ready` (another player engine opening the file) counts against it too (plans/apple-second-engine.md 2.3). Null otherwise. An app reads it only while it is still opening the source: a video that plays, or is paused, before its first 30 s is never failed by it. */

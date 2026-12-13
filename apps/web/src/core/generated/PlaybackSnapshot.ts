@@ -166,6 +166,14 @@ moved: string | null,
  */
 chooseAnother: boolean, 
 /**
+ * The source that played is being opened again after it failed mid-play
+ * (plans/firetv-midplay-failure-2026-12-12.md 4.1): the same file, at
+ * `resume_ms`, from this `resolving` through its `ready`, until it has
+ * played 30 s again or another source plays. An app loads it quietly:
+ * its delays and lines stay, and no "different source" is said.
+ */
+reopened: boolean, 
+/**
  * Why nothing played, once `phase` is `failed`: the zero-playable words
  * for what happened (`empty.<kind>` in stream-choice-words.json):
  * notStarted when the start's budget ran out; else nothingPlaysHere
