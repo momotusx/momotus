@@ -324,9 +324,12 @@ class CoreClient(
             throw CoreError("subscribe $view did not answer in ${CoreTimeouts.local}", timedOut = true)
         } finally {
             pending.remove(id)
-            // The reply was handled but nobody took the subscription (cancelled or timed out
-            // meanwhile): close it, or the core keeps the view alive for the whole process.
-            if (!handedOver && deferred.isCompleted && !deferred.isCancelled) unsubscribe(deferred.getCompleted(), born)
+            // Nobody took the subscription (cancelled or timed out meanwhile). Ending the deferred fails when the
+            // reply completed it first: close it here, or the core keeps the view alive for the whole process. When
+            // this wins, the reply's completion fails and closes it instead.
+            if (!handedOver && !deferred.completeExceptionally(CancellationException("nobody waits"))) {
+                runCatching { deferred.getCompleted() }.getOrNull()?.let { unsubscribe(it, born) }
+            }
         }
     }
 
@@ -592,15 +595,11 @@ class CoreClient(
                     )
                 }
                 early.remove(sub)?.forEach { held -> push(sub, held, actions, groups) }
-                // The waiter may have given up (cancelled, timed out) while this queued for [apply]: then nobody takes
-                // the subscription, so it is closed here, or the core keeps the view for the whole process.
+                // The waiter may have given up (cancelled, timed out) while this queued for [apply]: it ends the
+                // deferred then, so this complete fails and nobody takes the subscription; it is closed here, or the
+                // core keeps the view for the whole process. Exactly one of complete and cancel wins.
                 val born = epoch
-                completions.add {
-                    // Completed first, then checked: the waiter removes itself first, then checks, so one of the two
-                    // always sees the other (at worst both close it, which is harmless).
-                    waiting.deferred.complete(sub)
-                    if (pending[id] !== waiting) unsubscribe(sub, born)
-                }
+                completions.add { if (!waiting.deferred.complete(sub)) unsubscribe(sub, born) }
             }
         }
     }
