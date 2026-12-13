@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.15.1](https://github.com/momotusx/momotus/compare/v0.15.0...v0.15.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **android:** a deleted account says why before it is forgotten ([66b0920](https://github.com/momotusx/momotus/commit/66b09205d28be73c79b8d1e692fa2a1b3e790d48))
+* **android:** a subscribe's handover is decided once ([4504042](https://github.com/momotusx/momotus/commit/450404249957e1bf7065c0d03698b8ceca400806))
+* **android:** an email code's failure is written in one snapshot ([611a40e](https://github.com/momotusx/momotus/commit/611a40ecd5bd705f3c2a490e7b995af341fb773b))
+* **android:** core batches are written on the main thread ([be715a7](https://github.com/momotusx/momotus/commit/be715a793dd84702c5ac4cd334665ea88a23c899))
+* **reports:** a play that failed with nothing tried says why ([4a7c348](https://github.com/momotusx/momotus/commit/4a7c34832819d68490b3a113575986c8bcf473ce))
+
 ## [0.15.0](https://github.com/momotusx/momotus/compare/v0.14.1...v0.15.0) (2026-12-13)
 
 
