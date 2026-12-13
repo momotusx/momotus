@@ -583,6 +583,7 @@ test.describe.serial("accounts on the web", () => {
     // The old card came once Home had drawn: give it that long before saying none came.
     await phone.waitForTimeout(1500);
     await expect(phone.locator(".account-card")).toHaveCount(0);
+    await shot(phone, "accounts-home-no-card-phone");
   });
 
   test("Phone signs out and removes its profiles and library: leave, then Trakt and debrid, then the wipe", async () => {

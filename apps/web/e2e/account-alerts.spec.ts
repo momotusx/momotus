@@ -1,8 +1,8 @@
 /** An urgent account alert is seen without a scroll (QA r1, Q2 row 31; the owner, 2026-11-02): a new device, a
  * deletion on its way or the account gone comes first on Home, above the hero, compact and wholly on the first screen,
  * on every form, over the hero's art. With no alert nothing is kept for one, and one that lands late moves neither the
- * hero nor the focus (QA r2, Q2 row 33). The second-way
- * nudge stays after the first row. ALERT_SHOTS=<dir> keeps the shots (alerts-<label>-<form>.png). */
+ * hero nor the focus (QA r2, Q2 row 33). No second way in shows on Home: Account says it (the owner, 2026-12-13).
+ * ALERT_SHOTS=<dir> keeps the shots (alerts-<label>-<form>.png). */
 
 import { expect, type Page, test } from "./fixture";
 
