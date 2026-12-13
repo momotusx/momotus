@@ -6,7 +6,8 @@ test("Back with no history walks a Settings page up to its section, then out", (
   for (const form of ["phone", "tv", "desktop"] as const) {
     expect(parentOf("/sync/kit", form)).toBe("/sync");
     expect(parentOf("/pair", form)).toBe("/sync");
-    expect(parentOf("/sync", form)).toBe("/settings/account");
+    // The phone opens the Account page from the list itself (the owner, 2026-12-13): Back goes to that list.
+    expect(parentOf("/sync", form)).toBe(form === "phone" ? "/settings" : "/settings/account");
     expect(parentOf("/profiles/edit/x", form)).toBe("/profiles/manage");
     expect(parentOf("/profiles/new", form)).toBe("/profiles/manage");
     expect(parentOf("/profiles/manage", form)).toBe("/settings");

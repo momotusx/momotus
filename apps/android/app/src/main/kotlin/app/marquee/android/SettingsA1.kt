@@ -349,6 +349,11 @@ internal fun PhoneSettings(
     section: SettingsSection? = null,
     /** Incognito: the header's one button leaves it (plans/batch-10-incognito.md 5.2). */
     onLeave: (() -> Unit)? = null,
+    /**
+     * The Account page: Account's entry opens it itself, as that page offers Sign in and Link another too (the owner,
+     * 2026-12-13). Without it, Account opens its section page.
+     */
+    onAccount: (() -> Unit)? = null,
     onSection: (SettingsSection) -> Unit = {},
 ) {
     if (section != null) {
@@ -430,7 +435,8 @@ internal fun PhoneSettings(
                                     } else {
                                         s.summary
                                     }
-                                SettingsRow(s.icon, s.tone, s.label, line, { onSection(s) }, lines = 2)
+                                val go = onAccount.takeIf { s == SettingsSection.Account } ?: { onSection(s) }
+                                SettingsRow(s.icon, s.tone, s.label, line, go, lines = 2)
                             }
                         }.toTypedArray(),
                 )

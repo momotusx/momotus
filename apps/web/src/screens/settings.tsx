@@ -552,8 +552,9 @@ export default function SettingsScreen() {
           <Show when={form() === "phone" && !open()}>
             <section class="set-sec" aria-label="Sections">
               <div class="sgroup">
+                {/* Account opens the Account page itself: it offers Sign in and Link another too (the owner, 2026-12-13). */}
                 <For each={SECTIONS.filter((s) => s.id !== "profiles" && listed(s))}>
-                  {(s) => <Row href={`/settings/${s.id}`} fkey={`settings-sec:${s.id}`} tone={s.tone} icon={s.icon()} title={s.label} text={s.line} />}
+                  {(s) => <Row href={s.id === "account" ? "/sync" : `/settings/${s.id}`} fkey={`settings-sec:${s.id}`} tone={s.tone} icon={s.icon()} title={s.label} text={s.line} />}
                 </For>
               </div>
             </section>

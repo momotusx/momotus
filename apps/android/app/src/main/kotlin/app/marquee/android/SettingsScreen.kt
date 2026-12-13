@@ -447,6 +447,7 @@ fun SettingsScreen(
             parts,
             settingsSection(section),
             onLeave = onLeave,
+            onAccount = onSync,
         ) { onSection(it.name) }
     }
 }
