@@ -191,7 +191,6 @@ class AccountFlows(
                 announcements = sync.announcements,
                 members = members,
                 profile = AccountRules.activeProfile(app.profiles.snapshot),
-                alone = sync.joined && AccountRules.needsSecondWayIn(members),
                 date = ::accountDate,
             ),
         )

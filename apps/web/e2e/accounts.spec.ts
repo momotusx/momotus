@@ -6,7 +6,7 @@
  * Desk signs in with the mock (a cancel, a window closed without a return, then alice): `new`,
  * Create, the recovery kit step, the doors. Its Account lists the sign-in, links Apple, unlinks it
  * after Apple's revoke, and once more without one ("Unlink anyway"). Phone signs in as bob and
- * creates an account without a kit: Home nudges for a second way in; it signs out and removes its
+ * creates an account without a kit: Account, not Home, offers a second way in; it signs out and removes its
  * library (D13's three steps), then signs in as alice: `found`, the pairing code, Desk approves.
  * The TV's first run is the code for a phone; Desk approves it; its Home shows the Phone's join
  * until OK. A deletion asked from the link host's flow shows on Home with Cancel, and with Cancel
@@ -564,7 +564,7 @@ test.describe.serial("accounts on the web", () => {
     await expect(section.locator('[data-f="sync:link:email"]')).toHaveCount(0);
   });
 
-  test("Phone signs in as bob and skips the kit: Home nudges for a second way in", async () => {
+  test("Phone signs in as bob and skips the kit: Home stays free of it, Account offers the kit", async () => {
     await go(phone, "/welcome?step=login");
     await providerPage(phone, "signin:mock", "bob");
     await expect(phone).toHaveURL(/\/sync\/kit\?first=1&then=profile$/);
@@ -572,15 +572,17 @@ test.describe.serial("accounts on the web", () => {
     // The web states its form: neither it nor a TV approves another device (D6).
     expect(asked.find((a) => a.port === P.b && a.op === "createSyncAccount")?.form).toBe("web");
     await expect(phone).toHaveURL(/\/welcome\?step=profile$/);
-    await go(phone, "/");
-    const card = phone.locator(".account-card");
-    await expect(card).toHaveAttribute("data-card", "secondWay");
-    await expect(card.locator("h2")).toHaveText("Add a second way in");
-    await expect(card.locator('[data-f="home:account:kit"]')).toHaveText("Make a recovery kit");
-    await shot(phone, "accounts-second-way-phone");
-    // Account says the same, in place of the no-kit line.
+    // Account says it, in place of the no-kit line, with the kit as a plain row.
     await go(phone, "/sync");
     await expect(phone.locator(".sync-callout")).toContainText("Add a second way in");
+    await expect(phone.locator('[data-f="sync:kit"]')).toContainText("Make a recovery kit");
+    await shot(phone, "accounts-second-way-phone");
+    // Account security is not a film app's Home (the owner, 2026-12-13): with the members known, still no card there.
+    await go(phone, "/");
+    await expect(phone.locator(".home")).toBeVisible();
+    // The old card came once Home had drawn: give it that long before saying none came.
+    await phone.waitForTimeout(1500);
+    await expect(phone.locator(".account-card")).toHaveCount(0);
   });
 
   test("Phone signs out and removes its profiles and library: leave, then Trakt and debrid, then the wipe", async () => {

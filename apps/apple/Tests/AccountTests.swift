@@ -113,26 +113,16 @@ private func announcement(_ kind: String, member: String? = "m", by: String? = "
     #expect(AccountRules.shows(removed, kids: true))
 }
 
-@Test func urgentCardsComeAboveTheHero() {
-    let deletion = ScheduledDeletion(dueMs: 1_800_000_000_000, provider: nil)
-    #expect(AccountRules.urgent(.deletion(deletion)))
-    #expect(AccountRules.urgent(.gone))
-    #expect(AccountRules.urgent(.announcement(announcement("device", name: "TV"))))
-    #expect(!AccountRules.urgent(.secondWayIn))
-}
-
 @Test func homesAccountCardGoesByPriority() {
     let deletion = ScheduledDeletion(dueMs: 1_800_000_000_000, provider: "google")
     let notice = announcement("device", name: "TV")
-    #expect(AccountRules.homeCard(deletion: deletion, gone: true, announcements: [notice], secondWayIn: true, owner: true, kids: false) == .deletion(deletion))
-    #expect(AccountRules.homeCard(deletion: nil, gone: true, announcements: [notice], secondWayIn: true, owner: true, kids: false) == .gone)
-    #expect(AccountRules.homeCard(deletion: nil, gone: false, announcements: [notice], secondWayIn: true, owner: true, kids: false) == .announcement(notice))
-    #expect(AccountRules.homeCard(deletion: nil, gone: false, announcements: [], secondWayIn: true, owner: true, kids: false) == .secondWayIn)
-    #expect(AccountRules.homeCard(deletion: nil, gone: false, announcements: [], secondWayIn: false, owner: true, kids: false) == nil)
-    // A kids profile sees no account card; the nudge leads to the owner's rows, so the owner only.
-    #expect(AccountRules.homeCard(deletion: deletion, gone: true, announcements: [notice], secondWayIn: true, owner: false, kids: true) == nil)
-    #expect(AccountRules.homeCard(deletion: nil, gone: false, announcements: [], secondWayIn: true, owner: false, kids: false) == nil)
-    #expect(AccountRules.homeCard(deletion: deletion, gone: false, announcements: [], secondWayIn: true, owner: false, kids: false) == .deletion(deletion))
+    #expect(AccountRules.homeCard(deletion: deletion, gone: true, announcements: [notice], kids: false) == .deletion(deletion))
+    #expect(AccountRules.homeCard(deletion: nil, gone: true, announcements: [notice], kids: false) == .gone)
+    #expect(AccountRules.homeCard(deletion: nil, gone: false, announcements: [notice], kids: false) == .announcement(notice))
+    // No second way in is Account's to say, never Home's (the owner, 2026-12-13).
+    #expect(AccountRules.homeCard(deletion: nil, gone: false, announcements: [], kids: false) == nil)
+    // A kids profile sees no account card.
+    #expect(AccountRules.homeCard(deletion: deletion, gone: true, announcements: [notice], kids: true) == nil)
     // The web page's deletion names its provider; a Start over names none.
     #expect(AccountRules.deletionText(deletion).hasPrefix("Someone signed in with your Google account and asked to delete your Momotus account on "))
     #expect(AccountRules.deletionText(ScheduledDeletion(dueMs: 0, provider: nil)).hasPrefix("Your account will be deleted on "))

@@ -756,10 +756,10 @@ private fun AppNav(
                                 }
                             }
                             // A deletion, the account gone, a new device: first on Home, above the hero (the owner,
-                            // 2026-11-02); "Signed in from" and the second way in stay after the first row.
-                            val alertCard = shownCard?.takeIf { signedInFrom == null && AccountRules.urgent(it) }
+                            // 2026-11-02); "Signed in from" stays after the first row. No second way in is Account's
+                            // to say, never Home's (the owner, 2026-12-13).
                             val alert: (@Composable () -> Unit)? =
-                                alertCard?.let { shown ->
+                                shownCard?.takeIf { signedInFrom == null }?.let { shown ->
                                     {
                                         AccountCard(
                                             marquee.accounts,
@@ -770,7 +770,6 @@ private fun AppNav(
                                                     if (tv) Route.TvSignIn else Route.SignIn(firstRun = false),
                                                 )
                                             },
-                                            onMakeKit = { backStack.add(Route.RecoveryKit) },
                                         )
                                     }
                                 }
@@ -780,20 +779,6 @@ private fun AppNav(
                                         Said(
                                             AccountRules.fill(AccountCopy.TV_SIGNED_IN_FROM, mapOf("device" to by)),
                                             Status.Ok,
-                                        )
-                                    }
-                                } ?: shownCard?.takeIf { alertCard == null }?.let { shown ->
-                                    {
-                                        AccountCard(
-                                            marquee.accounts,
-                                            sync,
-                                            shown,
-                                            onSignIn = {
-                                                backStack.add(
-                                                    if (tv) Route.TvSignIn else Route.SignIn(firstRun = false),
-                                                )
-                                            },
-                                            onMakeKit = { backStack.add(Route.RecoveryKit) },
                                         )
                                     }
                                 }

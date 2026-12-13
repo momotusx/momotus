@@ -19,7 +19,7 @@ import { current } from "../lib/profiles";
 import { BridgeError } from "../core/bridge";
 import * as sync from "../core/sync";
 import { removeHere, wipeState } from "../core/wipe";
-import { accountWords as aw, activeProfile, needsSecondWayIn, type Card, cancelUnlink, homeCard, urgentCard } from "../lib/account";
+import { accountWords as aw, activeProfile, type Card, cancelUnlink, homeCard, urgentCard } from "../lib/account";
 import { Tick } from "./sign-in";
 import { cardOffer, defaultsWords } from "../lib/defaults";
 import { allFailed } from "../lib/rows";
@@ -85,16 +85,16 @@ function OfferDefaults() {
 }
 
 /** Home's one account card (plans/accounts.md 4.3), by priority: a scheduled deletion, the
- * account deleted elsewhere, an announcement, the nudge for a second way in. `top`: the place above the hero, for
- * the urgent ones (`urgentCard`, the owner 2026-11-02); the others sit after the first row. */
+ * account deleted elsewhere, an announcement, "Signed in from". `top`: the place above the hero, for the urgent ones
+ * (`urgentCard`, the owner 2026-11-02); "Signed in from" sits after the first row. No second way in is Account's to
+ * say, never Home's (the owner, 2026-12-13). */
 function AccountCard(props: { top?: boolean }) {
   // The account is not Incognito's (Settings hides it there too).
   return <Show when={!incognito()}><AccountNotice top={props.top} /></Show>;
 }
 
 function AccountNotice(props: { top?: boolean }) {
-  const navigate = useNavigate();
-  // The members name the device in a line and tell whether this one is alone. Once per Home: the top place is
+  // The members name the device in an announcement. Once per Home: the top place is
   // always there, the lower one not on a Home that could not load.
   createEffect(() => {
     if (props.top && sync.joined() && !sync.devices()) void sync.loadDevices().catch(() => undefined);
@@ -113,7 +113,6 @@ function AccountNotice(props: { top?: boolean }) {
       announcements: sync.report()?.announcements ?? [],
       members: sync.devices()?.members ?? null,
       profile: activeProfile(profiles()),
-      alone: sync.joined() && needsSecondWayIn(sync.devices()?.members ?? null),
       signedInFrom: sync.joinedBy(),
       date: (ms) => new Date(ms).toLocaleDateString(undefined, { dateStyle: "medium" }),
     });
@@ -137,13 +136,10 @@ function AccountNotice(props: { top?: boolean }) {
   return (
     <Show when={card()}>
       {(c) => (
-        <section class="defaults-card account-card" classList={{ urgent: !!props.top }} data-card={c().kind} aria-label={c().kind === "secondWay" ? aw.secondWayIn : c().text} data-fgroup="account-card">
+        <section class="defaults-card account-card" classList={{ urgent: !!props.top }} data-card={c().kind} aria-label={c().text} data-fgroup="account-card">
           <ShieldAlert aria-hidden class="dc-icon" />
           <div class="dc-text">
-            <Show when={c().kind === "secondWay"}>
-              <h2>{aw.secondWayIn}</h2>
-            </Show>
-            <p>{"detail" in c() ? (c() as Extract<Card, { kind: "secondWay" }>).detail : c().text}</p>
+            <p>{c().text}</p>
             <Show when={problem()}>
               {(p) => (
                 <p class="st bad" role="status">
@@ -250,11 +246,6 @@ function AccountNotice(props: { top?: boolean }) {
                     </div>
                   </Show>
                 )}
-              </Match>
-              <Match when={c().kind === "secondWay"}>
-                <button class="btn primary" data-f="home:account:kit" onClick={() => navigate("/sync/kit")}>
-                  {syncWords.kitTitle}
-                </button>
               </Match>
             </Switch>
           </div>

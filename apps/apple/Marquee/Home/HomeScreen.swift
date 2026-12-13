@@ -16,7 +16,7 @@ struct HomeScreen: View {
     @State private var width: CGFloat = 0
     @State private var height: CGFloat = 0
     @State private var onboarding = false
-    /// The account card's Sign in and second-way-in nudge.
+    /// The account card's Sign in.
     @State private var showAccount = false
     /// Rows have scrolled under the status bar.
     @State private var underBar = false
@@ -69,7 +69,7 @@ struct HomeScreen: View {
                         // screen, none on the phone, where the ramp has reached the black page.
                         .padding(.bottom, (metrics.wide ? 12 : 0) - metrics.rowSpacing)
                 }
-                // The other account cards, by priority (plans/accounts.md 4.3): the nudge, "Signed in from".
+                // "Signed in from", for 8 s after a pairing (plans/tv-qr-login.md 5.5).
                 AccountCard { showAccount = true }
                     .padding(.horizontal, metrics.gutter)
                 content

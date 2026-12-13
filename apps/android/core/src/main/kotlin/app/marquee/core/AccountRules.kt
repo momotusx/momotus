@@ -406,7 +406,10 @@ object AccountRules {
         }
     }
 
-    /** Home's one account card (4.3), by priority. */
+    /**
+     * Home's one account card (4.3), by priority. Each cannot wait for a scroll (the owner, 2026-11-02), so it sits
+     * above the hero. No second way in is Account's to say, never Home's (the owner, 2026-12-13).
+     */
     sealed interface Card {
         data class Deletion(
             val text: String,
@@ -425,11 +428,6 @@ object AccountRules {
             val notYou: Boolean,
             val member: String?,
         ) : Card
-
-        data class SecondWay(
-            val text: String,
-            val detail: String,
-        ) : Card
     }
 
     data class CardState(
@@ -438,16 +436,8 @@ object AccountRules {
         val announcements: List<Announcement>,
         val members: List<MemberInfo>?,
         val profile: ProfileInfo?,
-        /** This device syncs, knows the members, and none of them is a second way in. */
-        val alone: Boolean,
         val date: (Long) -> String,
     )
-
-    /**
-     * The cards that cannot wait for a scroll (the owner, 2026-11-02): a deletion on its way, the account gone, a
-     * device or key added. They come first on Home, above the hero; the second way in stays after the first row.
-     */
-    fun urgent(card: Card): Boolean = card is Card.Deletion || card is Card.Gone || card is Card.Notice
 
     fun homeCard(s: CardState): Card? {
         // A kids profile reaches no account page: it shows no account card at all.
@@ -481,8 +471,6 @@ object AccountRules {
                 )
             }
         }
-        // Kits and passkeys are the owner's to make (D17): the nudge shows there only.
-        if (s.alone && profile.isOwner) return Card.SecondWay(AccountCopy.SECOND_WAY_IN, AccountCopy.SECOND_WAY_IN_TEXT)
         return null
     }
 

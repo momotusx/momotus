@@ -821,7 +821,8 @@ private fun LinkLine(
 
 /**
  * Home's one account card (4.3), by [AccountRules.homeCard]'s priority: a scheduled deletion with Cancel, the
- * account deleted elsewhere, an announcement (OK on the owner only), the nudge for a second way in.
+ * account deleted elsewhere, an announcement (OK on the owner only). No second way in is Account's to say, never
+ * Home's (the owner, 2026-12-13).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -830,7 +831,6 @@ internal fun AccountCard(
     sync: SyncController,
     card: Card,
     onSignIn: () -> Unit,
-    onMakeKit: () -> Unit,
 ) {
     val tv = Marquee.form == Form.Tv
     val scope = rememberCoroutineScope()
@@ -880,7 +880,6 @@ internal fun AccountCard(
                 is Card.Deletion -> card.text
                 is Card.Gone -> card.text
                 is Card.Notice -> card.text
-                is Card.SecondWay -> "${card.text}. ${card.detail}"
             },
         )
         FlowRow(
@@ -913,11 +912,6 @@ internal fun AccountCard(
                             PrimaryButton(AccountCopy.ANNOUNCE_OK, { go { sync.ackAnnouncements(listOf(card.id)) } })
                         }
                     }
-                }
-
-                is Card.SecondWay -> {
-                    // Kits are made on a phone or tablet; a TV's Account says where.
-                    if (!tv) PrimaryButton(SyncCopy.KIT_TITLE, onMakeKit, icon = Icons.KeyRound)
                 }
             }
         }

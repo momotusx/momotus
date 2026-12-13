@@ -1,13 +1,14 @@
 import SwiftUI
 
 /// Home's one account card (plans/accounts.md 4.3), by priority: a scheduled
-/// deletion, the account deleted, an announcement, the second-way-in nudge.
+/// deletion, the account deleted, an announcement. No second way in is
+/// Account's to say, never Home's (the owner, 2026-12-13).
 /// On every device, TVs included. Built from the app's own pieces.
 struct AccountCard: View {
-    /// `top`: Home's first place, above the hero, for the urgent cards (`AccountRules.urgent`, the owner
-    /// 2026-11-02); the other place, under the hero, holds the rest and "Signed in from".
+    /// `top`: Home's first place, above the hero, for the card (the owner, 2026-11-02); the other place, under
+    /// the hero, holds "Signed in from".
     var top = false
-    /// Sign in, or the nudge: the Account page.
+    /// Sign in again: the Account page.
     let openAccount: () -> Void
     @Environment(SyncModel.self) private var sync
     @Environment(ProfileSession.self) private var profiles
@@ -32,8 +33,7 @@ struct AccountCard: View {
             deletion: sync.joined ? sync.lastReport?.deletion : nil,
             gone: !sync.joined && sync.problem?.code == "accountGone",
             announcements: sync.joined ? shown : [],
-            secondWayIn: sync.joined && AccountRules.needsSecondWayIn(members),
-            owner: owner, kids: kids)
+            kids: kids)
     }
 
     private var isDeletion: Bool {
@@ -45,15 +45,13 @@ struct AccountCard: View {
         // for 8 s: a line nothing focuses (plans/tv-qr-login.md 5.5).
         // A scheduled deletion still comes first.
         if top {
-            if let card, AccountRules.urgent(card), sync.joinedBy == nil || isDeletion { box(card) }
+            if let card, sync.joinedBy == nil || isDeletion { box(card) }
         } else if let by = sync.joinedBy, !isDeletion {
             Said(tone: .ok, text: AccountRules.fill(words.tvSignedInFrom, ["device": by]))
                 .task {
                     try? await Task.sleep(for: .seconds(8))
                     sync.joinedBy = nil
                 }
-        } else if let card, !AccountRules.urgent(card) {
-            box(card)
         }
     }
 
@@ -145,9 +143,6 @@ struct AccountCard: View {
                 }
                 .disabled(busy)
             }
-        case .secondWayIn:
-            Button(action: openAccount) { Label(words.secondWayIn, glyph: "key-round") }
-                .buttonStyle(PillButtonStyle())
         }
     }
 
