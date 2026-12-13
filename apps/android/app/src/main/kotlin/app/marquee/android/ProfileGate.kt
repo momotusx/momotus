@@ -46,8 +46,8 @@ class ProfileGate(
     val snapshot: ProfilesSnapshot? get() = view?.snapshot?.takeIf { current }
 
     /**
-     * [snapshot] as a screen reads it in composition (as RecordView.current): the view's snapshot is written on the
-     * client's state thread, and one that landed while the screen first composed reached none of its readers, so
+     * [snapshot] as a screen reads it in composition (as RecordView.current): the view's snapshot is written where the
+     * client applies, and one that landed while the screen first composed reached none of its readers, so
      * the page stayed empty until something else changed. [snapshot] stays right outside composition.
      */
     @Composable

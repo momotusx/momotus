@@ -31,7 +31,7 @@ import kotlin.test.assertFalse
 /** What the app sends the core for stream choice (plans/m13-stream-choice.md 4.3): the params and the ops. */
 class StreamChoiceWireTest {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "test-state") }
-    private val client = CoreClient(executor.asCoroutineDispatcher())
+    private val client = CoreClient(executor.asCoroutineDispatcher(), apply = null)
     private val sent = CopyOnWriteArrayList<JsonObject>()
 
     @AfterTest

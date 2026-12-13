@@ -27,7 +27,7 @@ import kotlin.test.assertTrue
 /** Settings > Stream choice: what each row writes, and the device line's Measure again. */
 class StreamChoiceSettingsTest {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "test-state") }
-    private val client = CoreClient(executor.asCoroutineDispatcher())
+    private val client = CoreClient(executor.asCoroutineDispatcher(), apply = null)
 
     // One thread, as the page's main thread: writes start in the order they were made (on several threads
     // the three of the first test raced to the core in any order).

@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 /** The ops of the core's journey work (4e5fd336) as the app sends and reads them. */
 class JourneyOpsTest {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "test-state") }
-    private val client = CoreClient(executor.asCoroutineDispatcher())
+    private val client = CoreClient(executor.asCoroutineDispatcher(), apply = null)
     private val ops = CoreOps(client)
     private val sent = CopyOnWriteArrayList<JsonObject>()
 

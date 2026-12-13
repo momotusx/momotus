@@ -40,7 +40,6 @@ import app.marquee.core.route.Route
 import app.marquee.core.session.CoreSessions
 import app.marquee.core.session.DownloadAction
 import app.marquee.core.session.DownloadTarget
-import app.marquee.core.views.DownloadsView
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
 import kotlinx.coroutines.CoroutineScope
@@ -188,9 +187,9 @@ class DownloadsScreenTest {
     }
 
     /**
-     * The core answers while the window draws for the first time: that write reaches no recomposer yet, and a page
-     * that read only the view's state stayed empty until the next change. The page reads the latest snapshot once it
-     * is attached, so the rows show.
+     * The core answers while the window draws for the first time: the answer is parsed then, and its write lands on
+     * the main thread right after that first composition. The page reads the latest snapshot once it is attached, so
+     * the rows show.
      */
     @Test
     fun `a snapshot that comes during the first draw shows`() {
@@ -198,18 +197,19 @@ class DownloadsScreenTest {
         core(snapshot())
         compose.setContent {
             MarqueeTheme(Form.Phone) { DownloadsScreen(session, actions, nav, kids = false) }
-            // Still inside the first composition: the core answers and the view takes the snapshot before it ends.
-            val view = viewModel<DownloadsHolder>(key = "downloads").view
-            if (holdSubscribe) answerNow(view)
+            // Still inside the first composition: the core answers before it ends.
+            viewModel<DownloadsHolder>(key = "downloads")
+            if (holdSubscribe) answerNow()
         }
         until("the rows showed") { shows("Sintel") }
     }
 
     /**
-     * Sends the held subscribe answer and waits until [view] holds the snapshot. The hold ends only once the subscribe
-     * is held: ended first, a subscribe that left its thread late was answered at once and never held (CI, 2026-11-20).
+     * Sends the held subscribe answer. The hold ends only once the subscribe is held: ended first, a subscribe that
+     * left its thread late was answered at once and never held (CI, 2026-11-20). The view's write lands on the main
+     * thread, which this composition holds, so nothing here waits for it.
      */
-    private fun answerNow(view: DownloadsView) {
+    private fun answerNow() {
         val deadline = System.currentTimeMillis() + 10_000
         while (held ==
             null
@@ -218,7 +218,6 @@ class DownloadsScreenTest {
         }
         holdSubscribe = false
         held?.invoke()
-        while (view.latest.value == null) check(System.currentTimeMillis() < deadline) { "no snapshot" }
     }
 
     /** Ten rows never read "Downloaded" ten times: each control says its row after its state (code review r2 n2). */

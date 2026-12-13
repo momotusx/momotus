@@ -130,7 +130,7 @@ class IncognitoTest {
     }
 
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "test-state") }
-    private val client = CoreClient(executor.asCoroutineDispatcher())
+    private val client = CoreClient(executor.asCoroutineDispatcher(), apply = null)
     private val ops = CoreOps(client)
     private val sent = CopyOnWriteArrayList<JsonObject>()
 

@@ -159,7 +159,7 @@ class CoreSession(
     private val healthState = mutableStateOf<CoreHealth>(CoreHealth.Starting)
 
     /**
-     * What the UI shows when the core is not running. Written by the boot and state threads, so each write sends its
+     * What the UI shows when the core is not running. Written by the boot thread and where the client applies, so each write sends its
      * own apply notification: Compose sends them only once a composition runs, and a wait that listens from the app's
      * start (the profiles gate) would otherwise never hear the core open (a fresh install sat on Starting, bench PGA12).
      */

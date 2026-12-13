@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicLong
 class ScriptedCore : AutoCloseable {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "test-state") }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val client = CoreClient(executor.asCoroutineDispatcher())
+    val client = CoreClient(executor.asCoroutineDispatcher(), apply = null)
     val ops = CoreOps(client)
 
     /** Every request: its op and fields. */

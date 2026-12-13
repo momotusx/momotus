@@ -37,7 +37,7 @@ import kotlin.test.assertTrue
 class DefaultsTest {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "test-state") }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val client = CoreClient(executor.asCoroutineDispatcher())
+    private val client = CoreClient(executor.asCoroutineDispatcher(), apply = null)
     private val ops = CoreOps(client)
     private val sent = CopyOnWriteArrayList<JsonObject>()
     private val subs = AtomicLong(1)

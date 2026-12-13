@@ -103,7 +103,7 @@ class AccountsRelayTest {
         name: String,
     ) {
         private val executor = Executors.newSingleThreadExecutor { Thread(it, "state-$name") }
-        val client = CoreClient(executor.asCoroutineDispatcher())
+        val client = CoreClient(executor.asCoroutineDispatcher(), apply = null)
         val ops = CoreOps(client)
         val sync = SyncAccount(ops, MemoryStore(), scope)
 

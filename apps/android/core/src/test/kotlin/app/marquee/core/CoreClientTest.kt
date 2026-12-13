@@ -47,7 +47,7 @@ import kotlin.time.Duration.Companion.milliseconds
 class CoreClientTest {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "test-state") }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val client = CoreClient(executor.asCoroutineDispatcher())
+    private val client = CoreClient(executor.asCoroutineDispatcher(), apply = null)
 
     @AfterTest
     fun stop() {
@@ -516,7 +516,7 @@ class CoreClientTest {
     fun `an app that stalls past its inbox budget ends that core like an overflow`() =
         runBlocking {
             val stalled = Executors.newSingleThreadExecutor { Thread(it, "stalled-state") }
-            val small = CoreClient(stalled.asCoroutineDispatcher(), inboxBudget = 1_000)
+            val small = CoreClient(stalled.asCoroutineDispatcher(), inboxBudget = 1_000, apply = null)
             try {
                 val died = CopyOnWriteArrayList<String>()
                 small.onCoreDied = { died += it }

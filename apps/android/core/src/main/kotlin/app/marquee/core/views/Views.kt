@@ -396,7 +396,7 @@ class SettingsView(
 class DebridView(
     client: CoreClient,
     scope: CoroutineScope,
-    /** Every snapshot's pending records, on the state thread, as they arrive (not once per frame). */
+    /** Every snapshot's pending records, where the client applies (the main thread), as they arrive (not once per frame). */
     private val onPending: (List<DebridRecord>) -> Unit,
 ) : RecordView<DebridSnapshot>(client, scope, "debrid", NO_PARAMS, DebridSnapshot.serializer()) {
     override fun applySnapshot(snapshot: DebridSnapshot) {
@@ -427,7 +427,7 @@ class DebridLoginView(
 class TraktView(
     client: CoreClient,
     scope: CoroutineScope,
-    /** Every snapshot, on the state thread, as it arrives (not once per frame). */
+    /** Every snapshot, where the client applies (the main thread), as it arrives (not once per frame). */
     private val onStatus: (TraktStatus) -> Unit,
 ) : RecordView<TraktStatus>(client, scope, "trakt", NO_PARAMS, TraktStatus.serializer()) {
     override fun applySnapshot(snapshot: TraktStatus) {
@@ -655,7 +655,7 @@ class PairingView(
 
 /**
  * A relay's brokered sign-in (`signIn`), or Apple's revoke (`appleRevoke`), returning to `momotus://auth`
- * (plans/core-protocol.md "Sign-in"). Every phase reaches [onPhase] on the state thread as it arrives.
+ * (plans/core-protocol.md "Sign-in"). Every phase reaches [onPhase] where the client applies (the main thread) as it arrives.
  */
 class SignInView(
     client: CoreClient,
