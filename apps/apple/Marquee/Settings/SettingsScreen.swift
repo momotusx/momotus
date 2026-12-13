@@ -199,12 +199,17 @@ struct SettingsScreen: View {
         return metrics.wide ? s == beside : s == .profiles
     }
 
-    /// The phone: one row per section, each opening its page.
+    /// The phone: one row per section, each opening its page. Account opens the Account page itself, as that page
+    /// offers Sign in and Link another too (the owner, 2026-12-13).
     private var sectionList: some View {
         SettingsGroup(sizes: sizes) {
             ForEach(sections.filter { $0 != .profiles }) { s in
                 NavigationLink {
-                    SettingsScreen(core: core, home: home, only: s)
+                    if s == .account {
+                        SyncScreen()
+                    } else {
+                        SettingsScreen(core: core, home: home, only: s)
+                    }
                 } label: {
                     A1Row(tone: s.tone, glyph: s.glyph, title: s.title, detail: s == .sources && incognito ? Incognito.sourcesSummary : s.summary, sizes: sizes)
                 }

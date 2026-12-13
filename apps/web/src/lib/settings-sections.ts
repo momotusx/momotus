@@ -38,6 +38,8 @@ export const sectionOfPage = (path: string): SectionId | null => (path.startsWit
  * pages outside Settings. */
 export function settingsParent(path: string, form: Form): string | null {
   if (path.startsWith("/settings/")) return form === "phone" ? "/settings" : "/";
+  // The phone's list opens the Account page itself (the owner, 2026-12-13).
+  if (path === "/sync" && form === "phone") return "/settings";
   const section = sectionOfPage(path);
   if (section) return `/settings/${section}`;
   return path.startsWith("/profiles/") ? "/settings" : null;
