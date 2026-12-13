@@ -493,7 +493,7 @@ class AccountSignIn(
         step = Step.Done(created = true)
     }
 
-    /** Later, on the second-way step: in, with the nudge on Home and Account until a second way exists. */
+    /** Later, on the second-way step: in, with the callout on Account until a second way exists. */
     fun later() {
         step = Step.Done(created = true)
     }

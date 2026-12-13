@@ -80,7 +80,6 @@ class IncognitoTest {
                 announcements = emptyList(),
                 members = null,
                 profile = ProfileCopy.incognito,
-                alone = true,
                 date = { "" },
             )
         assertNull(AccountRules.homeCard(card))

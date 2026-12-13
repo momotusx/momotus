@@ -216,13 +216,12 @@ export function announcementLine(a: Announcement, members: readonly MemberInfo[]
 
 /** Home's one account card (4.3), by priority: the scheduled deletion, the account deleted
  * elsewhere, the device that signed this one in (plans/tv-qr-login.md 5.5), the first announcement
- * this profile shows, the nudge for a second way in. */
+ * this profile shows. No second way in is the Account page's to say, never Home's (the owner, 2026-12-13). */
 export type Card =
   | { kind: "deletion"; text: string; provider: string | null }
   | { kind: "gone"; text: string; remove: boolean }
   | { kind: "announcement"; text: string; id: string; ok: boolean; notYou: boolean; member: string | null }
-  | { kind: "signedIn"; text: string }
-  | { kind: "secondWay"; text: string; detail: string };
+  | { kind: "signedIn"; text: string };
 
 export interface CardState {
   deletion: ScheduledDeletion | null;
@@ -230,8 +229,6 @@ export interface CardState {
   announcements: readonly Announcement[];
   members: readonly MemberInfo[] | null;
   profile: Profile | null;
-  /** This device syncs and knows the account's members, and none of them is a second way in. */
-  alone: boolean;
   /** The device that approved this one's pairing, until OK. */
   signedInFrom: string | null;
   date: (ms: number) => string;
@@ -256,8 +253,6 @@ export function homeCard(s: CardState): Card | null {
     const seen = shown(a, s.profile);
     if (seen.show) return { kind: "announcement", text: announcementLine(a, s.members), id: a.id, ok: seen.ok, notYou: a.kind === "passkey" && seen.ok, member: a.member };
   }
-  // Kits are the owner's to make (D17): the nudge shows there only.
-  if (s.alone && s.profile?.isOwner) return { kind: "secondWay", text: w.secondWayIn, detail: w.secondWayInText };
   return null;
 }
 

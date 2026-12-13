@@ -143,17 +143,18 @@ test("only the owner clears a security notice; a kids profile shows none", () =>
 
 test("Home's one account card goes by priority", () => {
   const date = () => "28 Oct";
-  const base = { deletion: null, gone: false, announcements: [], members: null, profile: owner, alone: false, signedInFrom: null, date };
+  const base = { deletion: null, gone: false, announcements: [], members: null, profile: owner, signedInFrom: null, date };
   expect(homeCard(base)).toBeNull();
-  expect(homeCard({ ...base, alone: true })?.kind).toBe("secondWay");
-  // The nudge leads to a recovery kit, the owner's to make (D17).
-  expect(homeCard({ ...base, alone: true, profile: other })).toBeNull();
+  // No second way in yet is the Account page's to say, never Home's (the owner, 2026-12-13).
+  const alone = [member("a", "Desk", false, "web", true)];
+  expect(needsSecondWayIn(alone)).toBe(true);
+  expect(homeCard({ ...base, members: alone })).toBeNull();
   // The device that signed this one in comes before announcements, on every profile but a kids one.
-  const fresh = { ...base, alone: true, signedInFrom: "Pixel", announcements: [note("passkey")] };
+  const fresh = { ...base, signedInFrom: "Pixel", announcements: [note("passkey")] };
   expect(homeCard(fresh)).toEqual({ kind: "signedIn", text: "Signed in from Pixel" });
   expect(homeCard({ ...fresh, profile: other })?.kind).toBe("signedIn");
   expect(homeCard({ ...fresh, profile: kid })).toBeNull();
-  const withNote = { ...base, alone: true, announcements: [note("passkey")] };
+  const withNote = { ...base, announcements: [note("passkey")] };
   expect(homeCard(withNote)).toMatchObject({ kind: "announcement", ok: true, notYou: true, member: "m1" });
   expect(homeCard({ ...withNote, profile: other })).toMatchObject({ kind: "announcement", ok: false, notYou: false });
   // A kids profile reaches no account page: no card at all, not even the deletion or the account gone.

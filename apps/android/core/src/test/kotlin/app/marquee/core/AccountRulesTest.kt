@@ -261,8 +261,7 @@ class AccountRulesTest {
         gone: Boolean = false,
         notes: List<Announcement> = emptyList(),
         who: ProfileInfo? = profile(),
-        alone: Boolean = false,
-    ) = AccountRules.homeCard(AccountRules.CardState(deletion, gone, notes, members, who, alone) { "D$it" })
+    ) = AccountRules.homeCard(AccountRules.CardState(deletion, gone, notes, members, who) { "D$it" })
 
     @Test
     fun `Home's card by priority, the owner's OK, none on a kids profile`() {
@@ -284,16 +283,9 @@ class AccountRulesTest {
             "a kids profile shows no card",
         )
         assertNull(card(deletion = ScheduledDeletion(5), who = profile(kids = true)))
-        assertIs<Card.SecondWay>(card(alone = true))
-        assertNull(card(alone = true, who = profile(owner = false)), "the nudge is the owner's")
-    }
-
-    @Test
-    fun `a deletion, the account gone and a notice come first on Home, the nudge after the first row`() {
-        assertTrue(AccountRules.urgent(card(ScheduledDeletion(5))!!))
-        assertTrue(AccountRules.urgent(card(gone = true)!!))
-        assertTrue(AccountRules.urgent(card(notes = listOf(note(Announced.Device)))!!))
-        assertFalse(AccountRules.urgent(card(alone = true)!!))
+        // No second way in is the Account page's to say, never Home's (the owner, 2026-12-13).
+        assertTrue(AccountRules.needsSecondWayIn(members))
+        assertNull(card())
     }
 
     @Test
