@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.15.0](https://github.com/momotusx/momotus/compare/v0.14.1...v0.15.0) (2026-12-13)
+
+
+### Features
+
+* **reports:** playback session and timeline in error reports ([a8ad5a0](https://github.com/momotusx/momotus/commit/a8ad5a09be5bd7bfbe43cc7e48dd7b1ad00c38a3))
+
+
+### Bug Fixes
+
+* Settings &gt; Account on the phone opens the Account page itself ([bb8eb98](https://github.com/momotusx/momotus/commit/bb8eb98f2e2e6e7ee39abb83f52cba26dad378fd))
+
 ## [0.14.1](https://github.com/momotusx/momotus/compare/v0.14.0...v0.14.1) (2026-12-13)
 
 
