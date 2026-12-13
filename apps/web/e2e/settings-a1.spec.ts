@@ -209,6 +209,12 @@ test("phone: Settings lists a row per section; a row opens the section as its ow
   await expect(page.locator(".set-head")).toHaveCount(0);
   await page.locator('[data-f="back"]').click();
   await expect(page).toHaveURL(/\/settings(\?|$)/);
+  // Account's entry opens the Account page itself, not a page with a row to it (the owner, 2026-12-13).
+  await page.locator('[data-f="settings-sec:account"]').click();
+  await expect(page).toHaveURL(/\/sync(\?|$)/);
+  await expect(page.locator('[data-f="settings:sync"]')).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/settings(\?|$)/);
   await expect(page.locator('[data-f="settings-sec:sources"]')).toBeVisible();
   // A section opened by its address goes back to Settings.
   await page.goto("/settings/subtitles?form=phone");
