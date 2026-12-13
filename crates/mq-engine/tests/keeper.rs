@@ -173,8 +173,13 @@ async fn a_window_never_holds_more_than_its_budget() {
     assert!(got == w.s.movie, "bytes differ");
     let max = sampler.max();
     assert!(max <= FOLDER, "allocated {max} over {FOLDER}");
+    // Urgent pieces may start up to one blocking span past `W` (2.4) and the
+    // keeper's round is asynchronous: the read can end before it evicts.
+    until("the keeper brings it under W", || async {
+        w.stats().await.held_bytes.unwrap() <= W
+    })
+    .await;
     let s = w.stats().await;
-    assert!(s.held_bytes.unwrap() <= W);
     assert_eq!(
         s.readahead_bytes,
         Some(plan().ahead),
@@ -218,8 +223,13 @@ async fn a_window_without_punch_holds_its_budget_in_piece_files() {
     assert!(movie.is_dir(), "not piece files: {movie:?}");
     let pieces = std::fs::read_dir(&movie).unwrap().count() as u64;
     assert!(pieces * u64::from(PIECE) <= W, "{pieces} piece files kept");
+    // As above: the keeper's last round may still be on its way.
+    until("the keeper brings it under W", || async {
+        w.stats().await.held_bytes.unwrap() <= W
+    })
+    .await;
     let s = w.stats().await;
-    assert!(s.evict_rounds > 0 && s.held_bytes.unwrap() <= W);
+    assert!(s.evict_rounds > 0);
     let evicted = sync_log::under(&w.dir())
         .iter()
         .filter(|e| matches!(e, sync_log::Event::Punched { .. }))
