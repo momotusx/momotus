@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import app.marquee.core.AccountRules
 import app.marquee.core.client.CoreError
 import app.marquee.core.client.CoreLog
@@ -224,19 +225,22 @@ class EmailCode(
         submitting: Boolean,
     ) {
         CoreLog.w("email sign-in: ${code ?: "no answer"}")
-        val line = AccountRules.emailFieldError(code)
-        if (line != null) {
-            // The field clears first: whoever sees the words sees them over an empty field, never the old code.
-            if (stage == Stage.Code) this.code = ""
-            fieldError = line
-            said++
-            return
-        }
-        failure = AccountRules.emailFailure(code)
-        // Only an answer to the code ends its flow: a refused Send a new code leaves the code mailed before.
-        if (submitting && stage == Stage.Code && AccountRules.emailEnds(code)) {
-            ended = true
-            flow = null
+        // One snapshot: a reader on another thread never sees the words without the rest (a failure whose flow had
+        // not ended yet, the words over the old code).
+        Snapshot.withMutableSnapshot {
+            val line = AccountRules.emailFieldError(code)
+            if (line != null) {
+                if (stage == Stage.Code) this.code = ""
+                fieldError = line
+                said++
+                return@withMutableSnapshot
+            }
+            failure = AccountRules.emailFailure(code)
+            // Only an answer to the code ends its flow: a refused Send a new code leaves the code mailed before.
+            if (submitting && stage == Stage.Code && AccountRules.emailEnds(code)) {
+                ended = true
+                flow = null
+            }
         }
     }
 
