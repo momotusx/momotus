@@ -16,7 +16,7 @@ struct SignInScreen: View {
     let created: () -> Void
     /// The line under the heading.
     var lead: String?
-    /// From "I already use Momotus": the phone offers Use another device first.
+    /// From "I already use Douc": the phone offers Use another device first.
     var returning = false
     /// Escape on the first stage: first run's Back to Welcome (plans/first-screens.md 5); nil is Not now.
     var toWelcome: (() -> Void)?
@@ -173,7 +173,7 @@ struct SignInScreen: View {
                         .buttonStyle(PillButtonStyle())
                 }
             }
-            // From "I already use Momotus", the phone's other-device way comes first (one more press, counted).
+            // From "I already use Douc", the phone's other-device way comes first (one more press, counted).
             if returning, offersDevice { anotherDevice }
             ForEach(flow.providers, id: \.self) { id in providerButton(id) }
             if flow.offersEmail {
@@ -357,7 +357,7 @@ struct SignInScreen: View {
     /// The passkey's `user.name`: "<owner profile name> (Marquee)" (3.1).
     private var userName: String {
         let owner = profiles.snapshot?.profiles.first(where: \.isOwner)?.name ?? DeviceName.current
-        return "\(owner) (Momotus)"
+        return "\(owner) (Douc)"
     }
 }
 

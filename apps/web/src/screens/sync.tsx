@@ -1110,7 +1110,7 @@ function JoinForm(props: { kit: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      const n = name().trim() || "Momotus";
+      const n = name().trim() || "Douc";
       if (props.kit) await sync.recover(s, extra().trim(), n);
       else await sync.createAccount(s, n, extra().trim());
       sync.rememberJoin(s, n);

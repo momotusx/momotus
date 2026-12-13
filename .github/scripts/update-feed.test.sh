@@ -49,9 +49,12 @@ bash "$here/update-feed.sh" v0.5.1 "$tmp/b" "$tmp/f1.json" "$tmp/key.pem" >"$tmp
 assets "$tmp/c" 0.4.9 momotus-android-arm64-phone.apk momotus-webos-0.4.9.ipk
 bash "$here/update-feed.sh" v0.4.9 "$tmp/c" "$tmp/f2.json" "$tmp/key.pem" >"$tmp/f3.json"
 [ "$(body "$tmp/f3.json")" = "$(body "$tmp/f2.json")" ] || fail "an older tag changed the feed"
-assets "$tmp/d" 0.10.0 momotus-android-arm64-phone.apk
+assets "$tmp/d" 0.10.0 douc-android-arm64-phone.apk
 bash "$here/update-feed.sh" v0.10.0 "$tmp/d" "$tmp/f3.json" "$tmp/key.pem" >"$tmp/f4.json"
 [ "$(field "$tmp/f4.json" '."android-arm64".version')" = 0.10.0 ] || fail "0.10.0 did not replace 0.5.1"
+# A release named douc-* lands in the same role, under the old repository path every installed build accepts.
+[ "$(field "$tmp/f4.json" '."android-arm64".url')" = "https://github.com/momotusx/momotus/releases/download/v0.10.0/douc-android-arm64-phone.apk" ] ||
+  fail "douc asset url"
 
 # A previous feed that is not ours (here: the changed body) is refused, not signed again.
 if bash "$here/update-feed.sh" v0.6.0 "$tmp/a" "$tmp/bad.json" "$tmp/key.pem" >/dev/null 2>&1; then fail "merged into a feed with a bad signature"; fi

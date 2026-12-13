@@ -125,7 +125,7 @@ object UpdateFeed {
 /** When the updater may act (plans/auto-update.md section 1). */
 object UpdateRules {
     /**
-     * The install needs no press: API 31 and later, "Install unknown apps" allowed for Momotus, and no other package
+     * The install needs no press: API 31 and later, "Install unknown apps" allowed for Douc, and no other package
      * owns its updates. The system can still ask (its throttle, a later target floor): the session then reports that.
      */
     fun silent(

@@ -763,7 +763,7 @@ pub async fn browse(url: &str) -> String {
 }
 
 /// [browse], for a flow started with another return: the fragment of the
-/// redirect to `to_app` (`marquee://auth#` for a build from before the Momotus ids).
+/// redirect to `to_app` (`marquee://auth#` for a build from before the Douc ids).
 pub async fn browse_to(url: &str, to_app: &str) -> String {
     let browser = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())

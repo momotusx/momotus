@@ -342,7 +342,7 @@ async fn a_brokered_sign_in_makes_an_account_and_finds_it_again() {
     let links = phone.links().await;
     assert_eq!(links.len(), 1);
     assert_eq!(links[0].provider, "mock", "the route id, never the issuer");
-    // A build from before the Momotus ids starts with marquee://auth and is sent back there.
+    // A build from before the Douc ids starts with marquee://auth and is sent back there.
     relay.mock.next(Next::Pick("alice".into()));
     let old = start_brokered(&http(), &relay.url, "mock", "marquee://auth", false)
         .await
@@ -1974,11 +1974,8 @@ async fn an_email_sign_in_makes_an_account_and_keeps_no_address() {
         .unwrap();
     let (subject, text) = relay.mock.mail("alice.smith@example.org").expect("mailed");
     let code = relay.mock.code("alice.smith@example.org");
-    assert_eq!(
-        subject, "Your Momotus sign-in code",
-        "no code in the subject"
-    );
-    assert_eq!(relay.mock.last_sender(), "Momotus <noreply@example.org>");
+    assert_eq!(subject, "Your Douc sign-in code", "no code in the subject");
+    assert_eq!(relay.mock.last_sender(), "Douc <noreply@example.org>");
     assert!(!text.contains("http") && !subject.contains("http"));
     // The kept code is keyed and bound to its flow.
     let kept: Vec<u8> = relay

@@ -453,11 +453,11 @@ async fn a_title_that_cannot_load_says_why() {
     // `{}` is an empty answer only for a catalog: a meta has no empty form.
     assert_eq!(
         reason(&[meta_addon("{}").await]).await,
-        "Details for this title came in a form Momotus cannot read"
+        "Details for this title came in a form Douc cannot read"
     );
     assert_eq!(
         reason(&[meta_addon("not json").await]).await,
-        "Details for this title came in a form Momotus cannot read"
+        "Details for this title came in a form Douc cannot read"
     );
 }
 

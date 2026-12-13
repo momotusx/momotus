@@ -25,7 +25,7 @@ window.addEventListener(
 
 /** The tab's title. In Incognito it never names the page or the title (focus on each page's heading names the place). */
 export function setTitle(title: string) {
-  document.title = incognito() ? "Incognito · Momotus" : title;
+  document.title = incognito() ? "Incognito · Douc" : title;
 }
 
 const lifecycle = (event: string) => void op("lifecycle", { event }).catch(() => undefined);

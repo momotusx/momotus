@@ -445,7 +445,7 @@ private let sheet = over(29.0 / 255, 0.97, over(0, 0.62, 1))
     // P3.10: Import's Continue and Skip import go through one guarded finish.
     #expect(onboarding.contains("ImportScreen(core: core, finished: { Task { await finishImport() } }, skip: { Task { await finishImport() } })"))
     #expect(try body(of: "private func finishImport() async", in: onboarding).contains("guard !busy else { return }"))
-    // P3.12: Get started forgets "I already use Momotus".
+    // P3.12: Get started forgets "I already use Douc".
     #expect(onboarding.contains("returning = false\n                go(FirstRunRules.next(entry(.getStarted)))"))
     // P3.14: "Getting your profiles" holds still under Reduce Motion.
     #expect(try body(of: "private var gettingProfiles: some View", in: onboarding).contains("if reduceMotion { Glyph(\"clock\""))

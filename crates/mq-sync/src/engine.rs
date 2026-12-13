@@ -51,7 +51,7 @@ const FORK: &str = "fork";
 /// Roster changes other members made, kept until a round reports them.
 const ANNOUNCE: &str = "announce";
 
-/// Shape version of the register values Momotus writes (`Store::shapes`);
+/// Shape version of the register values Douc writes (`Store::shapes`);
 /// newer ones are skipped until the app updates.
 pub const SHAPES: u16 = 1;
 /// What this build can read. Raising it makes every device pull everything

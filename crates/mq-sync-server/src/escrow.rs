@@ -3,7 +3,7 @@
 //! gives it back after a completed sign-in for that account, so a new device
 //! joins with the sign-in alone. The operator can then open the account;
 //! that is the trade an app makes by running a relay with this flag.
-//! Momotus's relay runs without it.
+//! Douc's relay runs without it.
 //!
 //! The rules that keep a sign-in working:
 //! - no roster entry a device sends (`/v1/roster`, `/v1/roster/replay`)

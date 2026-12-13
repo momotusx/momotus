@@ -9,7 +9,7 @@ import app.marquee.core.client.CoreLog
  * the log only (the owner's rule: no status code, raw error or addon name on screen).
  */
 object ErrorCopy {
-    const val FAILED = "Momotus could not finish this. Try again in a moment."
+    const val FAILED = "Douc could not finish this. Try again in a moment."
     const val NETWORK = "It could not be reached. Check the connection, then try again."
     const val TIMEOUT = "It did not answer in time. Check the connection, then try again."
     const val NOT_FOUND = "It has nothing at this address."
@@ -18,13 +18,13 @@ object ErrorCopy {
     const val RATE_LIMITED = "It is busy; try again soon."
     const val SERVER_ERROR = "It had an error on its side."
     const val HTTP_ERROR = "It answered with an error."
-    const val UNREADABLE = "It sent something Momotus cannot read."
-    const val BLOCKED_ADDRESS = "It points to a private network address, which Momotus does not open."
+    const val UNREADABLE = "It sent something Douc cannot read."
+    const val BLOCKED_ADDRESS = "It points to a private network address, which Douc does not open."
     const val INVALID_URL = "That is not a web address."
     const val NOT_ADDON_LINK = "That is not an addon link. An addon link ends with /manifest.json."
     const val NOT_ADDON = "It answered, but not with an addon."
-    const val CORE_STOPPED = "Momotus stopped unexpectedly. Open it again to carry on."
-    const val CORE_NOT_STARTED = "Momotus could not start. Open it again to try once more."
+    const val CORE_STOPPED = "Douc stopped unexpectedly. Open it again to carry on."
+    const val CORE_NOT_STARTED = "Douc could not start. Open it again to try once more."
 
     /** The words by the core's `kind`, as the shared file keys them. */
     val byKind: Map<String, String> =

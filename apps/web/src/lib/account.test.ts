@@ -165,11 +165,11 @@ test("Home's one account card goes by priority", () => {
   expect(homeCard({ ...gone, profile: other })).toMatchObject({ kind: "gone", remove: false });
   const asked = homeCard({ ...gone, deletion: { dueMs: 1, provider: "google" } });
   expect(asked).toMatchObject({ kind: "deletion", provider: "google" });
-  expect(asked?.text).toBe("Someone signed in with your Google account and asked to delete your Momotus account on 28 Oct. Not you? Cancel, and turn off Google sign-in.");
+  expect(asked?.text).toBe("Someone signed in with your Google account and asked to delete your Douc account on 28 Oct. Not you? Cancel, and turn off Google sign-in.");
   expect(homeCard({ ...gone, deletion: { dueMs: 1, provider: null } })?.text).toBe("Your account will be deleted on 28 Oct.");
   // Email has its own words: it is an address, not an account (plans/accounts-email.md 4).
   expect(homeCard({ ...gone, deletion: { dueMs: 1, provider: "email" } })?.text).toBe(
-    "Someone signed in with your email address and asked to delete your Momotus account on 28 Oct. Not you? Cancel, and turn off email sign-in.",
+    "Someone signed in with your email address and asked to delete your Douc account on 28 Oct. Not you? Cancel, and turn off email sign-in.",
   );
   expect(cancelUnlink("email")).toBe("Cancel and turn off email sign-in");
   expect(cancelUnlink("google")).toBe("Cancel and turn off Google sign-in");
@@ -203,7 +203,7 @@ test("every sign-in failure has its words and buttons, and a cancel says nothing
   expect(kinds("ticketExpired")).toEqual(["retry"]);
   expect(signInFailure("signupLimit", "apple")?.text).toContain("This Apple Account has made several");
   expect(kinds("signupLimit")).toEqual(["other"]);
-  expect(signInFailure("linkedElsewhere", "mock")?.text).toBe("This mock sign-in already signs in to another Momotus account.");
+  expect(signInFailure("linkedElsewhere", "mock")?.text).toBe("This mock sign-in already signs in to another Douc account.");
   expect(labels("linkedElsewhere")).toEqual(["Use it for this account instead", "Cancel"]);
   expect(kinds("linkedElsewhere")).toEqual(["move", "cancel"]);
   expect(labels("unreachable")).toEqual(["Try again", "Not now"]);
@@ -246,7 +246,7 @@ test("email is never a provider button: its own row, named Email in links", () =
   expect(providerOrder(["email"])).toEqual([]);
   expect(continueWithEmail).toBe("Continue with email");
   expect(providerName("email")).toBe("Email");
-  expect(signInFailure("signupLimit", "email")?.text).toBe("This email address has made several Momotus accounts lately. Try again later or use another way.");
+  expect(signInFailure("signupLimit", "email")?.text).toBe("This email address has made several Douc accounts lately. Try again later or use another way.");
 });
 
 test("each email answer takes the answers table's words and buttons", () => {

@@ -23,7 +23,7 @@ settings:
     # Sparkle compares CFBundleVersion: the release's version, so it rises with every release.
     CURRENT_PROJECT_VERSION: $(MARKETING_VERSION)
     GENERATE_INFOPLIST_FILE: YES
-    INFOPLIST_KEY_CFBundleDisplayName: Momotus
+    INFOPLIST_KEY_CFBundleDisplayName: Douc
     # Local and simulator runs only: ad hoc signing, no team.
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
@@ -147,7 +147,7 @@ targetTemplates:
     settings:
       base:
         # The name people see (the .app, the Mac menu bar); the Swift module keeps its own.
-        PRODUCT_NAME: Momotus
+        PRODUCT_NAME: Douc
         PRODUCT_MODULE_NAME: Marquee
         PRODUCT_BUNDLE_IDENTIFIER: $(MARQUEE_APP_ID)
         # Brand.xcassets (design/logo); tvOS names its icon stack instead.

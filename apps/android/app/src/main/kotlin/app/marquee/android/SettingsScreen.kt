@@ -1479,12 +1479,12 @@ private fun About() {
                 Modifier.padding(bottom = Marquee.space.xs),
                 spoken = false,
             )
-            MqText("Momotus ${version.orEmpty()}", role = TextRole.Headline, weight = FontWeight.Bold)
+            MqText("Douc ${version.orEmpty()}", role = TextRole.Headline, weight = FontWeight.Bold)
             UpdateRow()
             MqText(
-                "Copyright 2026 the Momotus authors. Momotus is free software under the GNU Affero General " +
+                "Copyright 2026 the Douc authors. Douc is free software under the GNU Affero General " +
                     "Public License, version 3 or later, and comes with no warranty. " +
-                    "Licence and source code: github.com/momotusx/momotus",
+                    "Licence and source code: github.com/douc-tv/douc",
                 role = TextRole.Caption,
                 color = Marquee.colors.muted,
             )

@@ -426,7 +426,7 @@ internal fun SheetLink(
 
 /**
  * Welcome (3.2): the lockup, the line, the lead and the two ways in over the drifting wall, on a ramp into black; the
- * Pause motion toggle at the top right. [onAlreadyUse] null: no sync server, no "I already use Momotus". TV centers a
+ * Pause motion toggle at the top right. [onAlreadyUse] null: no sync server, no "I already use Douc". TV centers a
  * 760 block with the buttons in a row, Get started focused.
  */
 @Composable
@@ -706,7 +706,7 @@ internal class SetupChips(
 }
 
 /**
- * The one-page setup (3.5): Bring anything from Stremio?, How should Momotus pick what to play?, Subtitles start in;
+ * The one-page setup (3.5): Bring anything from Stremio?, How should Douc pick what to play?, Subtitles start in;
  * every answer pre-chosen, so Start watching alone finishes first run (TV focuses it). Skip at the top right, the
  * sources line with Review left of Start watching. A failure names its part with Try again and keeps every answer.
  */

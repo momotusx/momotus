@@ -62,7 +62,7 @@ sealed interface Route : NavKey {
 
     /**
      * A phone's sign-in (plans/accounts.md 4.1): the providers, Other ways, Not now. [firstRun] from first run; else
-     * from Account or a scan asked for before this device had an account. [returning]: from "I already use Momotus",
+     * from Account or a scan asked for before this device had an account. [returning]: from "I already use Douc",
      * another device's way first (plans/first-screens.md 3.3).
      */
     @Serializable

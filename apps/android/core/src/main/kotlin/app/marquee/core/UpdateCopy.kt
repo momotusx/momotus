@@ -15,10 +15,10 @@ object UpdateCopy {
     ) = if (percent == null) "Downloading $version" else "Downloading $version, $percent%"
 
     /** No press needed: it goes in when the user leaves the app. */
-    fun leaving(version: String) = "$version installs when you leave Momotus."
+    fun leaving(version: String) = "$version installs when you leave Douc."
 
     /** A press is needed: the system asks, and the app closes. */
-    fun ready(version: String) = "Version $version is ready. Momotus closes to install it."
+    fun ready(version: String) = "Version $version is ready. Douc closes to install it."
 
     /** Home's quiet line while an update waits for a press. */
     fun home(version: String) = "Version $version is ready to install in Settings."

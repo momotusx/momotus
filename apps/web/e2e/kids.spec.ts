@@ -91,7 +91,7 @@ test("desktop: a kids profile made, filled, watched as the kid, left with the PI
   await page.locator('[data-f="pedit:name"]').fill("Kid");
   await kidsSwitch.click();
   await expect(kidsSwitch).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByText("Videos come from your addons. Momotus checks titles and names, not what is inside a file.")).toBeVisible();
+  await expect(page.getByText("Videos come from your addons. Douc checks titles and names, not what is inside a file.")).toBeVisible();
   await shot(page, "add-desktop");
   await page.locator('[data-f="pedit:save"]').click();
   await expect(page).toHaveURL(/\/profiles\/manage/);

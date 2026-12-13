@@ -3,7 +3,7 @@ import Sparkle
 import SwiftUI
 
 /// The Mac's self-update (plans/auto-update.md section 3): Sparkle reads the appcast on the `updates` release,
-/// downloads in the background and installs when Momotus quits. Nothing pops up on its own: a waiting update
+/// downloads in the background and installs when Douc quits. Nothing pops up on its own: a waiting update
 /// shows in About, with Restart to install it now. Only a build with a feed (MarqueeUpdateFeed, set by
 /// release-mac.sh) checks; local builds, deliveries and walks have none.
 @MainActor @Observable
@@ -11,7 +11,7 @@ import SwiftUI
 final class MacUpdater: NSObject, @preconcurrency SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDelegate {
     static let shared = MacUpdater()
 
-    /// The version that installs when Momotus quits, once Sparkle has it ready.
+    /// The version that installs when Douc quits, once Sparkle has it ready.
     private(set) var ready: String?
     private var installNow: (() -> Void)?
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
@@ -32,7 +32,7 @@ final class MacUpdater: NSObject, @preconcurrency SPUUpdaterDelegate, @preconcur
     /// The menu's and About's check: Sparkle's own window says what it found.
     func check() { controller?.checkForUpdates(nil) }
 
-    /// Restart: installs the waiting update and opens Momotus again.
+    /// Restart: installs the waiting update and opens Douc again.
     func restart() { installNow?() }
 
     // MARK: SPUUpdaterDelegate

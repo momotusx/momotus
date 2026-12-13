@@ -430,7 +430,7 @@ class AccountSignIn(
             step = Step.New
         }
 
-    /** Create your Momotus account: with the ticket a sign-in brought, else the network's sign-up; then its passkey. */
+    /** Create your Douc account: with the ticket a sign-in brought, else the network's sign-up; then its passkey. */
     fun create() =
         if (held != null) {
             withTicket { h -> createWith(h, move = false) }

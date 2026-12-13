@@ -22,7 +22,7 @@ object TraktCopy {
     const val CONNECTED_SHARED = "Connected for your account as {user}"
     const val CONNECTED_NO_USER = "Connected to Trakt"
     const val FAILING =
-        "Trakt has not answered since {time}: {reason}. Momotus keeps trying, and nothing waiting here is " +
+        "Trakt has not answered since {time}: {reason}. Douc keeps trying, and nothing waiting here is " +
             "lost."
     const val RECONNECT = "Trakt needs you to sign in again ({reason}). Until then nothing is sent or brought in."
     const val OFF = "Not connected."
@@ -31,7 +31,7 @@ object TraktCopy {
             "does not reach Trakt."
     const val LINKING = "Connecting this device to Trakt. It takes one sync."
     const val OFF_EVERYWHERE = "Trakt was disconnected on every device of your account."
-    const val NOT_CONFIGURED = "Trakt is not set up in this build of Momotus, so nothing is sent to Trakt."
+    const val NOT_CONFIGURED = "Trakt is not set up in this build of Douc, so nothing is sent to Trakt."
     const val CONNECT = "Connect Trakt"
     const val SIGN_IN_AGAIN = "Sign in again"
     const val SIGN_IN_HERE = "Sign in on this device"
@@ -74,7 +74,7 @@ object TraktCopy {
         "Kept for this session only: this device could not store the sign-in. Sign in again after the app " +
             "restarts."
     const val UNMAPPED_TITLE = "Not matched"
-    const val UNMAPPED_LEDE = "Trakt and Momotus could not agree on these, so they are not sent or brought in."
+    const val UNMAPPED_LEDE = "Trakt and Douc could not agree on these, so they are not sent or brought in."
     const val PLAYER_ON = "Trakt: this play is recorded"
     const val PLAYER_UNMAPPED = "Trakt: this title could not be matched, so this play is not recorded"
     const val PLAYER_THIS_DEVICE_OFF = "Trakt: this device is not signed in, so this play is not recorded"
@@ -149,7 +149,7 @@ object TraktCopy {
             else -> null
         }
 
-    /** In a Momotus account the connection is the account's: signing out disconnects every device. */
+    /** In a Douc account the connection is the account's: signing out disconnects every device. */
     fun signOut(shared: Boolean) = if (shared) SIGN_OUT_SHARED else SIGN_OUT
 
     fun signOutAsk(shared: Boolean) = if (shared) SIGN_OUT_SHARED_ASK else SIGN_OUT_ASK

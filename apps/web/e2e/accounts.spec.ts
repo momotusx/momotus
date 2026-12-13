@@ -275,9 +275,9 @@ async function deletionByEmail(browser: Browser, address: string) {
   await expect(page.locator("#said")).toHaveText("That code isn't right. Check the email and try again.");
   await page.locator("#code").fill(`${code.slice(0, 3)} ${code.slice(3)}`);
   await page.locator("#take").click();
-  await expect(page.locator("#said")).toHaveText(/^Delete your Momotus account\?/);
+  await expect(page.locator("#said")).toHaveText(/^Delete your Douc account\?/);
   await page.locator("#confirm").click();
-  await expect(page.locator("#said")).toHaveText(/^Your Momotus account will be deleted on /);
+  await expect(page.locator("#said")).toHaveText(/^Your Douc account will be deleted on /);
   // The verifier lived in the page's memory only.
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
   await context.close();
@@ -359,7 +359,7 @@ test.describe.serial("accounts on the web", () => {
     await expect(mail).toHaveURL(/\/sign-in\/email\?stage=code&from=welcome$/);
     await expect(mail.locator("h1")).toHaveText("Enter the code");
     await expect(mail.locator(".lead")).toHaveText(`We sent a 6-digit code to ${SAM}. It works for 10 minutes.`);
-    await expect(mail.getByText("It can take a minute. Look for a mail from Momotus, and check your spam folder.")).toBeVisible();
+    await expect(mail.getByText("It can take a minute. Look for a mail from Douc, and check your spam folder.")).toBeVisible();
     const field = mail.locator('[data-f="signin:email:code"]');
     await expect(field).toBeFocused();
     await expect(field).toHaveAttribute("inputmode", "numeric");
@@ -401,7 +401,7 @@ test.describe.serial("accounts on the web", () => {
     // sends the same code again (the flow kept).
     failNext(P.d, "emailSignIn");
     await field.fill(`${code.slice(0, 3)} ${code.slice(3)}`);
-    await expect(mail.locator(".sign-in-failure .st")).toHaveText("Momotus can't reach its sync service right now.");
+    await expect(mail.locator(".sign-in-failure .st")).toHaveText("Douc can't reach its sync service right now.");
     await expect(mail.locator(".sign-in-failure .btn")).toHaveText(["Try again", "Not now"]);
     await expect(field).toHaveValue(code);
     expect(codeTries(P.d)).toBe(2);
@@ -522,7 +522,7 @@ test.describe.serial("accounts on the web", () => {
     await closed.getByText("Sign in as alice").waitFor();
     await closed.close();
     await desk.evaluate(() => dispatchEvent(new Event("focus")));
-    await expect(section.locator(".sign-in-failure .st")).toHaveText("Apple did not confirm, so your Apple Account may still list Momotus.");
+    await expect(section.locator(".sign-in-failure .st")).toHaveText("Apple did not confirm, so your Apple Account may still list Douc.");
     await expect(rows).toHaveCount(2);
     await section.locator('[data-f="sync:identity:anyway"]').click();
     await expect(rows).toHaveCount(1);
@@ -632,7 +632,7 @@ test.describe.serial("accounts on the web", () => {
     await go(tv, "/sign-in/email");
     await expect(tv).toHaveURL(/\/sign-in$/);
     await go(tv, "/welcome?step=login");
-    await expect(tv.locator(".sheet.tv h1")).toHaveText("Sign in to Momotus");
+    await expect(tv.locator(".sheet.tv h1")).toHaveText("Sign in to Douc");
     await expect(tv.locator(".tvl ol li")).toHaveCount(3);
     await expect(tv.locator(".qrbox svg")).toBeVisible();
     await expect(tv.locator(".qrbox svg")).toHaveAttribute("aria-label", "QR code. Scan it with your phone's camera to sign in.");
@@ -662,7 +662,7 @@ test.describe.serial("accounts on the web", () => {
     await providerPage(phone, "signin:mock", "alice");
     await expect(phone).toHaveURL(/\/sign-in\/found\?from=welcome$/);
     await expect(phone.locator(".sheet .sub")).toHaveText(
-      "This sign-in already has a Momotus account. Scan this code with your phone, where Momotus is signed in, to add this browser.",
+      "This sign-in already has a Douc account. Scan this code with your phone, where Douc is signed in, to add this browser.",
     );
     await expect(phone.locator(".qrbox svg")).toBeVisible();
     await expect(phone.locator('[data-f="signin:found-kit"]')).toHaveText("Use a recovery kit");
@@ -683,7 +683,7 @@ test.describe.serial("accounts on the web", () => {
     await go(tv, "/");
     const card = tv.locator(".account-card");
     await expect(card).toHaveAttribute("data-card", "announcement");
-    await expect(card).toContainText("A new device joined: Momotus phone.");
+    await expect(card).toContainText("A new device joined: Douc phone.");
     // Its place: an urgent alert comes first on Home, above the hero, whole on the first screen (the owner,
     // 2026-11-02; plans/design-v3-phase2-web.md, the account card). e2e/account-alerts.spec.ts checks every form.
     expect(await card.evaluate((el) => el.classList.contains("urgent") && el.parentElement?.firstElementChild === el)).toBe(true);
@@ -705,7 +705,7 @@ test.describe.serial("accounts on the web", () => {
     await go(tv, "/");
     const card = tv.locator(".account-card");
     await expect(card).toHaveAttribute("data-card", "deletion");
-    await expect(card).toContainText("Someone signed in with your mock account and asked to delete your Momotus account on");
+    await expect(card).toContainText("Someone signed in with your mock account and asked to delete your Douc account on");
     await expect(card.locator(".btn")).toHaveText(["Cancel deletion", "Cancel and turn off mock sign-in"]);
     await shot(tv, "accounts-deletion-tv");
     // Any profile cancels (D16); the card goes once the round says so.
@@ -731,7 +731,7 @@ test.describe.serial("accounts on the web", () => {
     await syncNow(desk);
     await go(desk, "/");
     await expect(deskCard).toHaveAttribute("data-card", "deletion");
-    await expect(deskCard).toContainText("Someone signed in with your email address and asked to delete your Momotus account on");
+    await expect(deskCard).toContainText("Someone signed in with your email address and asked to delete your Douc account on");
     await expect(cancelUnlink).toHaveText("Cancel and turn off email sign-in");
     await cancelUnlink.click();
     await expect(deskCard).toHaveCount(0);
@@ -744,7 +744,7 @@ test.describe.serial("accounts on the web", () => {
     await desk.locator('[data-f="sync:delete"]').click();
     const [revoke] = await Promise.all([desk.waitForEvent("popup"), desk.locator('[data-f="sync:delete-confirm"]').click()]);
     await revoke.getByText("Sign in as alice").click();
-    await expect(desk.getByText("Your Momotus account was deleted. Your library stays on this device.")).toBeVisible();
+    await expect(desk.getByText("Your Douc account was deleted. Your library stays on this device.")).toBeVisible();
     expect(asked.filter((a) => a.port === P.a && a.op === "deleteAccount").at(-1)?.fields).toContain("receipt");
 
     // The TV hears it at its next call to the sync service: Account's own reads, or Sync now.
@@ -815,7 +815,7 @@ test.describe.serial("accounts on the web", () => {
     await mail.locator('[data-f="signin:email:code"]').fill(codeIn(await mailText(SAM)));
     await expect(mail).toHaveURL(/\/sign-in\/found$/);
     await expect(mail.locator(".sheet .sub")).toHaveText(
-      "This sign-in already has a Momotus account. Scan this code with your phone, where Momotus is signed in, to add this browser.",
+      "This sign-in already has a Douc account. Scan this code with your phone, where Douc is signed in, to add this browser.",
     );
     // Back to the code stage of a code already used: no dead field, the address stage instead.
     await mail.goBack();

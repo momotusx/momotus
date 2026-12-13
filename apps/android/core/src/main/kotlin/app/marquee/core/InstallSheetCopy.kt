@@ -11,7 +11,7 @@ object InstallSheetCopy {
     const val FROM = "From {host}"
     const val ADDS = "Adds {what}."
     const val ADDS_FOR = "Adds {what} for {kinds}."
-    const val NOTE = "It comes from a third party. Momotus does not check it."
+    const val NOTE = "It comes from a third party. Douc does not check it."
     const val INSTALL = "Install"
     const val CANCEL = "Cancel"
     const val CHECKING = "Checking"

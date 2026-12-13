@@ -15,8 +15,8 @@ class SubtitleNoteWordsTest {
         assertEquals(
             listOf(
                 "A subtitle source did not answer. Try its subtitles again in a moment.",
-                "A subtitle source is turning requests away. Momotus will try again in a few minutes.",
-                "A subtitle source changed its pages, so Momotus cannot read them. An update will fix this.",
+                "A subtitle source is turning requests away. Douc will try again in a few minutes.",
+                "A subtitle source changed its pages, so Douc cannot read them. An update will fix this.",
                 "This subtitle could not be read.",
                 "Some subtitles did not load.",
             ),
@@ -35,7 +35,7 @@ class SubtitleNoteWordsTest {
         val notes = listOf(note(SubtitleProblem.Blocked), SubtitleNote("SubSense", SubtitleProblem.Unreachable))
         assertEquals(
             "Still asking subtitle addons\n" +
-                "A subtitle source is turning requests away. Momotus will try again in a few minutes.\n" +
+                "A subtitle source is turning requests away. Douc will try again in a few minutes.\n" +
                 "A subtitle source did not answer. Try its subtitles again in a moment.",
             subtitlePanelNote(pending = true, notes = notes),
         )
@@ -44,7 +44,7 @@ class SubtitleNoteWordsTest {
         val said = subtitlePanelNote(pending = false, notes = alike).orEmpty()
         assertEquals(
             listOf(
-                "A subtitle source is turning requests away. Momotus will try again in a few minutes.",
+                "A subtitle source is turning requests away. Douc will try again in a few minutes.",
                 "A subtitle source did not answer. Try its subtitles again in a moment.",
             ),
             said.lines(),

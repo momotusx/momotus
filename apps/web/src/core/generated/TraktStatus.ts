@@ -19,7 +19,7 @@ unmapped: Array<TraktUnmapped>, importing: TraktImporting | null,
  */
 record: unknown,
 /**
- * The connection is the Momotus account's: every device of it uses it.
+ * The connection is the Douc account's: every device of it uses it.
  */
 shared: boolean,
 /**

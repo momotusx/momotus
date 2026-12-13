@@ -129,7 +129,7 @@ impl Mock {
 
 fn api(hosts: Hosts) -> Api {
     let http = HttpClient::new(ClientConfig::default()).unwrap();
-    Api::new(http, hosts, "client-1", "Momotus/test")
+    Api::new(http, hosts, "client-1", "Douc/test")
 }
 
 fn tokens_body(access: &str, refresh: &str) -> String {
@@ -199,7 +199,7 @@ async fn device_flow_waits_slows_down_and_gets_tokens() {
     assert!(sent[0].body.contains(r#""code":"dc""#));
     assert!(sent.iter().all(|s| !s.body.contains("client_secret")));
     assert!(sent[0].head.contains("trakt-api-key: client-1"));
-    assert!(sent[0].head.contains("user-agent: momotus/test"));
+    assert!(sent[0].head.contains("user-agent: douc/test"));
 }
 
 #[tokio::test]
@@ -507,7 +507,7 @@ async fn live_unknown_app_is_refused_not_transient() {
         http,
         Hosts::default(),
         "marquee-unknown-client",
-        "Momotus/test",
+        "Douc/test",
     );
     let started = std::time::Instant::now();
     let answer = api
@@ -785,7 +785,7 @@ async fn an_adopted_record_on_a_clock_ten_minutes_behind_is_not_dead() {
     assert_eq!(auth.status().await, Ok(()));
 }
 
-/// A chain shared by the Momotus account is never refreshed by a call: an
+/// A chain shared by the Douc account is never refreshed by a call: an
 /// aging token goes out as it is, a 401 waits (`Reconnect`, no refresh), and
 /// a newer revision of the same chain from the account makes it usable again
 /// at the same connection.

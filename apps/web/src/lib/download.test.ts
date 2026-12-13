@@ -58,7 +58,7 @@ test("a waiting download says its reason; only Wi-Fi and Low Data offer mobile d
     ["space", ["clock", "Waiting", ["cancel"], null]],
     ["network", ["wifiOff", "Waiting for a connection", ["cancel"], "It goes on by itself when the connection comes back."]],
     ["playing", ["clock", "Paused while you watch", ["cancel"], "It goes on by itself when playback ends."]],
-    ["app", ["clock", "Opens again when you return to Momotus", ["cancel"], null]],
+    ["app", ["clock", "Opens again when you return to Douc", ["cancel"], null]],
   ];
   for (const [reason, want] of cases) {
     const c = downloadControl(badge("waiting", reason, 0.2));

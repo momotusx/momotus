@@ -151,9 +151,9 @@ internal fun Context.deviceName(tv: Boolean): String =
             Settings.Global
                 .getString(contentResolver, Settings.Global.DEVICE_NAME)
                 ?.trim()
-                ?.ifEmpty { null } ?: "Momotus TV"
+                ?.ifEmpty { null } ?: "Douc TV"
         } else {
-            Build.MODEL?.trim()?.ifEmpty { null } ?: "Momotus phone"
+            Build.MODEL?.trim()?.ifEmpty { null } ?: "Douc phone"
         }
 
 private fun clock(ms: Long) = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
@@ -1208,7 +1208,7 @@ fun SyncJoinScreen(
             return
         }
         replacing = false
-        val n = name.trim().ifEmpty { "Momotus" }
+        val n = name.trim().ifEmpty { "Douc" }
         // No screen lock here: typing the kit is the proof, and a device that has not joined has nothing to guard.
         scope.launch { join(s, n) }
     }
@@ -1255,7 +1255,7 @@ fun SyncJoinScreen(
                     name,
                     { name = it },
                     label = SyncCopy.DEVICE,
-                    placeholder = "Momotus",
+                    placeholder = "Douc",
                     modifier = if (kit) Modifier else Modifier.focusRequester(first),
                 )
             }
@@ -2207,7 +2207,7 @@ fun PairingScreen(
         // An address with a user name or password is never kept or sent.
         badAddress = s.isNotEmpty() && !SyncRules.plainAddress(s)
         if (s.isNotEmpty() && !badAddress) {
-            val n = name.trim().ifEmpty { "Momotus" }
+            val n = name.trim().ifEmpty { "Douc" }
             context.rememberJoin(s, n)
             holder.start(s, n)
         }
@@ -2271,7 +2271,7 @@ fun PairingScreen(
                         }
                         if (badAddress) Note(SyncCopy.BAD_ADDRESS, failed = true, side = 0.dp)
                         Labeled(SyncCopy.DEVICE) {
-                            MqTextField(name, { name = it }, label = SyncCopy.DEVICE, placeholder = "Momotus")
+                            MqTextField(name, { name = it }, label = SyncCopy.DEVICE, placeholder = "Douc")
                         }
                         PrimaryButton("Show a code", begin, icon = Icons.QrCode, enabled = server.isNotBlank())
                     }

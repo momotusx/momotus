@@ -82,7 +82,7 @@ export function pluginFixture(url: string): Kept | null {
       url,
       status: 200,
       headers: { "content-type": "text/html" },
-      body: Buffer.from(`<html><body><a href="${LISTED_REPO}">Momotus test plugins</a> <a href="https://${PLUGIN_HOST}/repo/manifest.json">elsewhere</a></body></html>`).toString("base64"),
+      body: Buffer.from(`<html><body><a href="${LISTED_REPO}">Douc test plugins</a> <a href="https://${PLUGIN_HOST}/repo/manifest.json">elsewhere</a></body></html>`).toString("base64"),
     };
   if (asked.hostname === "raw.githubusercontent.com" && asked.pathname.startsWith("/momotus-e2e/fixture-plugins/main/")) {
     const file = asked.pathname.slice("/momotus-e2e/fixture-plugins/main".length);

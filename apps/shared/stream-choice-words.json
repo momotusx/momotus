@@ -58,7 +58,7 @@
       "tone": "warn",
       "text": "Large file",
       "textChosen": "Larger than the size you chose",
-      "details": ["{size}; Momotus prefers files up to {limit}"]
+      "details": ["{size}; Douc prefers files up to {limit}"]
     },
     "few": {
       "tone": "warn",
@@ -221,28 +221,28 @@
     },
     "subtitleNotes": {
       "unreachable": "A subtitle source did not answer. Try its subtitles again in a moment.",
-      "blocked": "A subtitle source is turning requests away. Momotus will try again in a few minutes.",
-      "changed": "A subtitle source changed its pages, so Momotus cannot read them. An update will fix this.",
+      "blocked": "A subtitle source is turning requests away. Douc will try again in a few minutes.",
+      "changed": "A subtitle source changed its pages, so Douc cannot read them. An update will fix this.",
       "trackFailed": "This subtitle could not be read.",
       "other": "Some subtitles did not load."
     }
   },
   "learned": {
     "size": {
-      "up": "On {device} you often picked bigger files, so Momotus now picks files up to {limit}.",
-      "down": "On {device} you often picked smaller files, so Momotus now picks files up to {limit}."
+      "up": "On {device} you often picked bigger files, so Douc now picks files up to {limit}.",
+      "down": "On {device} you often picked smaller files, so Douc now picks files up to {limit}."
     },
     "height": {
-      "up": "On {device} you often picked sharper versions, so Momotus now picks up to {height}.",
-      "down": "On {device} you often picked lower resolutions, so Momotus now picks up to {height}."
+      "up": "On {device} you often picked sharper versions, so Douc now picks up to {height}.",
+      "down": "On {device} you often picked lower resolutions, so Douc now picks up to {height}."
     },
     "ready": {
-      "up": "On {device} you often picked files ready on your streaming service, so Momotus now prefers them.",
-      "down": "On {device} you often picked torrents over ready files, so Momotus now treats them like the rest."
+      "up": "On {device} you often picked files ready on your streaming service, so Douc now prefers them.",
+      "down": "On {device} you often picked torrents over ready files, so Douc now treats them like the rest."
     },
     "hdr": {
-      "up": "On {device} you often picked HDR versions, so Momotus now prefers HDR.",
-      "down": "On {device} you often picked versions without HDR, so Momotus now leaves HDR off."
+      "up": "On {device} you often picked HDR versions, so Douc now prefers HDR.",
+      "down": "On {device} you often picked versions without HDR, so Douc now leaves HDR off."
     },
     "undo": "Undo",
     "settingsLines": {
@@ -271,7 +271,7 @@
     }
   },
   "question": {
-    "title": "How should Momotus pick what to play?",
+    "title": "How should Douc pick what to play?",
     "lead": "You can change this later in Settings, under Stream choice.",
     "fast": {
       "label": "Start fast",
@@ -296,7 +296,7 @@
   },
   "settings": {
     "title": "Stream choice",
-    "lede": "How Momotus picks the version to play. Every version stays in the list, so you can always pick another.",
+    "lede": "How Douc picks the version to play. Every version stays in the list, so you can always pick another.",
     "summary": "{size}, shared by at least {people}",
     "size": {
       "label": "File size",

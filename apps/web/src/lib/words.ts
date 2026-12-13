@@ -163,7 +163,7 @@ export function plainAddress(url: string): boolean {
 /** A pasted link whose settings carry a sign-in (`tokenInLink`). */
 /** Where an addon runs, shown instead of its host: the core reads a
  * built-in source itself (`AddonInfo.builtIn`). */
-export const addonHost = (a: { builtIn: boolean; host: string }) => (a.builtIn ? "Built into Momotus, runs on this device" : a.host);
+export const addonHost = (a: { builtIn: boolean; host: string }) => (a.builtIn ? "Built into Douc, runs on this device" : a.host);
 
 /** Settings' Addons row: how many are installed and how many of the ones on find streams. No addon is named where a
  * viewer browses, so the line counts and never lists names. */
@@ -235,7 +235,7 @@ export const findAddons = {
   lede: "Most of these add subtitles and catalogs. Sources usually come as a link from the addon's own website.",
   community: "Community addons are made by other people. They see what you open in them, and their catalogs show on Home on all your devices.",
   configureHelp: "Set it up on its website, copy the link it gives you, then paste it here.",
-  configureTv: "Set it up on its website, then add the link in Momotus on your phone or computer. With sync on, it follows you here.",
+  configureTv: "Set it up on its website, then add the link in Douc on your phone or computer. With sync on, it follows you here.",
   pasteLink: "Paste a link",
   listLabel: "List",
   official: "Official",
@@ -308,7 +308,7 @@ export const syncWords = {
   recovering: "Joining",
   wrongKit: "The sync server does not know this kit. Check the letters and try again.",
   alreadyJoined: "This device already syncs. To join another account, stop syncing here first.",
-  plainLink: "Sync is off on this page: its link to Momotus's core is not encrypted. Open Momotus on the computer that runs the core, or use the app.",
+  plainLink: "Sync is off on this page: its link to Douc's core is not encrypted. Open Douc on the computer that runs the core, or use the app.",
   syncNow: "Sync now",
   syncing: "Syncing",
   notSynced: "Not synced yet",
@@ -350,7 +350,7 @@ export const syncWords = {
   deleteButton: "Delete account",
   deleteAsk: "Your profiles, library, progress and settings are deleted from the sync service. This device keeps its own copy.",
   deleting: "Deleting",
-  accountGone: "Your Momotus account was deleted. Your library stays on this device.",
+  accountGone: "Your Douc account was deleted. Your library stays on this device.",
   ok: "OK",
   // A different device list on the server
   useServer: "Compare device lists",
@@ -392,12 +392,12 @@ export const syncWords = {
   kitLede: "A recovery kit gets your account back when you have none of your devices. Anyone who has it can join your account, so keep it somewhere private, like a password manager.",
   kitFirst: "Your account is ready. Make its recovery kit now: without one, losing this device means losing what it syncs.",
   later: "Later",
-  kitOnce: "Momotus shows the kit once and keeps no copy.",
+  kitOnce: "Douc shows the kit once and keeps no copy.",
   makeKit: "Make the kit",
   makingKit: "Making the kit",
   kitShown: "Your recovery kit",
   kitWarning: "Save it now. It is not shown again, and anyone who has it can join your account.",
-  kitClipboard: "The kit is on your clipboard. Paste it into your password manager now: Momotus empties the clipboard when you leave this page.",
+  kitClipboard: "The kit is on your clipboard. Paste it into your password manager now: Douc empties the clipboard when you leave this page.",
   copyKit: "Copy",
   savedKit: "I saved it",
   // Remove and report lost
@@ -586,7 +586,7 @@ export function reportNotes(r: Facts): string[] {
   if (r.refused > 0)
     notes.push(`${r.refused === 1 ? "1 edit" : `${r.refused} edits`} from this device could not be sent: the sync server does not take ${r.refused === 1 ? "it" : "them"}, so ${r.refused === 1 ? "it stays" : "they stay"} on this device only.`);
   if (r.unreadable > 0) notes.push(`${r.unreadable === 1 ? "1 change from another device" : `${r.unreadable} changes from other devices`} could not be read and ${r.unreadable === 1 ? "was" : "were"} skipped.`);
-  if (r.newer > 0) notes.push(`${r.newer === 1 ? "1 change comes" : `${r.newer} changes come`} from a newer version of Momotus. Update Momotus here to see ${r.newer === 1 ? "it" : "them"}.`);
+  if (r.newer > 0) notes.push(`${r.newer === 1 ? "1 change comes" : `${r.newer} changes come`} from a newer version of Douc. Update Douc here to see ${r.newer === 1 ? "it" : "them"}.`);
   const gap = Math.abs(r.clockGapMs);
   if (gap > 600_000) {
     const minutes = Math.round(gap / 60_000);
@@ -611,7 +611,7 @@ export function failedSince(refused: number, unreadable: number, newer = 0): str
   const parts = [
     refused ? `${count(refused, "edit", "edits")} from this device could not be sent and stay${refused === 1 ? "s" : ""} here only` : "",
     unreadable ? `${count(unreadable, "change", "changes")} from other devices could not be read` : "",
-    newer ? `${count(newer, "change", "changes")} from a newer version of Momotus wait${newer === 1 ? "s" : ""} for an update here` : "",
+    newer ? `${count(newer, "change", "changes")} from a newer version of Douc wait${newer === 1 ? "s" : ""} for an update here` : "",
   ].filter(Boolean);
   return parts.length ? `Since this device joined, ${parts.join(", and ")}.` : null;
 }
@@ -943,7 +943,7 @@ export function kindBest(kind: SourceKind, kinds: KindChip[]) {
 export const kidsCopy = {
   switchLabel: "Kids profile",
   switchNote: "Shows only the titles you allow. Leaving it needs your PIN.",
-  switchSource: "Videos come from your addons. Momotus checks titles and names, not what is inside a file.",
+  switchSource: "Videos come from your addons. Douc checks titles and names, not what is inside a file.",
   switchNeedsPin: "Set a PIN on {owner} first. A kids profile is only as safe as that PIN.",
   allow: "Allow for {name}",
   allowing: "Allowing…",
@@ -956,7 +956,7 @@ export const kidsCopy = {
   addTitle: "Add titles for {name}",
   addSwitch: "Allow",
   mismatch: "This title's details came under another id. Open it from another row to allow it.",
-  noDetails: "Momotus could not read this title's details. Try again.",
+  noDetails: "Douc could not read this title's details. Try again.",
   listFull: "{name}'s list is full (1,000 titles). Remove some first.",
   over: "Over the limit: {name} does not see this one.",
   manageKind: "Kids",

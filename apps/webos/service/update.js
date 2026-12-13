@@ -15,7 +15,7 @@ const { spawn } = require('child_process');
 const { URL } = require('url');
 const { caList } = require('./host.js');
 
-const FEED = 'https://github.com/momotusx/momotus/releases/download/updates/latest.json';
+const FEED = 'https://github.com/douc-tv/douc/releases/download/updates/latest.json';
 const MAX_FEED = 64 * 1024;
 const MAX_IPK = 200 * 1024 * 1024;
 const MAX_HOPS = 5;
@@ -72,7 +72,7 @@ function get(url, limit, sink, hops) {
       hostname: u.hostname,
       port: u.port || undefined,
       path: u.pathname + u.search,
-      headers: { 'User-Agent': 'Momotus' },
+      headers: { 'User-Agent': 'Douc' },
       ca: u.protocol === 'https:' ? caList() : undefined,
       timeout: TIMEOUT_MS,
     };

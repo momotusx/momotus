@@ -307,8 +307,8 @@ private fun HomeState(
                 title = "Home fills up from your addons",
                 body =
                     "None of the addons you have on shows a catalog here. " +
-                        "Set up Momotus offers the recommended addons in one step, or add an addon yourself.",
-                actionLabel = "Set up Momotus",
+                        "Set up Douc offers the recommended addons in one step, or add an addon yourself.",
+                actionLabel = "Set up Douc",
                 onAction = onSetup,
                 secondaryLabel = "Add an addon",
                 onSecondary = onAddons,

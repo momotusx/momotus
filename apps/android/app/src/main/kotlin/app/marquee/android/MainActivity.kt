@@ -231,7 +231,7 @@ internal sealed interface AccountLink {
 
     /**
      * A pairing code by link: `https://<link host>/pair#...` or `momotus://pair#...` (the link host's Open in
-     * Momotus), whole, for the core to read. A link is never a scan (plans/tv-qr-login.md Q2).
+     * Douc), whole, for the core to read. A link is never a scan (plans/tv-qr-login.md Q2).
      */
     data class Pair(
         val code: String,

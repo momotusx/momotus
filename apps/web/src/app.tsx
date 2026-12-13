@@ -356,7 +356,7 @@ function Shell(props: RouteSectionProps) {
         if (!path.startsWith("/title/") && !path.startsWith("/play/")) {
           // Downloads sits under Library but names itself (plans/offline-downloads.md 3.4).
           const named = path.startsWith(DOWNLOADS) ? "Downloads" : destinations.find((d) => d.path === section(path))?.label;
-          setTitle(named ? `${named} · Momotus` : "Momotus");
+          setTitle(named ? `${named} · Douc` : "Douc");
         }
         // A new screen (a result was opened, or Back) leaves the palette.
         leaveSearch(location.pathname + location.search);
@@ -404,7 +404,7 @@ function Shell(props: RouteSectionProps) {
           when={profiles()}
           fallback={
             <Show when={profilesFailed()} fallback={
-                <div class="boot brand" role="status" aria-label="Momotus is starting">
+                <div class="boot brand" role="status" aria-label="Douc is starting">
                   <Brand fill />
                 </div>
               }>
@@ -499,7 +499,7 @@ function Shell(props: RouteSectionProps) {
   );
 }
 
-const NotFound = () => <Stub title="Not found" text="This page does not exist in Momotus." />;
+const NotFound = () => <Stub title="Not found" text="This page does not exist in Douc." />;
 
 /** Incognito runs the router from memory (plans/batch-10-incognito.md 5.5): the address stays "/", links say "/" and
  * carry their route in `data-route`, and the browser's entries hold only a step. The bridge client lives outside the

@@ -1,5 +1,5 @@
-; Momotus's Windows installer (plans/windows-app.md 2.4): per user, no administrator, into
-; %LOCALAPPDATA%\Programs\Momotus, with a Start menu shortcut and an uninstall entry under HKCU.
+; Douc's Windows installer (plans/windows-app.md 2.4): per user, no administrator, into
+; %LOCALAPPDATA%\Programs\Momotus (the ID below), with a Start menu shortcut and an uninstall entry under HKCU.
 ; Built by apps/windows/build.sh: makensis -DVERSION=<v> -DSTAGE=<folder> -DOUTFILE=<exe> installer.nsi
 Unicode true
 !include "MUI2.nsh"
@@ -17,21 +17,24 @@ Unicode true
 !insertmacro GetSize
 !insertmacro un.GetSize
 
-!define APP "Momotus"
+; ID names what an installed copy is found by (folder, uninstall key, data folder): it stays Momotus, so an update
+; from a build named Momotus installs over it. NAME is what a person reads.
+!define ID "Momotus"
+!define NAME "Douc"
 ; The window class of a running Momotus (apps/windows/src/main.rs CLASS).
 !define CLASS "Momotus"
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}"
 
-Name "${APP}"
+Name "${NAME}"
 OutFile "${OUTFILE}"
 RequestExecutionLevel user
-InstallDir "$LOCALAPPDATA\Programs\${APP}"
+InstallDir "$LOCALAPPDATA\Programs\${ID}"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 SetCompressor /SOLID lzma
-BrandingText "${APP} ${VERSION}"
+BrandingText "${NAME} ${VERSION}"
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "${APP}"
-VIAddVersionKey "FileDescription" "${APP} Setup"
+VIAddVersionKey "ProductName" "${NAME}"
+VIAddVersionKey "FileDescription" "${NAME} Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 
@@ -39,8 +42,8 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_UNICON "Momotus.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Momotus.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Open Momotus"
-!define MUI_WELCOMEPAGE_TEXT "This installs Momotus ${VERSION} for you only, in your own folder: no administrator is needed.$\r$\n$\r$\nYour library and settings stay where they are when you install a newer version.$\r$\n$\r$\nClick Next to continue."
+!define MUI_FINISHPAGE_RUN_TEXT "Open Douc"
+!define MUI_WELCOMEPAGE_TEXT "This installs Douc ${VERSION} for you only, in your own folder: no administrator is needed.$\r$\n$\r$\nYour library and settings stay where they are when you install a newer version.$\r$\n$\r$\nClick Next to continue."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -48,12 +51,12 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
-!define MUI_FINISHPAGE_TITLE "Momotus is removed"
+!define MUI_FINISHPAGE_TITLE "Douc is removed"
 !define MUI_FINISHPAGE_TEXT "$(KeptText)"
 !insertmacro MUI_UNPAGE_FINISH
 
 !insertmacro MUI_LANGUAGE "English"
-LangString KeptText ${LANG_ENGLISH} "Your library and settings stay in $LOCALAPPDATA\${APP} ($R9 MB), so installing Momotus again keeps them. Delete that folder to free the space."
+LangString KeptText ${LANG_ENGLISH} "Your library and settings stay in $LOCALAPPDATA\${ID} ($R9 MB), so installing Douc again keeps them. Delete that folder to free the space."
 
 ; A running copy holds its files: ask to close it, then check again. Silent (the app's own update, run as its
 ; window closes): wait up to 10 s for that window to go.
@@ -68,7 +71,7 @@ LangString KeptText ${LANG_ENGLISH} "Your library and settings stay in $LOCALAPP
     Sleep 250
     Goto close_check
   close_ask:
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close Momotus to continue." IDRETRY close_check
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close Douc to continue." IDRETRY close_check
   close_give_up:
     Abort
   close_done:
@@ -82,14 +85,15 @@ Function un.onInit
   !insertmacro CloseRunning
 FunctionEnd
 
-Section "Momotus"
+Section "Douc"
   SetOutPath "$INSTDIR"
   ; An update replaces the window's files whole, so none of an older version's stays.
   RMDir /r "$INSTDIR\web"
   File /r "${STAGE}\*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortCut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\Momotus.exe"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP}"
+  Delete "$SMPROGRAMS\${ID}.lnk"
+  CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\Momotus.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\Momotus.exe"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
@@ -109,7 +113,8 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\web"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\${APP}.lnk"
+  Delete "$SMPROGRAMS\${NAME}.lnk"
+  Delete "$SMPROGRAMS\${ID}.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
-  ${un.GetSize} "$LOCALAPPDATA\${APP}" "/S=0M" $R9 $1 $2
+  ${un.GetSize} "$LOCALAPPDATA\${ID}" "/S=0M" $R9 $1 $2
 SectionEnd

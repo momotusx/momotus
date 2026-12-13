@@ -96,14 +96,14 @@ class AccountRulesTest {
         assertEquals(emptyList<String>(), AccountRules.providerOrder(listOf("email")))
         assertEquals("Email", AccountRules.providerName("email"))
         assertEquals(
-            "This email address has made several Momotus accounts lately. Try again later or use another way.",
+            "This email address has made several Douc accounts lately. Try again later or use another way.",
             AccountRules.signInFailure("signupLimit", "email")!!.text,
         )
         assertEquals("Cancel and turn off email sign-in", AccountRules.cancelUnlink("email"))
         assertEquals("Cancel and turn off Google sign-in", AccountRules.cancelUnlink("google"))
         val d = assertIs<Card.Deletion>(card(ScheduledDeletion(5, "email")))
         assertEquals(
-            "Someone signed in with your email address and asked to delete your Momotus account on D5. " +
+            "Someone signed in with your email address and asked to delete your Douc account on D5. " +
                 "Not you? Cancel, and turn off email sign-in.",
             d.text,
         )
@@ -142,7 +142,7 @@ class AccountRulesTest {
         assertEquals("Sign in again to finish.", expired.text)
         assertEquals(listOf(Act.Retry), expired.actions.map { it.act })
         val elsewhere = AccountRules.signInFailure("linkedElsewhere", "google")!!
-        assertEquals("This Google account already signs in to another Momotus account.", elsewhere.text)
+        assertEquals("This Google account already signs in to another Douc account.", elsewhere.text)
         assertEquals(listOf(Act.Move, Act.Cancel), elsewhere.actions.map { it.act })
         assertEquals(listOf(Act.Retry, Act.NotNow), AccountRules.signInFailure("unreachable")!!.actions.map { it.act })
         assertEquals(listOf(Act.Kit, Act.CantUse), AccountRules.signInFailure("kitUnknown")!!.actions.map { it.act })

@@ -472,7 +472,7 @@ class FirstScreensTest {
         val alone = Run(Form.Phone, server = false)
         alone.nav.go(FirstRun.After.GetStarted)
         assertEquals(listOf(Route.Welcome, Route.FirstProfile), alone.stack.toList())
-        // I already use Momotus: the returning sheet; TV its own.
+        // I already use Douc: the returning sheet; TV its own.
         r.stack.clear()
         r.stack.add(Route.Welcome)
         r.nav.go(FirstRun.After.AlreadyUse)

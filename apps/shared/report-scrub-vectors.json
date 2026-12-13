@@ -47,7 +47,7 @@
     { "rule": "frame: kotlin with a year-like line", "in": "app.marquee.player.PlaybackController.failed(PlaybackController.kt:2024)", "out": "app.marquee.player.PlaybackController.failed(PlaybackController.kt:2024)" },
     { "rule": "frame: obfuscated kotlin", "in": "a.b.c(SourceFile:12)", "out": "a.b.c(SourceFile:12)" },
     { "rule": "frame: android anr line", "in": "at android.os.MessageQueue.nativePollOnce(Native Method)", "out": "at android.os.MessageQueue.nativePollOnce(Native Method)" },
-    { "rule": "frame: swift", "in": "Momotus 0x1a2b3c", "out": "Momotus 0x1a2b3c" },
+    { "rule": "frame: swift", "in": "Douc 0x1a2b3c", "out": "Douc 0x1a2b3c" },
     { "rule": "frame: js asset", "in": "client-B3xQ9kLm.js:1:2345", "out": "client-B3xQ9kLm.js:1:2345" },
     { "rule": "rust panic text", "in": "called `Option::unwrap()` on a `None` value", "out": "called `Option::unwrap()` on a `None` value" }
   ]

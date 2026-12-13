@@ -102,7 +102,7 @@ class TraktCopyTest {
         assertEquals("Connected as tester", TraktCopy.state(status("connected"), time))
         assertEquals(TraktCopy.CONNECTED_NO_USER, TraktCopy.state(status("connected", user = null), time))
         assertEquals(
-            "Trakt has not answered since T5: http 503. Momotus keeps trying, and nothing waiting here is lost.",
+            "Trakt has not answered since T5: http 503. Douc keeps trying, and nothing waiting here is lost.",
             TraktCopy.state(status("failing", sinceMs = 5, reason = "http 503"), time),
         )
         assertEquals(
@@ -120,7 +120,7 @@ class TraktCopyTest {
         assertEquals("Connected as tester", TraktCopy.row(status("connected"), time))
     }
 
-    /** plans/trakt-account.md 4: in a Momotus account the card speaks for the account. */
+    /** plans/trakt-account.md 4: in a Douc account the card speaks for the account. */
     @Test
     fun `in an account the words speak for the account`() {
         val shared = TraktStatus(state = "connected", user = "tester", pendingWrites = 0, shared = true)

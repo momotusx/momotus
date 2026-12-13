@@ -346,7 +346,7 @@ test("Settings on TV: OK on a language applies the rule and the focus stays on i
   await expect(tv.locator(`[data-f="${key}"]`)).toHaveAccessibleName(/default, Remove$/);
 });
 
-test("an empty Home offers Set up Momotus alone, not the defaults card beside it", async ({ browser }) => {
+test("an empty Home offers Set up Douc alone, not the defaults card beside it", async ({ browser }) => {
   // A list with no catalog addon: Home is empty, and the profile is no longer fresh.
   await install("https://torrentio.strem.fun/manifest.json");
   const page = await device(browser, "desktop");
@@ -374,7 +374,7 @@ test("the built-in TurkceAltyazi.org row says where it runs instead of a host", 
   const page = await device(browser, "desktop");
   await page.goto("/addons?form=desktop");
   const builtIn = page.locator("li.addon", { hasText: "TurkceAltyazi" });
-  await expect(builtIn.locator(".host")).toHaveText("Built into Momotus, runs on this device");
+  await expect(builtIn.locator(".host")).toHaveText("Built into Douc, runs on this device");
   // Never configurable: its old host is never opened.
   await expect(builtIn).not.toContainText("Settings live on its website");
   // Other rows keep their host behind Details: no raw host in the row itself.

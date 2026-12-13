@@ -42,7 +42,7 @@ test('a good reply redirects to the service origin with the token', () => {
 });
 
 test('a refusal, a garbage reply and a missing bridge all show the could-not-start line with Try again focused', () => {
-  assert.ok(html.includes('Momotus could not start. Close the app and open it again.'));
+  assert.ok(html.includes('Douc could not start. Close the app and open it again.'));
   assert.ok(html.includes('>Try again</button>'));
   for (const b of [run(['{"returnValue":false,"errorText":"x"}']), run(['not json']), run(['null']), run([], true)]) {
     assert.strictEqual(b.els.f.className, 'on');

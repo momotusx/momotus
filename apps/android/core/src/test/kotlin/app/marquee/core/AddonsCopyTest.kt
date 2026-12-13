@@ -14,7 +14,7 @@ class AddonsCopyTest {
     @Test
     fun `a built-in row says where it runs, never a host`() {
         val builtIn = CoreJson.decodeFromString(AddonInfo.serializer(), "$json,\"builtIn\":true}")
-        assertEquals("Built into Momotus, runs on this device · 1.1.1", AddonsCopy.caption(builtIn))
+        assertEquals("Built into Douc, runs on this device · 1.1.1", AddonsCopy.caption(builtIn))
         assertFalse("tta.example" in AddonsCopy.caption(builtIn))
         // Any other row names no host either: it waits behind Details.
         assertEquals("1.1.1", AddonsCopy.caption(builtIn.copy(builtIn = false)))

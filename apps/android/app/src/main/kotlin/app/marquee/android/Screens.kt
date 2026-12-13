@@ -133,8 +133,8 @@ fun CoreStoppedOverlay(session: CoreSession) {
     ) {
         if (health is CoreHealth.Stopped) {
             StateMessage(
-                title = "Momotus stopped",
-                body = "The engine behind Momotus stopped working. Restart it to carry on.",
+                title = "Douc stopped",
+                body = "The engine behind Douc stopped working. Restart it to carry on.",
                 icon = Icons.CircleAlert,
                 actionLabel = "Restart",
                 onAction = session::restart,
@@ -143,7 +143,7 @@ fun CoreStoppedOverlay(session: CoreSession) {
         } else {
             // Nothing to press while it restarts, but focus must stay on the cover.
             Box(Modifier.focusRequester(focus).focusable()) {
-                StateMessage(title = "Restarting", body = "Momotus is starting its engine again.")
+                StateMessage(title = "Restarting", body = "Douc is starting its engine again.")
             }
         }
     }

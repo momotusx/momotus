@@ -711,7 +711,7 @@ struct BrandLoading: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Momotus is starting")
+        .accessibilityLabel("Douc is starting")
     }
 }
 
@@ -1200,7 +1200,7 @@ private struct CoreStopped: View {
 
     var body: some View {
         VStack(spacing: Theme.Space.m) {
-            Text("Momotus stopped")
+            Text("Douc stopped")
                 .display(Theme.type.title1)
             Text(message)
                 .textFont(Theme.type.body)

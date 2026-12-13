@@ -124,7 +124,7 @@ private func announcement(_ kind: String, member: String? = "m", by: String? = "
     // A kids profile sees no account card.
     #expect(AccountRules.homeCard(deletion: deletion, gone: true, announcements: [notice], kids: true) == nil)
     // The web page's deletion names its provider; a Start over names none.
-    #expect(AccountRules.deletionText(deletion).hasPrefix("Someone signed in with your Google account and asked to delete your Momotus account on "))
+    #expect(AccountRules.deletionText(deletion).hasPrefix("Someone signed in with your Google account and asked to delete your Douc account on "))
     #expect(AccountRules.deletionText(ScheduledDeletion(dueMs: 0, provider: nil)).hasPrefix("Your account will be deleted on "))
 }
 
@@ -144,11 +144,11 @@ private func announcement(_ kind: String, member: String? = "m", by: String? = "
 @Test func eachSignInStateSaysItsWords() throws {
     #expect(AccountRules.trouble("cancelled") == nil, "a closed sheet says nothing")
     let unreachable = try #require(AccountRules.trouble("unreachable"))
-    #expect(unreachable.text == "Momotus can't reach its sync service right now.")
+    #expect(unreachable.text == "Douc can't reach its sync service right now.")
     #expect(unreachable.actions == ["Try again", "Not now"])
     #expect(AccountRules.trouble("kitUnknown")?.actions == ["Use a recovery kit", "I can't use any of these"])
-    #expect(AccountRules.trouble("signupLimit", provider: "apple")?.text == "This Apple Account has made several Momotus accounts lately. Try again later or use another way.")
-    #expect(AccountRules.trouble("linkedElsewhere", provider: "google")?.text == "This Google account already signs in to another Momotus account.")
+    #expect(AccountRules.trouble("signupLimit", provider: "apple")?.text == "This Apple Account has made several Douc accounts lately. Try again later or use another way.")
+    #expect(AccountRules.trouble("linkedElsewhere", provider: "google")?.text == "This Google account already signs in to another Douc account.")
     #expect(AccountRules.trouble("linkedElsewhere", provider: "google")?.actions == ["Use it for this account instead", "Cancel"])
     #expect(AccountRules.trouble("ticketExpired")?.actions == ["Continue"])
     #expect(AccountRules.trouble("notOwner")?.text == "Only the main profile can do that.")
@@ -161,7 +161,7 @@ private func announcement(_ kind: String, member: String? = "m", by: String? = "
     #expect(AccountRules.orderedProviders(["email"]).isEmpty, "the email row is the primary then, not a button")
     #expect(AccountRules.providerName("email") == "Email")
     #expect(AccountRules.providerAccount("email") == "email address")
-    #expect(AccountRules.trouble("signupLimit", provider: "email")?.text == "This email address has made several Momotus accounts lately. Try again later or use another way.")
+    #expect(AccountRules.trouble("signupLimit", provider: "email")?.text == "This email address has made several Douc accounts lately. Try again later or use another way.")
 }
 
 @Test func linkAnotherShowsAtMostOneEmailRow() {
@@ -197,7 +197,7 @@ private func announcement(_ kind: String, member: String? = "m", by: String? = "
     #expect(AccountRules.trouble("signInRefused")?.text == "The sign-in did not work. Try again or use another way.")
     // A deletion asked by email uses its own words, never "your Email account".
     let byEmail = ScheduledDeletion(dueMs: 0, provider: "email")
-    #expect(AccountRules.deletionText(byEmail).hasPrefix("Someone signed in with your email address and asked to delete your Momotus account on "))
+    #expect(AccountRules.deletionText(byEmail).hasPrefix("Someone signed in with your email address and asked to delete your Douc account on "))
     #expect(AccountRules.deletionCancelUnlink("email") == "Cancel and turn off email sign-in")
     #expect(AccountRules.deletionCancelUnlink("google") == "Cancel and turn off Google sign-in")
 }

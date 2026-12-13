@@ -136,7 +136,7 @@ class AccountFlows(
         app.profiles.snapshot
             ?.profiles
             ?.firstOrNull { it.isOwner }
-            ?.name ?: "Momotus"
+            ?.name ?: "Douc"
 
     private fun profileIds(): List<String> =
         app.profiles.snapshot

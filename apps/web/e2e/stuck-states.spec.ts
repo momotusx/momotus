@@ -101,7 +101,7 @@ test("desktop: a lost core is said in words, never by its address", async ({ bro
   await expect(page.locator('main a[href^="/title/"]').first()).toBeVisible({ timeout: 30_000 });
   await (socket as WebSocketRoute | null)?.close();
   const banner = page.locator(".banner.bad");
-  await expect(banner).toContainText("Lost the connection to Momotus. Start it again, then reload.");
+  await expect(banner).toContainText("Lost the connection to Douc. Start it again, then reload.");
   await expect(banner).not.toContainText(/ws:|127\.0\.0\.1|core/);
   await context.close();
 });

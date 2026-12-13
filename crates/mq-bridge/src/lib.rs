@@ -704,7 +704,7 @@ enum Request {
     /// Signs this device out of Trakt for the profile, or for `profile` (the
     /// owner only, for another: a sign-out that removes the library signs
     /// every profile out first, D13); the app then deletes its record. In a
-    /// Momotus account this disconnects every device of it; `local` (leaving
+    /// Douc account this disconnects every device of it; `local` (leaving
     /// the account, D13) drops only this device's copy, with no revoke.
     TraktSignOut {
         id: u64,

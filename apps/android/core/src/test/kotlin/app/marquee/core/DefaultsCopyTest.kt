@@ -109,7 +109,7 @@ class DefaultsCopyTest {
     fun `words for groups and the card`() {
         assertEquals("Catalogs and details", DefaultsCopy.group("catalogs"))
         // How many, never which: no addon is named on Home.
-        assertEquals("Momotus recommends 1 addon you do not have yet.", DefaultsCopy.cardLine(1))
-        assertEquals("Momotus recommends 3 addons you do not have yet.", DefaultsCopy.cardLine(3))
+        assertEquals("Douc recommends 1 addon you do not have yet.", DefaultsCopy.cardLine(1))
+        assertEquals("Douc recommends 3 addons you do not have yet.", DefaultsCopy.cardLine(3))
     }
 }

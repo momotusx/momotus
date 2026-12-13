@@ -30,13 +30,13 @@ private let shared = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     {"diagnosticMetaData":{"exceptionType":1,"exceptionCode":0,"signal":11,"terminationReason":"Namespace SIGNAL, Code 11"},
      "callStackTree":{"callStackPerThread":true,"callStacks":[
        {"threadAttributed":false,"callStackRootFrames":[{"binaryName":"libsystem_kernel.dylib","offsetIntoBinaryTextSegment":10}]},
-       {"threadAttributed":true,"callStackRootFrames":[{"binaryName":"Momotus","offsetIntoBinaryTextSegment":4096,
-         "subFrames":[{"binaryName":"Momotus","offsetIntoBinaryTextSegment":255}]}]}]}}
+       {"threadAttributed":true,"callStackRootFrames":[{"binaryName":"Douc","offsetIntoBinaryTextSegment":4096,
+         "subFrames":[{"binaryName":"Douc","offsetIntoBinaryTextSegment":255}]}]}]}}
     """
     let report = try #require(ReportRules.report(diagnostic: Data(json.utf8), hang: false, at: 5))
     #expect(report["kind"] as? String == "crash")
     #expect(report["message"] as? String == "crash, exception type 1, code 0, signal 11: Namespace SIGNAL, Code 11")
-    #expect(report["stack"] as? [String] == ["Momotus 0x1000", "Momotus 0xff"])
+    #expect(report["stack"] as? [String] == ["Douc 0x1000", "Douc 0xff"])
 }
 
 @Test func aHangDiagnosticReadsAsAnAnr() throws {

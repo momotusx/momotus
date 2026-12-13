@@ -36,7 +36,7 @@
         tools:ignore="PictureInPictureIssue"
         android:banner="@drawable/banner"
         android:icon="@mipmap/ic_launcher"
-        android:label="Momotus"
+        android:label="Douc"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Marquee"
@@ -80,7 +80,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="${linkHost}" android:path="/pair" />
             </intent-filter>
-            <!-- The same code handed on by the link host's page (Open in Momotus), where the link did not open the app. -->
+            <!-- The same code handed on by the link host's page (Open in Douc), where the link did not open the app. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

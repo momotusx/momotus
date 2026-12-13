@@ -15,8 +15,8 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "FileDescription", "Momotus"
-      VALUE "ProductName", "Momotus"
+      VALUE "FileDescription", "Douc"
+      VALUE "ProductName", "Douc"
       VALUE "FileVersion", VERSION_TEXT
       VALUE "ProductVersion", VERSION_TEXT
       VALUE "OriginalFilename", "Momotus.exe"

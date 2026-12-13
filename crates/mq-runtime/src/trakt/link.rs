@@ -1,4 +1,4 @@
-//! Trakt for the whole Momotus account (plans/trakt-account.md): one synced
+//! Trakt for the whole Douc account (plans/trakt-account.md): one synced
 //! per-profile setting, `trakt.link`, carries the account's Trakt record
 //! sealed for members, or a disconnect. A sync round settles it after the
 //! pull, for the session profile only, never for kids or Incognito.
@@ -59,7 +59,7 @@ pub(super) fn read(core: &Core) -> Option<Link> {
     serde_json::from_str(&value).ok()
 }
 
-/// Whether this device is in a Momotus account.
+/// Whether this device is in a Douc account.
 pub(super) fn in_account(core: &Core) -> bool {
     core.library().roster_genesis().is_ok_and(|g| g.is_some())
 }

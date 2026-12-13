@@ -252,7 +252,7 @@ export function DownloadedSeries() {
     if (shown() && rows().length === 0) navigate(DOWNLOADS, { replace: true });
   });
   createEffect(() => {
-    if (name()) setTitle(`${name()} · Downloads · Momotus`);
+    if (name()) setTitle(`${name()} · Downloads · Douc`);
   });
   return (
     <>

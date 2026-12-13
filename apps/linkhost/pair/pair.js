@@ -1,4 +1,4 @@
-// The code after # stays on this phone: this script only hands it to the Momotus app, by the
+// The code after # stays on this phone: this script only hands it to the Douc app, by the
 // app's own scheme, for a phone where the link did not open the app (an iPhone without the
 // associated domain, a browser that ignored it). It makes no request.
 (() => {

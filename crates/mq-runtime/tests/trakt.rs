@@ -3348,7 +3348,7 @@ async fn a_device_whose_user_connected_never_reads_not_signed_in() {
     assert_eq!(after.snapshot().trakt, TraktPlayback::Reconnect);
 }
 
-// Trakt for the whole Momotus account (plans/trakt-account.md): devices of
+// Trakt for the whole Douc account (plans/trakt-account.md): devices of
 // one account over a local relay, each on the fake Trakt.
 
 /// A device of the account: its core and its sync record.
@@ -3449,7 +3449,7 @@ async fn on_fake(core: &Core, base: &str) {
         .unwrap();
 }
 
-/// A creates a Momotus account and B joins it; both ran a round.
+/// A creates a Douc account and B joins it; both ran a round.
 async fn account(name: &str) -> Account {
     let fake = Fake::new(name);
     let base = fake.start().await;
@@ -4026,7 +4026,7 @@ async fn the_library_files_hold_no_token() {
     drop(incognito);
 }
 
-/// No Momotus account: the device keeps its own sign-in as before. It
+/// No Douc account: the device keeps its own sign-in as before. It
 /// refreshes by itself and writes no link.
 #[tokio::test]
 async fn a_device_without_an_account_keeps_its_own_link() {

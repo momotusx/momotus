@@ -248,7 +248,7 @@ test("a film downloads from the title page with its ring, pauses and resumes unt
   await page.locator('[data-f="library:downloads"]').click();
   await expect(page).toHaveURL(/\/library\/downloads$/);
   // Under Library, but the tab and history name Downloads.
-  await expect(page).toHaveTitle("Downloads · Momotus");
+  await expect(page).toHaveTitle("Downloads · Douc");
   // The e2e core is built without the torrent engine, whose disk figure gives the free space.
   await expect(page.locator(".dl-storage-line")).toHaveText(/^Downloads use 922 KB( · .+ free on this device)?$/);
   const row = page.locator(".dlrow", { hasText: "Big Buck Bunny" });
@@ -478,7 +478,7 @@ test("a series queues a season's aired episodes, then every season's; its page g
   await expect(row).toContainText("5 episodes · ");
   await row.locator(".dlrow-main").click();
   await expect(page).toHaveURL(new RegExp(`/library/downloads/${SERIES}$`));
-  await expect(page).toHaveTitle("Download Series · Downloads · Momotus");
+  await expect(page).toHaveTitle("Download Series · Downloads · Douc");
   const season = (n: number) => page.locator(".dl-sec", { has: page.getByRole("heading", { name: `Season ${n}`, exact: true }) });
   await expect(season(1).locator(".dlrow")).toHaveText([/^E1 Part 1\.1/, /^E2 Part 1\.2/, /^E3 Part 1\.3/]);
   await expect(season(2).locator(".dlrow")).toHaveText([/^E1 Part 2\.1/, /^E2 Part 2\.2/]);

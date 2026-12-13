@@ -45,8 +45,8 @@ test("pairing keeps the core's own reasons and never shows an address", () => {
 test("a subtitle note says what to do and never names its source", () => {
   const say = (problem: Parameters<typeof subtitleNote>[0]["problem"]) => subtitleNote({ source: "OpenSubtitles v3", problem });
   expect(say("unreachable")).toBe("A subtitle source did not answer. Try its subtitles again in a moment.");
-  expect(say("blocked")).toBe("A subtitle source is turning requests away. Momotus will try again in a few minutes.");
-  expect(say("changed")).toBe("A subtitle source changed its pages, so Momotus cannot read them. An update will fix this.");
+  expect(say("blocked")).toBe("A subtitle source is turning requests away. Douc will try again in a few minutes.");
+  expect(say("changed")).toBe("A subtitle source changed its pages, so Douc cannot read them. An update will fix this.");
   expect(say("trackFailed")).toBe("This subtitle could not be read.");
   // A problem from a newer core: the general line.
   expect(say("somethingNew" as never)).toBe("Some subtitles did not load.");
@@ -100,7 +100,7 @@ test("a detail with an unknown number is left out, never shown with a gap", () =
 
 test("a large file says whether the size was the user's choice", () => {
   const large: ReasonLine = { kind: "large", sizeBytes: 7.4 * GiB, limitBytes: 5 * GiB, chosen: false };
-  expect(lineWords(large)).toEqual({ tone: "warn", text: "Large file", details: "7.4 GB; Momotus prefers files up to 5 GB" });
+  expect(lineWords(large)).toEqual({ tone: "warn", text: "Large file", details: "7.4 GB; Douc prefers files up to 5 GB" });
   expect(lineWords({ ...large, chosen: true }).text).toBe("Larger than the size you chose");
 });
 
@@ -165,9 +165,9 @@ test("the device line reads as one sentence, leaving out what is not known", () 
 });
 
 test("a learned note names the device and the preferences now in effect", () => {
-  expect(learnedNote("size", true, "tv", { sizeLimitBytes: 10 * GiB, maxHeight: null })).toBe("On this TV you often picked bigger files, so Momotus now picks files up to 10 GB.");
-  expect(learnedNote("height", false, "phone", { sizeLimitBytes: null, maxHeight: 720 })).toBe("On this phone you often picked lower resolutions, so Momotus now picks up to 720p.");
-  expect(learnedNote("hdr", true, "desktop", { sizeLimitBytes: null, maxHeight: null })).toBe("On this computer you often picked HDR versions, so Momotus now prefers HDR.");
+  expect(learnedNote("size", true, "tv", { sizeLimitBytes: 10 * GiB, maxHeight: null })).toBe("On this TV you often picked bigger files, so Douc now picks files up to 10 GB.");
+  expect(learnedNote("height", false, "phone", { sizeLimitBytes: null, maxHeight: 720 })).toBe("On this phone you often picked lower resolutions, so Douc now picks up to 720p.");
+  expect(learnedNote("hdr", true, "desktop", { sizeLimitBytes: null, maxHeight: null })).toBe("On this computer you often picked HDR versions, so Douc now prefers HDR.");
   // No number to name: no note rather than a gap.
   expect(learnedNote("size", true, "tv", { sizeLimitBytes: null, maxHeight: null })).toBeNull();
 });
@@ -206,7 +206,7 @@ test("a display's lines fall into the core's screen classes", () => {
 });
 
 test("a built-in source says where it runs instead of a host", () => {
-  expect(addonHost({ builtIn: true, host: "5a0d1888fa64-turkcealtyaziorg.baby-beamup.club" })).toBe("Built into Momotus, runs on this device");
+  expect(addonHost({ builtIn: true, host: "5a0d1888fa64-turkcealtyaziorg.baby-beamup.club" })).toBe("Built into Douc, runs on this device");
   expect(addonHost({ builtIn: false, host: "v3-cinemeta.strem.io" })).toBe("v3-cinemeta.strem.io");
 });
 
@@ -243,7 +243,7 @@ test("raw reasons read as sentences, the raw text kept", () => {
     expect(w.text).not.toMatch(/\d/);
     expect(w.raw).toBe(`http status ${n}`);
   }
-  expect(problemWords("decode: expected value at line 1").text).toBe("It sent something Momotus cannot read.");
+  expect(problemWords("decode: expected value at line 1").text).toBe("It sent something Douc cannot read.");
   // The core's own sentences stay as they are.
   expect(problemWords("This list took too long to load")).toEqual({ text: "This list took too long to load", raw: null });
   // Discover says the core's sentence once, never "This list could not load. This list ...".
@@ -290,7 +290,7 @@ test("the sheet says nothing twice: it drops each part the face says, and keeps 
   expect(sheetDetails(row({ kind: "ready", service: null, sizeBytes: 2 * GiB }, null, { kind: "ready", service: null }))).toBeNull();
   // "On this device" names no people and no limit: they stay, the size goes.
   expect(sheetDetails(row({ kind: "quick", seeders: 1204, sizeBytes: 2 * GiB }, "On this device"))).toBe("Shared by 1,204 people");
-  expect(sheetDetails(row({ kind: "large", sizeBytes: 7.4 * GiB, limitBytes: 5 * GiB, chosen: false }, "On this device", { kind: "direct" }, 7.4 * GiB))).toBe("7.4 GB; Momotus prefers files up to 5 GB");
+  expect(sheetDetails(row({ kind: "large", sizeBytes: 7.4 * GiB, limitBytes: 5 * GiB, chosen: false }, "On this device", { kind: "direct" }, 7.4 * GiB))).toBe("7.4 GB; Douc prefers files up to 5 GB");
   // "117 MB, may not start" says no people: they follow.
   expect(sheetDetails(row({ kind: "veryFew", seeders: 2 }))).toBe("Shared by 2 people");
   // A part is said only whole: "14 GB" and "1.4 GB" do not say "4 GB".

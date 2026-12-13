@@ -11,7 +11,7 @@ enum InstallSheetRules {
     static let from = "From {host}"
     static let adds = "Adds {what}."
     static let addsFor = "Adds {what} for {kinds}."
-    static let note = "It comes from a third party. Momotus does not check it."
+    static let note = "It comes from a third party. Douc does not check it."
     static let install = "Install"
     static let cancel = "Cancel"
     static let checking = "Checking"

@@ -88,7 +88,7 @@ function Card(props: { status: TraktStatus; connect: () => void }) {
       setBusy(null);
     }
   };
-  // In a Momotus account the connection is the account's: signing out disconnects every device.
+  // In a Douc account the connection is the account's: signing out disconnects every device.
   const signOutLabel = () => (props.status.shared ? w.signOutShared : w.signOut);
   const signOut = async () => {
     if (busy()) return;

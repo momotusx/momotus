@@ -33,7 +33,7 @@ pub struct TraktRecord {
     /// Raised on every new connection.
     pub generation: u64,
     /// The sign-in this token chain came from (16 random bytes, hex), kept
-    /// through rotations; one Momotus account shares it (plans/trakt-account.md
+    /// through rotations; one Douc account shares it (plans/trakt-account.md
     /// 3.1). Empty in a record stored before chains existed.
     #[serde(default)]
     pub chain: String,
@@ -245,7 +245,7 @@ struct State {
     /// its own clock (0: handed over by the app). The 60-second check reads
     /// this, never Trakt's `created_at` from another device.
     received_at_ms: u64,
-    /// In a Momotus account the chain is shared: calls use the held token
+    /// In a Douc account the chain is shared: calls use the held token
     /// and only the account's round refreshes it (`refresh_now`), on one
     /// device (plans/trakt-account.md 3.4).
     shared: bool,
@@ -468,7 +468,7 @@ impl Auth {
         lock(&self.state).record.clone()
     }
 
-    /// Whether the chain is the Momotus account's (see `State::shared`).
+    /// Whether the chain is the Douc account's (see `State::shared`).
     pub async fn set_shared(&self, shared: bool) {
         lock(&self.state).shared = shared;
     }

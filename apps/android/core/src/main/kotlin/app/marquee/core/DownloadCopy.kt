@@ -198,7 +198,7 @@ object DownloadCopy {
             DownloadReason.Space -> "Waiting"
             DownloadReason.Network -> "Waiting for a connection"
             DownloadReason.Playing -> "Paused while you watch"
-            DownloadReason.App -> "Opens again when you return to Momotus"
+            DownloadReason.App -> "Opens again when you return to Douc"
             else -> "Waiting"
         }
 
@@ -380,11 +380,11 @@ object DownloadCopy {
     const val TITLE_OFFLINE = "Showing what's downloaded"
     const val ADD_FAILED = "The download could not start. Try again."
     const val ACT_FAILED = "That did not go through. Try again."
-    const val NOTIFICATION_ASK = "Momotus shows download progress in a notification."
+    const val NOTIFICATION_ASK = "Douc shows download progress in a notification."
     const val SMART_LINE =
         "When you finish a downloaded episode, the next one downloads and the one you watched is deleted."
     const val PREPARE = "Get the next one ready"
     const val PREPARE_LINE =
-        "While you watch, Momotus finds the next episode's versions and loads the start of what you are " +
+        "While you watch, Douc finds the next episode's versions and loads the start of what you are " +
             "likely to play next. Not on mobile data."
 }

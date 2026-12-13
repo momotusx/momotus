@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the two release APKs, the one release round shared by this Mac and CI (.github/workflows/release-please.yml):
-#   momotus-android-arm64-phone.apk    arm64-v8a, phones
-#   momotus-android-armv7-firetv.apk   armeabi-v7a, TV sticks with a 32-bit userland (plans/m6-android.md D10)
+#   douc-android-arm64-phone.apk    arm64-v8a, phones
+#   douc-android-armv7-firetv.apk   armeabi-v7a, TV sticks with a 32-bit userland (plans/m6-android.md D10)
 # plus SHA256SUMS, into dist/android at the repository root (or the folder given as $1).
 #
 # The core comes from build-core.sh (both ABIs; it needs MARQUEE_TMDB_READ_TOKEN, from the environment or
@@ -37,13 +37,13 @@ bash "$ANDROID/scripts/build-core.sh"
 suffix=-debugsigned
 if [ -f "$ANDROID/keystore.local.properties" ]; then suffix=; fi
 mkdir -p "$OUT"
-rm -f "$OUT"/momotus-android-*.apk "$OUT/SHA256SUMS"
+rm -f "$OUT"/douc-android-*.apk "$OUT/SHA256SUMS"
 built=$ANDROID/app/build/outputs/apk/release
-cp "$built/app-arm64-v8a-release.apk" "$OUT/momotus-android-arm64-phone$suffix.apk"
-cp "$built/app-armeabi-v7a-release.apk" "$OUT/momotus-android-armv7-firetv$suffix.apk"
+cp "$built/app-arm64-v8a-release.apk" "$OUT/douc-android-arm64-phone$suffix.apk"
+cp "$built/app-armeabi-v7a-release.apk" "$OUT/douc-android-armv7-firetv$suffix.apk"
 
 cd "$OUT"
-for apk in momotus-android-*.apk; do
+for apk in douc-android-*.apk; do
   echo "== $apk ($(wc -c <"$apk") bytes)"
   "$TOOLS/aapt2" dump badging "$apk" | grep -E "^(package|native-code):"
   signers=$("$TOOLS/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-1 digest/ {print $NF}' | sort -u)
@@ -53,5 +53,5 @@ for apk in momotus-android-*.apk; do
     exit 1
   fi
 done
-shasum -a 256 momotus-android-*.apk >SHA256SUMS
+shasum -a 256 douc-android-*.apk >SHA256SUMS
 cat SHA256SUMS

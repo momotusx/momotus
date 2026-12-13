@@ -47,7 +47,7 @@ Every cell of the README's comparison table, with the primary source it was chec
 | Account needed | No (anonymous sign-in) | https://github.com/NuvioMedia/NuvioMobile/blob/61658f366f98/composeApp/src/commonMain/kotlin/com/nuvio/app/features/auth/AuthScreen.kt#L307-L310 ("Continue without account" calls `AuthRepository.signInAnonymously()`) |
 | Licence | GPL-3.0 | https://github.com/NuvioMedia/NuvioMobile, https://github.com/NuvioMedia/NuvioTV, https://nuvio.tv/ ("Free and open source under GNU GPLv3") |
 
-## Momotus (the trunk, feat/protocol-wire, 2026-11-08)
+## Douc (the trunk, feat/protocol-wire, 2026-11-08)
 
 | Row | Cell | Source |
 |---|---|---|
@@ -70,7 +70,7 @@ Every cell of the README's comparison table, with the primary source it was chec
 
 ## Rows left out
 
-| Row | Momotus | Stremio | Nuvio | Why left out |
+| Row | Douc | Stremio | Nuvio | Why left out |
 |---|---|---|---|---|
 | Addon catalog in the app | Yes (Find addons: Official and Community) | Yes (https://www.stremio.com/ FAQ) | not verified (NuvioTV has an essential-addon setup screen; no catalog found in NuvioMobile) | Nuvio cell not verified |
 | Kodi | | | | it does not run Stremio addons, so most rows do not apply |

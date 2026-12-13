@@ -564,7 +564,7 @@ struct SettingsScreen: View {
     private var about: some View {
         VStack(alignment: .leading, spacing: 12) {
             Wordmark(size: 20, spoken: false).padding(.bottom, Theme.Space.xs)
-            Text("Momotus \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""), core \(core.version)")
+            Text("Douc \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""), core \(core.version)")
                 .modifier(Note())
             if CoreBuild.missingEngine(field: CoreBuild.field, hasEngine: hasEngine()) {
                 Text(CoreBuild.aboutLine).modifier(Note())
@@ -572,7 +572,7 @@ struct SettingsScreen: View {
             #if os(macOS)
             macUpdate
             #endif
-            Text("Copyright 2026 the Momotus authors. Momotus is free software under the GNU Affero General Public License, version 3 or later, and comes with no warranty. Licence and source code: github.com/momotusx/momotus")
+            Text("Copyright 2026 the Douc authors. Douc is free software under the GNU Affero General Public License, version 3 or later, and comes with no warranty. Licence and source code: github.com/douc-tv/douc")
                 .modifier(Note())
             // The licences ship in the app: LICENSE-lucide.txt and each font's OFL.txt.
             // TMDB's terms: its logo and this line wherever its data shows.
@@ -597,7 +597,7 @@ struct SettingsScreen: View {
         let updater = MacUpdater.shared
         if updater.enabled {
             if let version = updater.ready {
-                Text("Version \(version) installs when you quit Momotus.").modifier(Note())
+                Text("Version \(version) installs when you quit Douc.").modifier(Note())
                 Button("Restart") { updater.restart() }.buttonStyle(PillButtonStyle())
             } else {
                 Button("Check for updates") { updater.check() }.buttonStyle(PillButtonStyle())

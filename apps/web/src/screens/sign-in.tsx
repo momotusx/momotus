@@ -212,7 +212,7 @@ const Waiting = () => (
   </p>
 );
 
-/** "I already use Momotus on another device" beside a corner: the corner's code is that way in. */
+/** "I already use Douc on another device" beside a corner: the corner's code is that way in. */
 function toCorner() {
   const corner = document.getElementById("sign-in-qr");
   corner?.focus({ preventScroll: true });
@@ -281,9 +281,9 @@ export async function homeAfterPull(navigate: (to: string, o?: { replace?: boole
 }
 
 /** The Login sheet (plans/first-screens.md 3.3): "Sign in" with Not now at its right, Continue with each provider the
- * sync service offers in its own marks (none: Create and I already use Momotus at once), email, Other ways to sign
+ * sync service offers in its own marks (none: Create and I already use Douc at once), email, Other ways to sign
  * in; wide forms show the live QR to the right, the phone a Use another device button (first after "I already use
- * Momotus"). Back, Escape and the grabber go back to Welcome on first run; from Account, Escape is Not now. */
+ * Douc"). Back, Escape and the grabber go back to Welcome on first run; from Account, Escape is Not now. */
 export function SignInStart(props: { from: From; returning?: boolean }) {
   const navigate = useNavigate();
   const server = signInServer();
@@ -951,7 +951,7 @@ function useHeldTicket(from: From) {
   return { run, busy, said, act };
 }
 
-/** `new`: Create your Momotus account, or "I already use Momotus on another device": the pairing
+/** `new`: Create your Douc account, or "I already use Douc on another device": the pairing
  * code, then the sign-in is linked with the ticket held. */
 export function NewAccount() {
   const [q] = useSearchParams();

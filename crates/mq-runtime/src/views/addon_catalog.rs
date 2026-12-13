@@ -939,7 +939,7 @@ async fn run(
                             continue;
                         }
                         tracing::warn!("a Find addons list fetch failed: {error}");
-                        (id, generation, Err("Momotus could not read this list".into()))
+                        (id, generation, Err("Douc could not read this list".into()))
                     }
                 };
                 if fetches.running.get(&id).is_some_and(|h| !fetches.by_task.contains_key(&h.id())) {
@@ -992,7 +992,7 @@ async fn fetch_list(core: &Core, list: &ListSource, fresh: bool) -> Fetched {
         .map_err(|_| list_failure(&AddonError::TimedOut, who))?
         .map_err(|e| list_failure(&e, who))?
         .body;
-    let unreadable = || format!("{who} sent a list Momotus cannot read");
+    let unreadable = || format!("{who} sent a list Douc cannot read");
     // A list cached before the limit.
     if body.len() > max_bytes {
         return Err(unreadable());
@@ -1150,7 +1150,7 @@ fn mark_installed(core: &Core, snapshot: &mut AddonCatalogSnapshot) {
             for list in &mut snapshot.lists {
                 if list.state == ListState::Ready {
                     list.state = ListState::Failed {
-                        words: "Momotus could not read your addons".into(),
+                        words: "Douc could not read your addons".into(),
                     };
                     list.entries.clear();
                 }
@@ -1237,7 +1237,7 @@ fn list_failure(error: &AddonError, who: &str) -> String {
             format!("{who} answered with an error")
         }
         AddonError::Http(HttpError::TooLarge { .. } | HttpError::Decode(_)) => {
-            format!("{who} sent a list Momotus cannot read")
+            format!("{who} sent a list Douc cannot read")
         }
         _ => format!("{who} did not answer"),
     }

@@ -55,7 +55,7 @@ test("a repository added from the sheet runs in Versions under From plugins", as
   await p.locator('[data-f="plugins:url"]').fill(REPO);
   await p.locator('[data-f="plugins:add"]').click();
   const sheet = p.getByRole("dialog");
-  await expect(sheet.getByRole("heading")).toHaveText("Add Momotus test plugins?");
+  await expect(sheet.getByRole("heading")).toHaveText("Add Douc test plugins?");
   await expect(sheet).toContainText(`From ${PLUGIN_HOST}.`);
   await expect(sheet).toContainText("Adds 1 provider: Test film.");
   await expect(sheet).toContainText("can contact any public website");
@@ -107,7 +107,7 @@ test("Find addons lists the directory's repositories, searched on the device, ad
   // Only the manifest on raw.githubusercontent.com: the other link on the page is refused.
   const card = section.locator(".fa-pcard");
   await expect(card).toHaveCount(1);
-  await expect(card).toContainText("Momotus test plugins");
+  await expect(card).toContainText("Douc test plugins");
   // R5-9: the repository by its own name; the directory's host only behind Details, on the header and on the card.
   await expect(section).not.toContainText("nuvioplugins.com", { useInnerText: true });
   await section.locator('[data-f="fa-plugin:0:details"]').click();
@@ -119,9 +119,9 @@ test("Find addons lists the directory's repositories, searched on the device, ad
   await expect(section.getByText("No repository matches.")).toBeVisible();
   await section.locator('[data-f="fa-plugins:search"]').fill("test FILM");
   await expect(card).toHaveCount(1);
-  await card.getByRole("button", { name: "Add Momotus test plugins" }).click();
+  await card.getByRole("button", { name: "Add Douc test plugins" }).click();
   const sheet = p.getByRole("dialog");
-  await expect(sheet.getByRole("heading")).toHaveText("Add Momotus test plugins?");
+  await expect(sheet.getByRole("heading")).toHaveText("Add Douc test plugins?");
   await expect(sheet).toContainText("From raw.githubusercontent.com.");
   await expect(sheet).toHaveAttribute("data-armed", "");
   await p.screenshot({ path: `${SHOTS}/plugins-directory-sheet-desktop.png` });

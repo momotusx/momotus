@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds Momotus's Windows installer on a Windows machine with MSVC, bun and NSIS (GitHub's windows runner:
+# Builds Douc's Windows installer on a Windows machine with MSVC, bun and NSIS (GitHub's windows runner:
 # ci.yml and release-please.yml `windows`, plans/windows-app.md 2.5): the core (mq-bridge.exe, torrent engine in),
 # the launcher (Momotus.exe), the web app, then makensis. Release builds pass the MARQUEE_* keys the core
 # compiles in, as the webOS build does.
 #   apps/windows/build.sh <out dir>
-# Writes momotus-windows-x64-<version>-setup.exe and its .sha256 into <out dir>.
+# Writes douc-windows-x64-<version>-setup.exe and its .sha256 into <out dir>.
 set -euo pipefail
 
 out=${1:?usage: apps/windows/build.sh <out dir>}
@@ -27,7 +27,7 @@ cp "$target/Momotus.exe" "$target/mq-bridge.exe" "$stage/"
 cp -R apps/web/dist "$stage/web"
 cp LICENSE "$stage/LICENSE.txt"
 
-setup=$out/momotus-windows-x64-$version-setup.exe
+setup=$out/douc-windows-x64-$version-setup.exe
 rm -f "${setup:?}"
 # makensis takes Windows paths for the folder it packs.
 win() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }

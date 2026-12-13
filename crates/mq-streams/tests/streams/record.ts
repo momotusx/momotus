@@ -37,7 +37,7 @@ const kindOf = (id: string) => (id.includes(":") ? "series" : "movie");
 const fileOf = (id: string) => `${id.replaceAll(":", "_")}.json`;
 
 async function get(url: string): Promise<any> {
-  const res = await fetch(url, { headers: { "user-agent": "Momotus corpus recorder" } });
+  const res = await fetch(url, { headers: { "user-agent": "Douc corpus recorder" } });
   if (!res.ok) throw new Error(`${res.status} for ${url}`);
   return res.json();
 }

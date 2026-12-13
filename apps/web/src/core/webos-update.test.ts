@@ -63,8 +63,8 @@ test("the row offers one action at most, none while it works, in the shared word
   expect(updateRow({ kind: "checking" })).toEqual({ line: words.checking, action: null });
   expect(updateRow({ kind: "downloading", version: "0.5.0", percent: 40 })).toEqual({ line: "Downloading 0.5.0, 40%", action: null });
   expect(updateRow({ kind: "ready", version: "0.5.0" })).toMatchObject({
-    line: "Version 0.5.0 is ready. Momotus closes to install it.",
+    line: "Version 0.5.0 is ready. Douc closes to install it.",
     action: { label: words.install, install: true },
   });
-  expect(updateRow({ kind: "installing", version: "0.5.0" })).toEqual({ line: "Installing 0.5.0. Momotus opens again when it is done.", action: null });
+  expect(updateRow({ kind: "installing", version: "0.5.0" })).toEqual({ line: "Installing 0.5.0. Douc opens again when it is done.", action: null });
 });

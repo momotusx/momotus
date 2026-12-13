@@ -90,11 +90,7 @@ async fn a_redirect_chain_is_followed_hop_by_hop() {
     assert!(sent[1]["timeoutMs"].as_u64().unwrap() <= 10_000);
     assert!(sent[1].get("body").is_none() && sent[1].get("prefixBytes").is_none());
     assert_eq!(header(&sent[0], "host"), None, "the host sets Host");
-    assert!(
-        header(&sent[0], "user-agent")
-            .unwrap()
-            .starts_with("Momotus/")
-    );
+    assert!(header(&sent[0], "user-agent").unwrap().starts_with("Douc/"));
 
     // RFC 9110 15.4: a 303 turns a POST into a GET without its body.
     host(&[("a.example", &[PUBLIC_A])], |r| {

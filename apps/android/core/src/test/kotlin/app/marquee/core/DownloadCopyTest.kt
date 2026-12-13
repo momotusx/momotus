@@ -283,7 +283,7 @@ class DownloadCopyTest {
 
     /** The subtitles a download keeps are named, and the wait for the app says the app's name. */
     @Test
-    fun `a row names its kept subtitles, and the app wait names Momotus`() {
+    fun `a row names its kept subtitles, and the app wait names Douc`() {
         val row =
             DownloadRow(
                 id = "d1",
@@ -298,6 +298,6 @@ class DownloadCopyTest {
             )
         assertEquals("Subtitles: English, Turkish", DownloadCopy.subtitlesLine(row))
         assertNull(DownloadCopy.subtitlesLine(row.copy(subtitles = emptyList())))
-        assertEquals("Opens again when you return to Momotus", DownloadCopy.waiting(DownloadReason.App))
+        assertEquals("Opens again when you return to Douc", DownloadCopy.waiting(DownloadReason.App))
     }
 }

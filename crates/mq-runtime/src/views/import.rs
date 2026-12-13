@@ -134,7 +134,7 @@ fn failure(e: &ImportError) -> String {
         ImportError::Http(_) => {
             "Stremio could not be reached. Check the connection, then try again".into()
         }
-        ImportError::Decode(_) => "Stremio sent an answer Momotus cannot read".into(),
+        ImportError::Decode(_) => "Stremio sent an answer Douc cannot read".into(),
         // The raw import is kept and can be applied again: said so.
         ImportError::Store(_) | ImportError::Apply { .. } => {
             "The import could not be saved on this device. Try again".into()

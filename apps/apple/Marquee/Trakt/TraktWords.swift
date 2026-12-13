@@ -10,13 +10,13 @@ enum TraktWords {
     static let connected = "Connected as {user}"
     static let connectedShared = "Connected for your account as {user}"
     static let connectedNoUser = "Connected to Trakt"
-    static let failing = "Trakt has not answered since {time}: {reason}. Momotus keeps trying, and nothing waiting here is lost."
+    static let failing = "Trakt has not answered since {time}: {reason}. Douc keeps trying, and nothing waiting here is lost."
     static let reconnect = "Trakt needs you to sign in again ({reason}). Until then nothing is sent or brought in."
     static let off = "Not connected."
     static let thisDeviceOff = "This profile uses Trakt on another device, but this device is not signed in, so what you play here does not reach Trakt."
     static let linking = "Connecting this device to Trakt. It takes one sync."
     static let offEverywhere = "Trakt was disconnected on every device of your account."
-    static let notConfigured = "Trakt is not set up in this build of Momotus, so nothing is sent to Trakt."
+    static let notConfigured = "Trakt is not set up in this build of Douc, so nothing is sent to Trakt."
     static let connect = "Connect Trakt"
     static let signInAgain = "Sign in again"
     static let signInHere = "Sign in on this device"
@@ -53,7 +53,7 @@ enum TraktWords {
     static let signOutFailed = "Not signed out: {reason}"
     static let memoryOnly = "Kept for this session only: this device could not store the sign-in. Sign in again after the app restarts."
     static let unmappedTitle = "Not matched"
-    static let unmappedLede = "Trakt and Momotus could not agree on these, so they are not sent or brought in."
+    static let unmappedLede = "Trakt and Douc could not agree on these, so they are not sent or brought in."
     static let playerOn = "Trakt: this play is recorded"
     static let playerUnmapped = "Trakt: this title could not be matched, so this play is not recorded"
     static let playerThisDeviceOff = "Trakt: this device is not signed in, so this play is not recorded"
@@ -124,7 +124,7 @@ enum TraktWords {
 /// The app's own lines, after the shared ones.
 extension TraktWords {
     static let loading = "Reading Trakt's state"
-    static let waiting = "Waiting for you to approve Momotus on Trakt."
+    static let waiting = "Waiting for you to approve Douc on Trakt."
     static let signingOut = "Signing out"
     static let keptHere = "The sign-in is kept on this device only, in its Keychain."
     static let deleteFailed = "Signed out of Trakt, but this device could not delete the sign-in it keeps. Try again."
@@ -202,7 +202,7 @@ enum TraktRules {
         }
     }
 
-    /// In a Momotus account the connection is the account's: signing out disconnects every device.
+    /// In a Douc account the connection is the account's: signing out disconnects every device.
     static func signOut(shared: Bool) -> String { shared ? TraktWords.signOutShared : TraktWords.signOut }
 
     static func signOutAsk(shared: Bool) -> String { shared ? TraktWords.signOutSharedAsk : TraktWords.signOutAsk }

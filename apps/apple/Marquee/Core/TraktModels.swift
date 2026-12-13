@@ -13,7 +13,7 @@ struct TraktStatus: Decodable, Hashable, Sendable {
     let importing: TraktImporting?
     /// A record the app has not stored: store it, then `setTrakt(record)`.
     let record: JSONValue?
-    /// The connection is the Momotus account's: every device of it uses it.
+    /// The connection is the Douc account's: every device of it uses it.
     let shared: Bool
     /// The record this device stored for the profile is no longer its own (disconnected for the account, or
     /// the account was left): delete it.
@@ -69,9 +69,9 @@ enum TraktState: Hashable, Sendable {
     case reconnect(reason: String)
     case off
     case thisDeviceOff
-    /// In a Momotus account: the account's sign-in has not reached this device yet.
+    /// In a Douc account: the account's sign-in has not reached this device yet.
     case linking
-    /// In a Momotus account: Trakt was disconnected on every device of it.
+    /// In a Douc account: Trakt was disconnected on every device of it.
     case offEverywhere
     case notConfigured
 }

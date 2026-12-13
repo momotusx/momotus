@@ -128,11 +128,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP/apks"
-          gh release upload "$TAG" momotus-android-*.apk --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" douc-android-*.apk --clobber --repo "$GITHUB_REPOSITORY"
 
   # The LG webOS IPK (plans/webos.md), built from the tag with no restored cache: the wasm core with the same
   # compile-time settings as the Android core, gated as pure MVP, the UI in webos mode, packaged, attached to the
-  # draft as momotus-webos-<version>.ipk.
+  # draft as douc-webos-<version>.ipk.
   ipk:
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch' }}
@@ -182,14 +182,14 @@ jobs:
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target-armv7" bash apps/webos/scripts/build-native.sh
           bash apps/webos/scripts/package.sh
           mkdir -p "$RUNNER_TEMP/ipk"
-          cp apps/webos/out/*.ipk "$RUNNER_TEMP/ipk/momotus-webos-${TAG#v}.ipk"
+          cp apps/webos/out/*.ipk "$RUNNER_TEMP/ipk/douc-webos-${TAG#v}.ipk"
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP"/ipk/momotus-webos-*.ipk --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/ipk/douc-webos-*.ipk --clobber --repo "$GITHUB_REPOSITORY"
 
   # The Windows installer (plans/windows-app.md), built from the tag on Windows with the same compile-time settings
-  # as the other cores, attached to the draft as momotus-windows-x64-<version>-setup.exe.
+  # as the other cores, attached to the draft as douc-windows-x64-<version>-setup.exe.
   windows:
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch' }}
@@ -225,11 +225,11 @@ jobs:
             [ -n "${!v}" ] || { echo "::error::$v is not set"; exit 1; }
           done
           bash apps/windows/build.sh "$RUNNER_TEMP/win"
-          test -e "$RUNNER_TEMP/win/momotus-windows-x64-${TAG#v}-setup.exe"
+          test -e "$RUNNER_TEMP/win/douc-windows-x64-${TAG#v}-setup.exe"
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP"/win/momotus-windows-x64-*-setup.exe --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/win/douc-windows-x64-*-setup.exe --clobber --repo "$GITHUB_REPOSITORY"
 
   # Once all have run: one SHA256SUMS over every APK, IPK and installer of the release, then the draft goes public.
   # A failed IPK or installer does not hold back the APKs: its job shows red and the release goes out without it.
@@ -252,8 +252,8 @@ jobs:
       - name: Checksums, then publish
         run: |
           mkdir -p "$RUNNER_TEMP/assets" && cd "$RUNNER_TEMP/assets"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'momotus-*.apk' --pattern 'momotus-webos-*.ipk' \
-            --pattern 'momotus-windows-*-setup.exe'
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'momotus-*.apk' --pattern 'douc-webos-*.ipk' \
+            --pattern 'douc-windows-*-setup.exe'
           sha256sum momotus-* >SHA256SUMS
           cat SHA256SUMS
           gh release upload "$TAG" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
@@ -272,7 +272,7 @@ jobs:
           (umask 077 && printf '%s\n' "$UPDATE_FEED_KEY" >"$RUNNER_TEMP/feed-key.pem")
           if ! gh release view updates --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create updates --repo "$GITHUB_REPOSITORY" --target main --prerelease --title "Update feed" \
-              --notes "The Momotus apps read their update check from this release. It is not a version of Momotus."
+              --notes "The Douc apps read their update check from this release. It is not a version of Douc."
           fi
           # A feed that is there must download: merging into nothing would drop the platforms this release lacks.
           old=

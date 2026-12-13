@@ -477,7 +477,7 @@ final class SignInFlow {
     }
 
     /// The Mac stage's own code joined this device: a held sign-in (`new`, `cannotOpen`) goes to that account, as
-    /// "I already use Momotus on another device" takes it.
+    /// "I already use Douc on another device" takes it.
     func joinedByCode() async {
         switch stage {
         case .new(let ticket): joinAnotherWay(ticket: ticket)
@@ -510,7 +510,7 @@ final class SignInFlow {
         }
     }
 
-    /// Create your Momotus account on a sync service that lists no provider
+    /// Create your Douc account on a sync service that lists no provider
     /// (plans/tv-qr-login.md 5.4): the network's sign-up, then its passkey.
     func createHere(name: String, userName: String) async {
         stage = .working

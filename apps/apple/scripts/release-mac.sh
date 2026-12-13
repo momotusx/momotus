@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds Momotus.app for the Mac and makes a notarized, stapled Developer ID dmg of it, on the owner's Mac:
+# Builds Douc.app for the Mac and makes a notarized, stapled Developer ID dmg of it, on the owner's Mac:
 #   ASC_ISSUER_ID=<issuer> apps/apple/scripts/release-mac.sh [store|own] [SETTING=value ...]
 # Apple silicon only: the core is built for aarch64-apple-darwin, so the app is arm64.
-# Writes Momotus-<version>-mac-<arch>.dmg, its .sha256 and appcast.xml into ~/.local/share/momotus/releases/<version>.
+# Writes Douc-<version>-mac-<arch>.dmg, its .sha256 and appcast.xml into ~/.local/share/momotus/releases/<version>.
 # Nothing is published: the end prints the two uploads (the dmg to v<version>, appcast.xml to `updates`).
 # The app checks MARQUEE_UPDATE_FEED (the `updates` release's appcast.xml unless set) and installs what the appcast
 # offers when its EdDSA signature matches SUPublicEDKey: the key is ~/.config/momotus/sparkle/ed25519.pem, never in
@@ -21,7 +21,7 @@ set -euo pipefail
 kind=${1:-store}
 case $kind in store | own) ;; *) echo "usage: release-mac.sh [store|own] [SETTING=value ...]" >&2; exit 2 ;; esac
 shift $(($# > 0 ? 1 : 0))
-feed=${MARQUEE_UPDATE_FEED-https://github.com/momotusx/momotus/releases/download/updates/appcast.xml}
+feed=${MARQUEE_UPDATE_FEED-https://github.com/douc-tv/douc/releases/download/updates/appcast.xml}
 key=$HOME/.config/momotus/sparkle/ed25519.pem
 [[ -f $key ]] || { echo "release-mac.sh: $key is missing" >&2; exit 1; }
 recipe=${DEVID_RELEASE:-$HOME/.local/share/signing/devid-release.sh}
@@ -35,7 +35,7 @@ if [[ $kind == own ]]; then scripts/build-core.sh --mac; else STORE=1 scripts/bu
 xcodegen generate -q
 xcodebuild build -project Marquee.xcodeproj -scheme Marquee-macOS -configuration Release -derivedDataPath "$dd" \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=YES MARQUEE_CORE_BUILD="$kind" MARQUEE_UPDATE_FEED="$feed" "$@" -quiet
-app="$dd/Build/Products/Release/Momotus.app"
+app="$dd/Build/Products/Release/Douc.app"
 [[ $(/usr/libexec/PlistBuddy -c 'Print :MarqueeCoreBuild' "$app/Contents/Info.plist") == "$kind" ]] \
   || { echo "release-mac.sh: the app is not a $kind build" >&2; exit 1; }
 plist=$app/Contents/Info.plist
@@ -45,13 +45,13 @@ version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist
 out=$HOME/.local/share/momotus/releases/$version
 "$recipe" "$app" "$out"
 dmg=$(ls "$out"/*-"$version"-mac-*.dmg)
-base=${MARQUEE_UPDATE_BASE:-https://github.com/momotusx/momotus/releases/download/v$version}
+base=${MARQUEE_UPDATE_BASE:-https://github.com/douc-tv/douc/releases/download/v$version}
 # Sparkle's EdDSA signature: ed25519 over the whole dmg, as sign_update makes it.
 sig=$(openssl pkeyutl -sign -inkey "$key" -rawin -in "$dmg" | base64)
 cat >"$out/appcast.xml" <<X
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-<channel><title>Momotus</title><item>
+<channel><title>Douc</title><item>
 <title>$version</title>
 <sparkle:version>$version</sparkle:version>
 <sparkle:shortVersionString>$version</sparkle:shortVersionString>
@@ -59,5 +59,5 @@ cat >"$out/appcast.xml" <<X
 <enclosure url="$base/$(basename "$dmg")" length="$(stat -f %z "$dmg")" type="application/octet-stream" sparkle:edSignature="$sig"/>
 </item></channel></rss>
 X
-echo "uploads: gh release upload v$version '$dmg' '$dmg.sha256' --repo momotusx/momotus"
-echo "         gh release upload updates '$out/appcast.xml' --clobber --repo momotusx/momotus"
+echo "uploads: gh release upload v$version '$dmg' '$dmg.sha256' --repo douc-tv/douc"
+echo "         gh release upload updates '$out/appcast.xml' --clobber --repo douc-tv/douc"

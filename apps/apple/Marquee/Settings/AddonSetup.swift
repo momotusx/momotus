@@ -13,10 +13,10 @@ enum DefaultsRules {
         ("catalogs", "Catalogs and details"), ("streams", "Streams"), ("subtitles", "Subtitles"), ("lists", "Lists"), ("plugins", "Plugins"),
     ]
     static let title = "Recommended addons"
-    static let lead = "Momotus starts with these. Turn off any you do not want; you can change this later in Settings."
+    static let lead = "Douc starts with these. Turn off any you do not want; you can change this later in Settings."
     static let reviewLead = "Turn off any you do not want; you can change this later in Settings."
-    static let settingsLead = "The addons Momotus recommends. A switch turned on adds the addon; Addons lists everything you have."
-    static let settingsDetail = "Catalogs, streams, subtitles and lists Momotus recommends, a switch each."
+    static let settingsLead = "The addons Douc recommends. A switch turned on adds the addon; Addons lists everything you have."
+    static let settingsDetail = "Catalogs, streams, subtitles and lists Douc recommends, a switch each."
     static let catalogWarning = "Home and search need a catalog addon."
 
     static func shown(_ list: [DefaultAddonInfo], scope: Scope) -> [DefaultAddonInfo] {
@@ -55,7 +55,7 @@ enum DefaultsRules {
 
     /// The Home card's line: how many, never which (no addon is named on Home); Review names them.
     static func cardLine(_ missing: Int) -> String {
-        "Momotus recommends \(missing) \(missing == 1 ? "addon" : "addons") you do not have yet."
+        "Douc recommends \(missing) \(missing == 1 ? "addon" : "addons") you do not have yet."
     }
 
     /// "Torrentio, Trakt and OpenSubtitles v3".

@@ -239,7 +239,7 @@ async fn a_repository_s_provider_lists_rows_from_plugins() {
     let preview = core.preview_plugin_repo(&fixture.repo()).await.unwrap();
     assert_eq!(
         (preview.name.as_str(), preview.host.as_str()),
-        ("Momotus test plugins", HOST)
+        ("Douc test plugins", HOST)
     );
     assert_eq!(preview.providers, ["Test film"]);
     // The sheet wrote nothing.
@@ -247,7 +247,7 @@ async fn a_repository_s_provider_lists_rows_from_plugins() {
     let answer = core.add_plugin_repo(&fixture.repo()).await.unwrap();
     assert!(answer.available);
     let repo = &answer.repos[0];
-    assert_eq!(repo.name.as_deref(), Some("Momotus test plugins"));
+    assert_eq!(repo.name.as_deref(), Some("Douc test plugins"));
     assert_eq!(repo.providers.len(), 1);
     assert!(repo.enabled && repo.providers[0].enabled);
     assert_eq!(repo.providers[0].types, ["movie", "series"]);
@@ -875,7 +875,7 @@ async fn the_directory_lists_its_repositories() {
     assert!(!listed.from_snapshot);
     assert_eq!(listed.repos.len(), 1, "{:?}", fixture.asked());
     let repo = &listed.repos[0];
-    assert_eq!(repo.name, "Momotus test plugins");
+    assert_eq!(repo.name, "Douc test plugins");
     assert_eq!(repo.host, "raw.githubusercontent.com");
     assert_eq!(repo.providers, ["Test film"]);
     assert_eq!(repo.languages, ["en"]);

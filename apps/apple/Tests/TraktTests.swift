@@ -38,7 +38,7 @@ private func status(_ json: String) throws -> TraktStatus {
         #expect(TraktRules.pendingLine(0) == nil && TraktRules.pendingLine(1) == W.pendingOne && TraktRules.pendingLine(3) == "3 changes waiting to go to Trakt")
     }
 
-    /// plans/trakt-account.md 4: in a Momotus account the card speaks for the account.
+    /// plans/trakt-account.md 4: in a Douc account the card speaks for the account.
     @Test func inAnAccountTheCardSpeaksForTheAccount() throws {
         let clock: (Int64) -> String = { _ in "9:41" }
         let shared = try status(#"{"state":"connected","user":"ana","pendingWrites":0,"unmapped":[],"shared":true}"#)

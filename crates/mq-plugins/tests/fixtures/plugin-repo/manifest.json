@@ -1,5 +1,5 @@
 {
-  "name": "Momotus test plugins",
+  "name": "Douc test plugins",
   "version": "1.0.0",
   "description": "An inert test repository for the plugin e2e. Its one provider returns the suite's own generated test film.",
   "scrapers": [

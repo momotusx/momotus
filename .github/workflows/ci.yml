@@ -395,7 +395,7 @@ jobs:
       - name: Installer
         run: bash apps/windows/build.sh "$RUNNER_TEMP/out"
       - name: Smoke test
-        run: bash apps/windows/smoke.sh "$(ls "$RUNNER_TEMP"/out/momotus-windows-x64-*-setup.exe)" "$RUNNER_TEMP/out/shot.png"
+        run: bash apps/windows/smoke.sh "$(ls "$RUNNER_TEMP"/out/douc-windows-x64-*-setup.exe)" "$RUNNER_TEMP/out/shot.png"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -344,7 +344,7 @@ export function Picker(props: { mode: "start" | "locked" | "switch" }) {
   const manages = () => props.mode === "switch" && owner() && !locked();
   const canAdd = () => manages() && (s()?.profiles.length ?? 0) < (s()?.max ?? 0);
   const forgot = () =>
-    target()?.isOwner ? "Forgot the PIN? Reset it from Momotus on your phone or TV, in Settings, Profiles. This device gets the change at its next sync." : undefined;
+    target()?.isOwner ? "Forgot the PIN? Reset it from Douc on your phone or TV, in Settings, Profiles. This device gets the change at its next sync." : undefined;
 
   // After a first run's join (plans/first-screens.md 3.4): the start picker as a sheet over the still wall, its line
   // saying how this device signed in, and Add profile after the tiles.

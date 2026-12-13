@@ -59,7 +59,7 @@ pub enum TraktPlayback {
     /// This device signed in, but Trakt ended its sign-in (a refresh
     /// refused): sign in again. Never shown as "not signed in".
     Reconnect,
-    /// In a Momotus account: the account's Trakt sign-in has not reached
+    /// In a Douc account: the account's Trakt sign-in has not reached
     /// this device yet.
     Linking,
 }

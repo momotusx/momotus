@@ -84,7 +84,7 @@ private func source(_ path: String) throws -> String {
     // Google and Facebook in their own buttons on every form (no Mac-only switch).
     #expect(screen.contains(".buttonStyle(ProviderButtonStyle(provider: id))"))
     #expect(!screen.contains("stageWays"))
-    // The phone's Use another device, first when the sheet came from "I already use Momotus".
+    // The phone's Use another device, first when the sheet came from "I already use Douc".
     #expect(screen.contains("if returning, offersDevice { anotherDevice }"))
     #expect(screen.contains("if !returning, offersDevice { anotherDevice }"))
     // Escape is Not now on the first step.

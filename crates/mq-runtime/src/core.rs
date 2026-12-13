@@ -2102,7 +2102,7 @@ pub(crate) fn unanswered(error: &AddonError) -> bool {
 /// no meta.
 const NO_DETAILS: &str = "Details for this title are not available right now";
 /// The addon's answer did not decode.
-const UNREADABLE: &str = "Details for this title came in a form Momotus cannot read";
+const UNREADABLE: &str = "Details for this title came in a form Douc cannot read";
 
 /// The installed addons could not be read from storage: a sentence the
 /// title page and Trakt's status show as is, the error to the log only.
@@ -2144,7 +2144,7 @@ fn meta_failure(name: &str, error: &AddonError) -> String {
 }
 
 /// A list's answer did not decode, or was not a list.
-pub(crate) const UNREADABLE_LIST: &str = "This list came in a form Momotus cannot read";
+pub(crate) const UNREADABLE_LIST: &str = "This list came in a form Douc cannot read";
 
 /// Why a catalog gave no list (a Home row, Discover, a search row), in a
 /// sentence the apps show as is: never the addon's name, a status code or

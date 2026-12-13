@@ -119,7 +119,7 @@ object StreamChoiceCopy {
                 LineWords(
                     warn,
                     "Large file",
-                    listOf("{size}; Momotus prefers files up to {limit}"),
+                    listOf("{size}; Douc prefers files up to {limit}"),
                     textChosen = "Larger than the size you chose",
                 ),
             "few" to LineWords(warn, "May start slowly", listOf("shared by {people}")),
@@ -397,8 +397,8 @@ object StreamChoiceCopy {
     val SUBTITLE_NOTES =
         mapOf(
             "unreachable" to "A subtitle source did not answer. Try its subtitles again in a moment.",
-            "blocked" to "A subtitle source is turning requests away. Momotus will try again in a few minutes.",
-            "changed" to "A subtitle source changed its pages, so Momotus cannot read them. An update will fix this.",
+            "blocked" to "A subtitle source is turning requests away. Douc will try again in a few minutes.",
+            "changed" to "A subtitle source changed its pages, so Douc cannot read them. An update will fix this.",
             "trackFailed" to "This subtitle could not be read.",
             "other" to "Some subtitles did not load.",
         )
@@ -410,23 +410,23 @@ object StreamChoiceCopy {
         mapOf(
             LearnedChoice.Size to
                 UpDown(
-                    "On {device} you often picked bigger files, so Momotus now picks files up to {limit}.",
-                    "On {device} you often picked smaller files, so Momotus now picks files up to {limit}.",
+                    "On {device} you often picked bigger files, so Douc now picks files up to {limit}.",
+                    "On {device} you often picked smaller files, so Douc now picks files up to {limit}.",
                 ),
             LearnedChoice.Height to
                 UpDown(
-                    "On {device} you often picked sharper versions, so Momotus now picks up to {height}.",
-                    "On {device} you often picked lower resolutions, so Momotus now picks up to {height}.",
+                    "On {device} you often picked sharper versions, so Douc now picks up to {height}.",
+                    "On {device} you often picked lower resolutions, so Douc now picks up to {height}.",
                 ),
             LearnedChoice.Ready to
                 UpDown(
-                    "On {device} you often picked files ready on your streaming service, so Momotus now prefers them.",
-                    "On {device} you often picked torrents over ready files, so Momotus now treats them like the rest.",
+                    "On {device} you often picked files ready on your streaming service, so Douc now prefers them.",
+                    "On {device} you often picked torrents over ready files, so Douc now treats them like the rest.",
                 ),
             LearnedChoice.Hdr to
                 UpDown(
-                    "On {device} you often picked HDR versions, so Momotus now prefers HDR.",
-                    "On {device} you often picked versions without HDR, so Momotus now leaves HDR off.",
+                    "On {device} you often picked HDR versions, so Douc now prefers HDR.",
+                    "On {device} you often picked versions without HDR, so Douc now leaves HDR off.",
                 ),
         )
     const val UNDO = "Undo"
@@ -458,7 +458,7 @@ object StreamChoiceCopy {
             480 to "SD screens",
         )
 
-    const val QUESTION_TITLE = "How should Momotus pick what to play?"
+    const val QUESTION_TITLE = "How should Douc pick what to play?"
     const val QUESTION_LEAD = "You can change this later in Settings, under Stream choice."
     val FAST = Answer("Start fast", "Smaller files that many people share. Starts in seconds.", 5 * GIB, 50)
     val BEST = Answer("Best quality", "The best version your screen and connection can play.", null, 20)
@@ -469,7 +469,7 @@ object StreamChoiceCopy {
 
     const val TITLE = "Stream choice"
     const val LEDE =
-        "How Momotus picks the version to play. Every version stays in the list, so you can always pick another."
+        "How Douc picks the version to play. Every version stays in the list, so you can always pick another."
     const val SUMMARY = "{size}, shared by at least {people}"
     val SIZE =
         Setting(

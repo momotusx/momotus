@@ -1,4 +1,4 @@
-//! Momotus for Windows (plans/windows-app.md): starts the core (mq-bridge.exe beside this exe), which serves
+//! Douc for Windows (plans/windows-app.md): starts the core (mq-bridge.exe beside this exe), which serves
 //! the web app on a loopback port it picks, and shows that app in one WebView2 window. The core ends with
 //! this process: it holds the core's stdin, and the core exits when that closes.
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -13,7 +13,7 @@ fn main() {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("Momotus's Windows app runs on Windows only (apps/windows).");
+    eprintln!("Douc's Windows app runs on Windows only (apps/windows).");
 }
 
 #[cfg(windows)]
@@ -46,7 +46,7 @@ mod win {
     /// This build's version (apps/web/package.json, through build.rs).
     const VERSION: &str = env!("MOMOTUS_VERSION");
     /// The signed update feed and the key it must be signed with (plans/auto-update.md).
-    const FEED: &str = "https://github.com/momotusx/momotus/releases/download/updates/latest.json";
+    const FEED: &str = "https://github.com/douc-tv/douc/releases/download/updates/latest.json";
     const FEED_KEY: &str = include_str!("../../shared/update-feed-key.pub.pem");
     /// Windows's own curl (Windows 10 1803 and later), named by path so no other curl on PATH is run.
     const CURL: &str = r"C:\Windows\System32\curl.exe";
@@ -90,7 +90,7 @@ mod win {
     }
 
     pub fn main() {
-        // One Momotus at a time, held from launch (the window only exists once the core is up).
+        // One Douc at a time, held from launch (the window only exists once the core is up).
         use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
         use windows_sys::Win32::System::Threading::CreateMutexW;
         // SAFETY: a NUL-terminated name and no security attributes; the handle lives as long as the process.
@@ -110,14 +110,14 @@ mod win {
             .and_then(|e| Some(e.parent()?.to_path_buf()))
         else {
             return alert(
-                "Momotus could not find its own folder. Install it again from github.com/momotusx/momotus.",
+                "Douc could not find its own folder. Install it again from github.com/douc-tv/douc.",
             );
         };
         let core = match start_core(&dir, &data, &log) {
             Ok(core) => core,
             Err(why) => {
                 return alert(&format!(
-                    "Momotus could not start: {why}. The details are in {}.",
+                    "Douc could not start: {why}. The details are in {}.",
                     log.display()
                 ));
             }
@@ -222,7 +222,7 @@ mod win {
         url.strip_suffix("/ws")?.parse().ok()
     }
 
-    /// A Momotus window already open is restored and brought to the front, and this copy ends.
+    /// A Douc window already open is restored and brought to the front, and this copy ends.
     fn focus_running() -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             FindWindowW, SW_RESTORE, SetForegroundWindow, ShowWindow,
@@ -248,7 +248,7 @@ mod win {
             MessageBoxW(
                 std::ptr::null_mut(),
                 wide(text).as_ptr(),
-                wide("Momotus").as_ptr(),
+                wide("Douc").as_ptr(),
                 MB_OK | MB_ICONERROR,
             )
         };
@@ -272,12 +272,9 @@ mod win {
                 pszButtonText: quit.as_ptr(),
             },
         ];
-        let (title, heading) = (
-            wide("Momotus"),
-            wide("Momotus needs Microsoft Edge WebView2"),
-        );
+        let (title, heading) = (wide("Douc"), wide("Douc needs Microsoft Edge WebView2"));
         let body = wide(
-            "This PC does not have the WebView2 Runtime, which Momotus uses to show its window. Get it from Microsoft (free), then open Momotus again.",
+            "This PC does not have the WebView2 Runtime, which Douc uses to show its window. Get it from Microsoft (free), then open Douc again.",
         );
         // SAFETY: all-zero is a valid empty config; every field set below points at a buffer alive for the call.
         let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
@@ -329,7 +326,7 @@ mod win {
         let event_loop = EventLoopBuilder::<Ready>::with_user_event().build();
         watch_updates(data.join("update"), event_loop.create_proxy());
         let window = WindowBuilder::new()
-            .with_title("Momotus")
+            .with_title("Douc")
             .with_window_classname(CLASS)
             .with_inner_size(LogicalSize::new(1280.0, 800.0))
             .with_min_inner_size(LogicalSize::new(800.0, 560.0))
@@ -339,7 +336,7 @@ mod win {
             Ok(w) => w,
             Err(_) => {
                 return alert(&format!(
-                    "Momotus could not open its window. The details are in {}.",
+                    "Douc could not open its window. The details are in {}.",
                     log.display()
                 ));
             }
@@ -394,7 +391,7 @@ mod win {
                 // The title says it, so the user knows a close brings the new version (nothing pops up).
                 Event::UserEvent(ready) => {
                     window.set_title(&format!(
-                        "Momotus (version {} installs when you close it)",
+                        "Douc (version {} installs when you close it)",
                         ready.version
                     ));
                     staged = Some(ready.setup);
@@ -406,7 +403,7 @@ mod win {
                     {
                         window.set_visible(false);
                         alert(&format!(
-                            "Momotus stopped: its core ended. The details are in {}.",
+                            "Douc stopped: its core ended. The details are in {}.",
                             log.display()
                         ));
                         *flow = ControlFlow::Exit;
@@ -459,7 +456,7 @@ mod win {
         let envelope = curl(&["--max-filesize", "65536", FEED])?;
         let offer = feed::offer(&envelope, FEED_KEY, VERSION)?;
         std::fs::create_dir_all(dir).ok()?;
-        let setup = dir.join(format!("momotus-windows-x64-{}-setup.exe", offer.version));
+        let setup = dir.join(format!("douc-windows-x64-{}-setup.exe", offer.version));
         let good = |path: &Path| {
             std::fs::read(path)
                 .is_ok_and(|b| b.len() as u64 == offer.size && feed::sha256_hex(&b) == offer.sha256)

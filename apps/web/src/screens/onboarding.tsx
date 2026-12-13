@@ -219,7 +219,7 @@ function FirstRun(props: { step: FirstStep; returning: boolean }) {
   );
 }
 
-/** Welcome: the lockup, the line, Get started and (with a sync server) I already use Momotus; Pause motion at the top
+/** Welcome: the lockup, the line, Get started and (with a sync server) I already use Douc; Pause motion at the top
  * right. The only step that moves. */
 function Welcome(props: { onStart: () => void; onReturning: () => void }) {
   return (

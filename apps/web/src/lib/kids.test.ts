@@ -82,7 +82,7 @@ test("allowed or not comes from the core's kidsKeys, per kids profile in its ord
 
 test("an Allow the core refused says why in the plan's words; other failures keep their own", () => {
   expect(allowProblem("mismatch", "Kid")).toBe("This title's details came under another id. Open it from another row to allow it.");
-  expect(allowProblem("noDetails", "Kid")).toBe("Momotus could not read this title's details. Try again.");
+  expect(allowProblem("noDetails", "Kid")).toBe("Douc could not read this title's details. Try again.");
   expect(allowProblem("listFull", "Kid")).toBe("Kid's list is full (1,000 titles). Remove some first.");
   expect(allowProblem("network", "Kid")).toBe(null);
   expect(allowProblem(undefined, "Kid")).toBe(null);

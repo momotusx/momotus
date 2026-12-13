@@ -10,7 +10,7 @@ import Testing
 // picker and stops at the return; the other sheets are scripted. The suite
 // signs in 14 times, 28 of the 30 sign-in calls a minute the relay allows one
 // address: start a run a minute after the last. The relay is one built from this
-// checkout: one from before the Momotus ids refuses the momotus://auth return.
+// checkout: one from before the Douc ids refuses the momotus://auth return.
 
 private let relayAddress = ProcessInfo.processInfo.environment["MARQUEE_SIGNIN_RELAY"]
 
@@ -132,12 +132,12 @@ private func browse(_ url: String, as subject: String) async throws -> String {
         await flow.continueWith("mock", name: "Phone")
         guard case .new(let ticket) = flow.stage else { Issue.record("not new: \(flow.stage)"); return }
         #expect(sheets.passkeys == [true])
-        await flow.create(ticket: ticket, name: "Phone", userName: "Robin (Momotus)")
+        await flow.create(ticket: ticket, name: "Phone", userName: "Robin (Douc)")
         // The new passkey gave no PRF output: 4.1.6.
         #expect(phone.joined && flow.stage == .noSecondWayIn && sheets.created == 1)
         // Try again: saved, and the first-run steps go on.
         sheets.create = .success(PasskeyContract.challenge())
-        await flow.savePasskey(userName: "Robin (Momotus)")
+        await flow.savePasskey(userName: "Robin (Douc)")
         #expect(flow.stage == .done)
         #expect(phone.devices?.members.contains { $0.passkey } == true)
         #expect(try await phone.identities().map(\.provider) == ["mock"])
@@ -221,11 +221,11 @@ private func browse(_ url: String, as subject: String) async throws -> String {
         let sheets = ScriptedSheets()
         sheets.passkey = .success(.init(prf: theirs, user: try accountID(phone)))
         sheets.create = .success(PasskeyContract.challenge())
-        #expect(try await PasskeySave.here(sync: tablet, sheets: sheets.calls, userName: "Robin (Momotus)") == .saved)
+        #expect(try await PasskeySave.here(sync: tablet, sheets: sheets.calls, userName: "Robin (Douc)") == .saved)
         #expect(sheets.created == 1)
         // This account's own passkey: it already works here, nothing saved.
         sheets.passkey = .success(.init(prf: ours, user: try accountID(tablet)))
-        #expect(try await PasskeySave.here(sync: tablet, sheets: sheets.calls, userName: "Robin (Momotus)") == .alreadyHere)
+        #expect(try await PasskeySave.here(sync: tablet, sheets: sheets.calls, userName: "Robin (Douc)") == .alreadyHere)
         #expect(sheets.created == 1)
         withExtendedLifetime((phoneCore, tabletCore)) {}
     }

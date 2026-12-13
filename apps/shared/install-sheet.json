@@ -4,7 +4,7 @@
     "from": "From {host}",
     "adds": "Adds {what}.",
     "addsFor": "Adds {what} for {kinds}.",
-    "note": "It comes from a third party. Momotus does not check it.",
+    "note": "It comes from a third party. Douc does not check it.",
     "install": "Install",
     "cancel": "Cancel",
     "checking": "Checking"

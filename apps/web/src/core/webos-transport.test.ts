@@ -125,5 +125,5 @@ test("a relaunch that cannot go anywhere says the app could not start", async ()
   // No Luna and no stub address.
   relaunch(store);
   expect(startFailed()).toBe(true);
-  expect(couldNotStart).toBe("Momotus could not start. Close the app and open it again.");
+  expect(couldNotStart).toBe("Douc could not start. Close the app and open it again.");
 });

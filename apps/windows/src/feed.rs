@@ -15,8 +15,12 @@ pub struct Offer {
     pub size: u64,
 }
 
-/// Where a feed's installer may come from: this repository's releases only.
-const RELEASES: &str = "https://github.com/momotusx/momotus/releases/download/";
+/// Where a feed's installer may come from: this repository's releases only, under its old path (which the feed
+/// writes for good, since builds from before the move take only that one, and GitHub redirects it) or its own.
+const RELEASES: [&str; 2] = [
+    "https://github.com/momotusx/momotus/releases/download/",
+    "https://github.com/douc-tv/douc/releases/download/",
+];
 /// No installer is larger than this; a feed that says so is refused.
 const MAX_SIZE: u64 = 512 << 20;
 
@@ -42,7 +46,7 @@ pub fn offer(envelope: &[u8], key_pem: &str, current: &str) -> Option<Offer> {
         sha256: entry["sha256"].as_str()?.to_ascii_lowercase(),
         size: entry["size"].as_u64()?,
     };
-    let sane = offer.url.starts_with(RELEASES)
+    let sane = RELEASES.iter().any(|r| offer.url.starts_with(r))
         && offer.size > 0
         && offer.size <= MAX_SIZE
         && offer.sha256.len() == 64
@@ -120,6 +124,12 @@ mod tests {
             offer(forged.to_string().as_bytes(), &pem, "0.7.0"),
             None,
             "changed after signing"
+        );
+        let moved = "https://github.com/douc-tv/douc/releases/download/v0.8.0/douc-windows-x64-0.8.0-setup.exe";
+        assert_eq!(
+            offer(&envelope(&key, &signed("0.8.0", moved)), &pem, "0.7.0").map(|o| o.url),
+            Some(moved.into()),
+            "the repository's own path"
         );
         let elsewhere = envelope(&key, &signed("0.8.0", "https://example.com/setup.exe"));
         assert_eq!(

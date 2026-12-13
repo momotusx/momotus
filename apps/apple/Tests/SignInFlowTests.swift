@@ -100,7 +100,7 @@ private let nobody = "http://127.0.0.1:9"
         let sheets = ScriptedSheets()
         let (flow, core) = try await open(sheets)
         // No account to read its id from: 4.1.6, Try again, a kit instead, or Later.
-        await flow.savePasskey(userName: "Robin (Momotus)")
+        await flow.savePasskey(userName: "Robin (Douc)")
         #expect(flow.stage == .noSecondWayIn)
         #expect(sheets.created == 0)
         flow.later()
@@ -345,7 +345,7 @@ private let nobody = "http://127.0.0.1:9"
         await sent(flow)
         flow.typeCode("123456", name: "Mac")
         for _ in 0..<50 where flow.stage == .code { try await Task.sleep(for: .milliseconds(20)) }
-        // No passkey here: Create your Momotus account, as after a provider.
+        // No passkey here: Create your Douc account, as after a provider.
         #expect(flow.stage == .new(ticket: "t9") && flow.mailFlow == nil)
 
         let linked = ScriptedMail()

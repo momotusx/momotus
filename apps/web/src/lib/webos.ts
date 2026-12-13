@@ -102,7 +102,7 @@ export const reloadAllowed = (store: Storage = sessionStorage) => another(RELOAD
 /** The service could not be started again: the page says so instead of offering a reload. */
 const [startFailed, setStartFailed] = createSignal(false);
 export { startFailed };
-export const couldNotStart = "Momotus could not start. Close the app and open it again.";
+export const couldNotStart = "Douc could not start. Close the app and open it again.";
 
 /** Starts the service again for a new token, then reloads with it; without Luna goes back to the packaged stub.
  * At most 3 times in a minute, so a service that never comes up does not spin; past that, `startFailed`. */

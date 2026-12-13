@@ -233,10 +233,7 @@ fn session_options(cfg: &EngineConfig, scopes: &Scopes) -> SessionOptions {
                 0,
             ),
         )),
-        client_name_and_version: Some(format!(
-            "Momotus {version} (librqbit {})",
-            librqbit::version()
-        )),
+        client_name_and_version: Some(format!("Douc {version} (librqbit {})", librqbit::version())),
         listen: Some(ListenerOptions {
             mode: ListenerMode::TcpAndUtp,
             listen_addr: (

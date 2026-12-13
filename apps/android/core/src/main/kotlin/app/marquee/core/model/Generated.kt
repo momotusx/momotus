@@ -2497,7 +2497,7 @@ data class TraktStatus(
     val importing: TraktImporting? = null,
     /** A record the app has not stored: store it, then `setTrakt(record)`. */
     val record: KeystoreRecord? = null,
-    /** The connection is the Momotus account's: every device of it uses it. */
+    /** The connection is the Douc account's: every device of it uses it. */
     val shared: Boolean = false,
     /** The record this device stored for the profile is no longer its own (disconnected for the account, or the account was left): delete it. */
     val dropStored: Boolean = false,

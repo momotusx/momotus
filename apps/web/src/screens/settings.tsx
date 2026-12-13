@@ -589,7 +589,7 @@ export default function SettingsScreen() {
                   tone="green"
                   icon={<Sparkles />}
                   title={defaultsWords.title}
-                  text="Catalogs, streams, subtitles and lists Momotus recommends, a switch each."
+                  text="Catalogs, streams, subtitles and lists Douc recommends, a switch each."
                 />
                 <Row href="/find-addons" fkey="settings:find-addons" tone="teal" icon={<PackageSearch />} title={findAddons.title} text={findAddons.lede} />
                 <Row
@@ -870,8 +870,8 @@ export default function SettingsScreen() {
               </h2>
               <div class="sgroup notes">
                 {/* What the row promises (QA r1, Q7 row 69): the version, the app's licence and those of what ships in it. */}
-                <p class="note">{`Momotus ${pkg.version}`}</p>
-                <p class="note">Copyright 2026 the Momotus authors. Momotus is free software under the GNU Affero General Public License, version 3 or later, and comes with no warranty. Licence and source code: github.com/momotusx/momotus</p>
+                <p class="note">{`Douc ${pkg.version}`}</p>
+                <p class="note">Copyright 2026 the Douc authors. Douc is free software under the GNU Affero General Public License, version 3 or later, and comes with no warranty. Licence and source code: github.com/douc-tv/douc</p>
                 <p class="note">
                   {`Icons: Lucide ${pkg.dependencies["lucide-solid"]}, ISC licence. Fonts: Inter and IBM Plex Mono, SIL Open Font License 1.1; the name is drawn from Unbounded, same licence. Solid, Solid Router and uqr, MIT licence.`}
                 </p>

@@ -1,10 +1,10 @@
 {
   "id": "app.momotus.webos",
   "version": "0.14.1",
-  "vendor": "Momotus",
+  "vendor": "Douc",
   "type": "web",
   "main": "index.html",
-  "title": "Momotus",
+  "title": "Douc",
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "splashBackground": "splash.png",

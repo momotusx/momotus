@@ -1,5 +1,5 @@
 'use strict';
-// The Momotus webOS service (plans/webos.md section 1). Luna `start` answers
+// The Douc webOS service (plans/webos.md section 1). Luna `start` answers
 // the stub with the token; the http server on 127.0.0.1 serves the built UI and
 // forwards /sub/ and /logo/ to the core child; the ws at /ws carries the
 // Session after a token; the keystore lives here, never in the core.

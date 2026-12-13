@@ -232,7 +232,7 @@ fn bare_host(host: &str) -> bool {
 const QR_NAME_CHARS: usize = 40;
 
 /// A device name as a phone may show it: no control, bidi or zero-width
-/// characters (a screen must not pass off a name like "Momotus (verified)"
+/// characters (a screen must not pass off a name like "Douc (verified)"
 /// written right to left), whitespace collapsed, at most `QR_NAME_CHARS`
 /// characters; none when nothing is left (Q4).
 fn clean_name(name: &str) -> Option<String> {
@@ -1166,8 +1166,8 @@ mod tests {
             Some("Living room TV")
         );
         assert_eq!(
-            clean_name("Momotus\u{202E}deifirev\u{202C} TV").as_deref(),
-            Some("Momotusdeifirev TV")
+            clean_name("Douc\u{202E}deifirev\u{202C} TV").as_deref(),
+            Some("Doucdeifirev TV")
         );
         assert_eq!(
             clean_name("Two\nlines\u{200B} here ").as_deref(),

@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/readme/shelf-light.png">
-    <img src="docs/readme/shelf-dark.png" alt="Momotus, a hand-drawn motmot" width="100%">
+    <img src="docs/readme/shelf-dark.png" alt="A hand-drawn motmot" width="100%">
   </picture>
 </p>
 
-<h1 align="center">Momotus</h1>
+<h1 align="center">Douc</h1>
 
 <p align="center">
   A media app for Stremio addons, on your phone, your TV and your computer.<br>
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/momotusx/momotus/releases">Releases</a> ·
+  <a href="https://github.com/douc-tv/douc/releases">Releases</a> ·
   <a href="#features">Features</a> ·
   <a href="#build-from-source">Build from source</a>
 </p>
@@ -22,8 +22,8 @@
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="200"><a href="https://github.com/momotusx/momotus/releases"><picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/tile-android-light.svg"><img src="docs/readme/tile-android-dark.svg" alt="" width="44"></picture></a><br><b>Android</b><br><sub><a href="https://github.com/momotusx/momotus/releases">64-bit APK</a></sub></td>
-    <td align="center" width="200"><a href="https://github.com/momotusx/momotus/releases"><picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/tile-androidtv-light.svg"><img src="docs/readme/tile-androidtv-dark.svg" alt="" width="44"></picture></a><br><b>Android TV</b><br><sub><a href="https://github.com/momotusx/momotus/releases">TV and Fire TV APK</a></sub></td>
+    <td align="center" width="200"><a href="https://github.com/douc-tv/douc/releases"><picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/tile-android-light.svg"><img src="docs/readme/tile-android-dark.svg" alt="" width="44"></picture></a><br><b>Android</b><br><sub><a href="https://github.com/douc-tv/douc/releases">64-bit APK</a></sub></td>
+    <td align="center" width="200"><a href="https://github.com/douc-tv/douc/releases"><picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/tile-androidtv-light.svg"><img src="docs/readme/tile-androidtv-dark.svg" alt="" width="44"></picture></a><br><b>Android TV</b><br><sub><a href="https://github.com/douc-tv/douc/releases">TV and Fire TV APK</a></sub></td>
     <td align="center" width="200"><a href="#build-from-source"><picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/tile-mac-light.svg"><img src="docs/readme/tile-mac-dark.svg" alt="" width="44"></picture></a><br><b>Mac</b><br><sub><a href="#build-from-source">Build with Xcode</a></sub></td>
   </tr>
   <tr>
@@ -34,7 +34,7 @@
 </table>
 </div>
 
-## Why Momotus
+## Why Douc
 
 - **Free, all of it.** No subscription, no ads, no in-app purchase and no donation ask. Profiles and offline downloads come free, not as a paid extra.
 - **A torrent plays in seconds.** On an iPhone 13 Pro, a public-domain film was ready in 5.8 s and showed its first frame at 6.2 s. [Measurement](bench/local-network/prompt.jsonl)
@@ -43,7 +43,7 @@
 
 ## Compared
 
-| | Momotus | Stremio | Nuvio |
+| | Douc | Stremio | Nuvio |
 |---|---|---|---|
 | Price | **Free, nothing paid** | Free, with a paid Supporter plan | Free, with a paid Supporter plan (cosmetic extras) |
 | Stremio addons | Yes | Yes | Yes |
@@ -84,9 +84,9 @@
 
 ## Install
 
-**Android, Android TV and Fire TV.** Download the APK from the newest release on the [Releases](https://github.com/momotusx/momotus/releases) page, open it on the device and allow installs from that source. `momotus-android-arm64-phone.apk` is for phones, tablets and 64-bit TVs; `momotus-android-armv7-firetv.apk` is for 32-bit devices such as Fire TV sticks.
+**Android, Android TV and Fire TV.** Download the APK from the newest release on the [Releases](https://github.com/douc-tv/douc/releases) page, open it on the device and allow installs from that source. `douc-android-arm64-phone.apk` is for phones, tablets and 64-bit TVs; `douc-android-armv7-firetv.apk` is for 32-bit devices such as Fire TV sticks.
 
-**LG TV (webOS).** Download `momotus-webos-<version>.ipk` from the newest release on the [Releases](https://github.com/momotusx/momotus/releases) page. Turn on Developer Mode on the TV with LG's Developer Mode app (it needs an LG developer account), then install the IPK with the [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) app, or with LG's command line tools: `ares-setup-device` once, then `ares-install momotus-webos-<version>.ipk`. webOS 6 (2021 models) and newer are expected to work; it has not been tested on a TV yet. Developer Mode lapses after 1000 hours unless renewed in its app, and the TV then removes the app.
+**LG TV (webOS).** Download `douc-webos-<version>.ipk` from the newest release on the [Releases](https://github.com/douc-tv/douc/releases) page. Turn on Developer Mode on the TV with LG's Developer Mode app (it needs an LG developer account), then install the IPK with the [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) app, or with LG's command line tools: `ares-setup-device` once, then `ares-install douc-webos-<version>.ipk`. webOS 6 (2021 models) and newer are expected to work; it has not been tested on a TV yet. Developer Mode lapses after 1000 hours unless renewed in its app, and the TV then removes the app.
 
 **Mac.** Build it with Xcode (below). It needs macOS 15 or later.
 
@@ -95,7 +95,7 @@
 You need [Rust](https://rustup.rs) and [Bun](https://bun.sh).
 
 ```sh
-git clone https://github.com/momotusx/momotus && cd momotus
+git clone https://github.com/douc-tv/douc && cd douc
 ```
 
 **In a browser, on any computer.** The web app talks to the core over a local socket.
@@ -147,15 +147,15 @@ If you run a modified relay for other people, the licence requires you to offer 
 
 ## Licence
 
-AGPL-3.0-or-later, see [LICENSE](LICENSE). Momotus is not affiliated with Stremio or Nuvio.
+AGPL-3.0-or-later, see [LICENSE](LICENSE). Douc is not affiliated with Stremio or Nuvio.
 
-Momotus hosts, provides and indexes no content. What it plays comes from the addons you choose to add; you are responsible for using them within the law where you live.
+Douc hosts, provides and indexes no content. What it plays comes from the addons you choose to add; you are responsible for using them within the law where you live.
 
 Code under `vendor/` and `apps/apple/Vendor/` keeps its own licence (Apache-2.0, LGPL-3.0); see the LICENSE and NOTICE files there.
 
 Additional permissions under section 7 of the GNU AGPL version 3:
 
-- If you modify Momotus, or any covered work, by linking or combining it with the Google Play services and Google Identity Services client libraries for Android (or a modified version of those libraries), containing parts covered by the terms of their own licence, the licensors of Momotus grant you additional permission to convey the resulting work.
-- You may convey Momotus, or a work based on it, through an application store whose terms add restrictions on the recipient's use of the software, such as Apple's App Store or Google Play, provided its Corresponding Source stays available as the licence requires.
+- If you modify Douc, or any covered work, by linking or combining it with the Google Play services and Google Identity Services client libraries for Android (or a modified version of those libraries), containing parts covered by the terms of their own licence, the licensors of Douc grant you additional permission to convey the resulting work.
+- You may convey Douc, or a work based on it, through an application store whose terms add restrictions on the recipient's use of the software, such as Apple's App Store or Google Play, provided its Corresponding Source stays available as the licence requires.
 
 Bug reports are welcome in Issues. Code contributions are not accepted yet.

@@ -61,7 +61,7 @@ sudo ip netns exec "$ns" ip link set mqfx1 up
 sudo ip netns exec "$ns" ip route add "$host_ip/32" dev mqfx1
 
 # A CA and a server certificate for the address (a self-signed CA is no end entity for rustls).
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Momotus fixture CA" \
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Douc fixture CA" \
   -keyout "$work/ca.key" -out "$work/ca.pem" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj "/CN=$fx_ip" -keyout "$work/key.pem" -out "$work/leaf.csr" 2>/dev/null
 printf 'subjectAltName=IP:%s\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' "$fx_ip" >"$work/leaf.ext"

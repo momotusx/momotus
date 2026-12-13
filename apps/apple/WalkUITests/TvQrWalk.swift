@@ -1,7 +1,7 @@
 import XCTest
 
 /// The iPhone walk of plans/tv-qr-login.md section 8: a screen's pairing code reaches the walk build by
-/// `momotus://pair#...` (what the link host's Open in Momotus hands over, as the system camera's link would), and one
+/// `momotus://pair#...` (what the link host's Open in Douc hands over, as the system camera's link would), and one
 /// tap signs that screen in. Run only through `plans/tv-qr-walk-ios.sh`, which starts a relay on the Mac, a CLI screen
 /// showing a code (MQ_WALK_CODE) and builds the app as `app.momotus.walk`; the owner's app is never touched. Muted.
 @MainActor final class TvQrWalk: XCTestCase {
@@ -25,7 +25,7 @@ import XCTest
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 10) { allow.tap() }
         // First run on a sync service with no provider: Create at once (plans/tv-qr-login.md 5.4).
-        let create = app.buttons["Create your Momotus account"]
+        let create = app.buttons["Create your Douc account"]
         XCTAssertTrue(create.waitForExistence(timeout: 30), "the first run offers Create")
         shot("first run")
         create.tap()

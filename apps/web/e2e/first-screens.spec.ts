@@ -827,7 +827,7 @@ test("a start whose picker was answered goes on: no bare wall when the account h
   await d.context.close();
 });
 
-test("Welcome by Tab: Get started, I already use Momotus, then Pause motion", async ({ browser }) => {
+test("Welcome by Tab: Get started, I already use Douc, then Pause motion", async ({ browser }) => {
   const d = await device(browser, "wide");
   await open(d, "wide");
   await expect(d.page.locator('[data-f="welcome:start"]')).toBeVisible();

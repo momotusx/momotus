@@ -181,8 +181,8 @@ export async function enable(record: SyncRecord): Promise<void> {
   try {
     made = (await navigator.credentials.create({
       publicKey: {
-        rp: { name: "Momotus" },
-        user: { id: random(16), name: "Momotus sync", displayName: "Momotus sync" },
+        rp: { name: "Douc" },
+        user: { id: random(16), name: "Douc sync", displayName: "Douc sync" },
         challenge: random(32),
         pubKeyCredParams: [
           { type: "public-key", alg: -7 },

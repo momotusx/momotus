@@ -93,7 +93,7 @@ pub struct TraktStatus {
     /// A record the app has not stored: store it, then `setTrakt(record)`.
     #[cfg_attr(feature = "ts", ts(type = "unknown"))]
     pub record: Option<TraktRecord>,
-    /// The connection is the Momotus account's: every device of it uses it.
+    /// The connection is the Douc account's: every device of it uses it.
     pub shared: bool,
     /// The record this device stored for the profile is no longer its own
     /// (disconnected for the account, or the account was left): delete it.
@@ -122,13 +122,13 @@ pub enum TraktState {
         reason: String,
     },
     Off,
-    /// The profile uses Trakt, this device is not signed in (no Momotus
+    /// The profile uses Trakt, this device is not signed in (no Douc
     /// account: each device signs in itself).
     ThisDeviceOff,
-    /// In a Momotus account: the account's Trakt sign-in has not reached
+    /// In a Douc account: the account's Trakt sign-in has not reached
     /// this device yet; it takes one sync.
     Linking,
-    /// In a Momotus account: Trakt was disconnected on every device of it.
+    /// In a Douc account: Trakt was disconnected on every device of it.
     OffEverywhere,
     /// This build has no Trakt app.
     NotConfigured,
@@ -269,7 +269,7 @@ impl Trakt {
 
     fn api(&self) -> Option<(Api, TraktConfig)> {
         let config = self.config()?;
-        let agent = format!("Momotus/{}", env!("CARGO_PKG_VERSION"));
+        let agent = format!("Douc/{}", env!("CARGO_PKG_VERSION"));
         let api = Api::new(
             self.http.clone(),
             config.hosts.clone(),
@@ -610,7 +610,7 @@ impl Core {
     /// stops using Trakt when no other device is signed in. The app deletes
     /// its record. Nothing here waits for the network.
     ///
-    /// In a Momotus account this disconnects every device of it: the chain
+    /// In a Douc account this disconnects every device of it: the chain
     /// is marked off in the account's link (plans/trakt-account.md 3.5).
     /// `local` (leaving the account, D13) only drops this device's copy:
     /// no revoke, the account's connection stays.
@@ -783,7 +783,7 @@ impl Core {
     }
 }
 
-/// In a Momotus account with no record held here: what the account's link
+/// In a Douc account with no record held here: what the account's link
 /// says. Kids profiles never see it.
 fn account_state(core: &Core) -> TraktState {
     if kids(core) {

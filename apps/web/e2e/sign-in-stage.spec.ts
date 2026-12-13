@@ -184,7 +184,7 @@ test.describe.serial("desktop sign-in stage", () => {
     const page = await device(browser, "desktop");
     failNext = "relayInfo";
     await go(page, "/sign-in");
-    await expect(page.locator(".sheet .sign-in-failure .st")).toHaveText("Momotus can't reach its sync service right now.");
+    await expect(page.locator(".sheet .sign-in-failure .st")).toHaveText("Douc can't reach its sync service right now.");
     await expect(page.locator(".sheet .sign-in-failure .btn")).toHaveText(["Try again", "Not now"]);
     await page.locator('[data-f="signin:relay:retry"]').click();
     await expect(page.locator('[data-f="signin:google"]')).toBeVisible();
@@ -200,9 +200,9 @@ test.describe.serial("desktop sign-in stage", () => {
     await popup.getByText("Sign in as alice").click();
     await expect(page).toHaveURL(/\/sign-in\/new$/);
     const stage = page.locator(".sheet");
-    await expect(stage.locator("h1")).toHaveText("Create your Momotus account");
-    await expect(stage.locator(".sub")).toHaveText("This sign-in has no Momotus account yet. This device's library will be added to your account.");
-    await expect(page.locator(".sheet > .acts .btn")).toHaveText(["Create your Momotus account", "I already use Momotus on another device"]);
+    await expect(stage.locator("h1")).toHaveText("Create your Douc account");
+    await expect(stage.locator(".sub")).toHaveText("This sign-in has no Douc account yet. This device's library will be added to your account.");
+    await expect(page.locator(".sheet > .acts .btn")).toHaveText(["Create your Douc account", "I already use Douc on another device"]);
     await expect(page.locator(".sign-in-failure")).toBeVisible();
     await expect(page.locator("#sign-in-qr .qrbox svg")).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: `${SHOTS}/sign-in-sheet-new-desktop.png` });

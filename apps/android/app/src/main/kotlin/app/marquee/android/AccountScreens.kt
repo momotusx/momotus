@@ -182,7 +182,7 @@ fun SignInScreen(
     /** [kit]: the second-way step's "Use a recovery kit instead", whose page comes next. */
     onCreated: (kit: Boolean) -> Unit,
     onIn: () -> Unit,
-    /** From "I already use Momotus": another device's way first, and its line (plans/first-screens.md 3.3). */
+    /** From "I already use Douc": another device's way first, and its line (plans/first-screens.md 3.3). */
     returning: Boolean = false,
     /** The grabber's drag down: back, as the system Back. */
     onBack: () -> Unit = {},
@@ -509,7 +509,7 @@ internal fun LazyListScope.loginStart(
             }
         }
     }
-    // "I already use Momotus": the other device's way first, one more press on that path.
+    // "I already use Douc": the other device's way first, one more press on that path.
     if (returning) device()
     providers(offered, choose)
     if (email) {
@@ -572,7 +572,7 @@ private fun LazyListScope.otherWays(
 
 /**
  * A TV's Login sheet over the still wall (plans/first-screens.md 3.3, D3; plans/tv-qr-login.md 5.5): the live QR, "Sign
- * in to Momotus" and its line, the three steps, the waiting line, then Not now (the first focus) and Other ways to sign
+ * in to Douc" and its line, the three steps, the waiting line, then Not now (the first focus) and Other ways to sign
  * in (Account: a recovery kit, one's own server; no email on a TV). A phone on the TV's network signs it in with one
  * tap. With no QR (no sync service, a code that did not come, or one the service refused) the sheet says so in one
  * line with the reason under it, Try again and Not now, Not now focused.

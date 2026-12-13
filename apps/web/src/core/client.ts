@@ -111,7 +111,7 @@ export type ViewStatus = { state: "opening" } | { state: "open" } | { state: "fa
 export const deviceLanguage = () => (navigator.language || "en").split("-")[0]?.toLowerCase() || "en";
 
 /** The link to the core is gone: plain words, never its address (QA r1, Q5 row 39). */
-export const lostWords = "Lost the connection to Momotus. Start it again, then reload.";
+export const lostWords = "Lost the connection to Douc. Start it again, then reload.";
 
 /** What a screen says for a failure: its kind's words (apps/shared/error-words.json), never the raw text. */
 export const reasonOf = (e: unknown) =>

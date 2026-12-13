@@ -255,8 +255,8 @@ function PlayerPage(props: {
   const hidden = () => zapping() && !revealed();
   createEffect(() => {
     const name = ctx.details()?.name;
-    if (hidden() && !layer()) setTitle(`${zapWords.zap} · Momotus`);
-    else if (name && !layer()) setTitle(`${name} · Momotus`);
+    if (hidden() && !layer()) setTitle(`${zapWords.zap} · Douc`);
+    else if (name && !layer()) setTitle(`${name} · Douc`);
   });
   const prefs = prefsView();
   const versions = () => ctx.versions()?.state.data ?? null;

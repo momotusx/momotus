@@ -2906,7 +2906,7 @@ mod tests {
             "name": "Direct", "title": "Sintel.2010.1080p.WEB-DL.mp4",
             "url": "https://cdn.example/sintel.mp4",
             "behaviorHints": { "proxyHeaders": { "request": {
-                "Authorization": "Bearer abc", "X-Api-Key": "k", "User-Agent": "Momotus"
+                "Authorization": "Bearer abc", "X-Api-Key": "k", "User-Agent": "Douc"
             } } }
         }]});
         let decoded = mq_protocol::decode_streams(wire.to_string().as_bytes()).unwrap();

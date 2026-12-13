@@ -52,7 +52,7 @@ private let hint = "Shows download options"
         (.lowData, .wifiOff, "Waiting: Low Data Mode is on", [.mobileData, .cancel]),
         (.network, .wifiOff, "Waiting for a connection", [.cancel]),
         (.playing, .clock, "Paused while you watch", [.cancel]),
-        (.app, .clock, "Opens again when you return to Momotus", [.cancel]),
+        (.app, .clock, "Opens again when you return to Douc", [.cancel]),
     ]
     for (reason, glyph, label, items) in cases {
         let control = DownloadCopy.control(badge(.waiting, reason, progress: 0.2))

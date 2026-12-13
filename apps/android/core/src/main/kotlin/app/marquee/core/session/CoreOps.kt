@@ -846,7 +846,7 @@ class CoreOps(
     suspend fun traktSync(): TraktReport = call("traktSync", emptyMap(), TraktReport.serializer())
 
     /**
-     * Signs this device out of Trakt for the profile (revoke best effort; in a Momotus account every device
+     * Signs this device out of Trakt for the profile (revoke best effort; in a Douc account every device
      * of it); the app then deletes the record. [local] (leaving the account, D13): only this device's copy
      * goes, with no revoke.
      */

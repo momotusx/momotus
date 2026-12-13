@@ -1,13 +1,13 @@
 //! What the engine keeps on the device, behind two traits so an app other
-//! than Momotus can sync its own records: `Registers` are the app's records
+//! than Douc can sync its own records: `Registers` are the app's records
 //! (what syncs), `Bookkeeping` is the engine's own state (cursors, pins,
-//! approvals and the verified roster). Momotus's `Library` is both.
+//! approvals and the verified roster). Douc's `Library` is both.
 
 use mq_library::{Library, LibraryError, OutboxPage, SignedEntry, SyncRecord};
 
 /// The app's sync records: last-writer-wins registers keyed by
 /// `(coll, key)`, stamped with an HLC. Coll 1 is not free: every relay
-/// refuses it (Momotus's old whole addon lists went there).
+/// refuses it (Douc's old whole addon lists went there).
 pub trait Registers: Send + Sync {
     /// Up to `limit` queued registers with their current values, oldest
     /// queue entry first; a register queued several times is read once.
@@ -77,7 +77,7 @@ pub struct Store<'a> {
 
 impl Store<'_> {
     /// Both forget, the registers first, so a crash in between never leaves
-    /// a join to settle on the next account. Momotus's `Library` is both: its
+    /// a join to settle on the next account. Douc's `Library` is both: its
     /// `forget_sync` clears queue, state and roster in one transaction, and
     /// the second call finds nothing.
     pub(crate) fn forget(&self) -> Result<(), LibraryError> {
@@ -86,7 +86,7 @@ impl Store<'_> {
     }
 }
 
-/// Momotus: one database holds both, at shape version `SHAPES`.
+/// Douc: one database holds both, at shape version `SHAPES`.
 impl<'a> From<&'a Library> for Store<'a> {
     fn from(library: &'a Library) -> Self {
         Store {

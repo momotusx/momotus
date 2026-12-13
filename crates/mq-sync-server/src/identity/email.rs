@@ -90,11 +90,11 @@ impl EmailConfig {
         Ok(())
     }
 
-    /// `from` as the mail names it: "Momotus" unless the file gives a name.
+    /// `from` as the mail names it: "Douc" unless the file gives a name.
     fn sender(&self) -> String {
         match self.from.contains('<') {
             true => self.from.clone(),
-            false => format!("Momotus <{}>", self.from),
+            false => format!("Douc <{}>", self.from),
         }
     }
 
@@ -174,7 +174,7 @@ pub(crate) fn expire_events(db: &Connection, now: u64) -> rusqlite::Result<()> {
 /// The mail's subject (the same every time: a code in it reads as bulk mail
 /// to Gmail) and its text and HTML parts. Only the code and the relay's
 /// clock vary, nothing a caller wrote; no link, no image.
-const SUBJECT: &str = "Your Momotus sign-in code";
+const SUBJECT: &str = "Your Douc sign-in code";
 
 fn mail_body(code: &str, now_ms: u64) -> (String, String) {
     let minutes = (now_ms / 60_000) % (24 * 60);
@@ -183,11 +183,11 @@ fn mail_body(code: &str, now_ms: u64) -> (String, String) {
         format!(
             "Asked for at {asked}. It works once, for 10 minutes, in the app or page where you asked for it."
         ),
-        "Type it only in Momotus: nobody from Momotus will ever ask you for it.".to_owned(),
+        "Type it only in Douc: nobody from Douc will ever ask you for it.".to_owned(),
         "If you didn't ask for this code, ignore this email. Nobody can sign in with your address without it.".to_owned(),
     ];
     let text = format!(
-        "Your Momotus sign-in code:\n\n{code}\n\n{}\n\nMomotus\n",
+        "Your Douc sign-in code:\n\n{code}\n\n{}\n\nDouc\n",
         lines.join("\n\n")
     );
     // Nothing here needs escaping: the code is digits, the rest fixed text.
@@ -196,7 +196,7 @@ fn mail_body(code: &str, now_ms: u64) -> (String, String) {
         .map(|l| format!(r#"<p style="margin:0 0 14px;">{l}</p>"#))
         .collect();
     let html = format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>{SUBJECT}</title></head><body style="margin:0;padding:32px 20px;background:#FFFFFF;color:#1C1C1E;font:16px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;"><div style="max-width:480px;margin:0 auto;"><p style="margin:0 0 8px;font-size:17px;">Your Momotus sign-in code:</p><p style="margin:0 0 24px;font:600 32px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:6px;">{code}</p><div style="color:#3A3A3C;">{paragraphs}</div><p style="margin:24px 0 0;color:#6C6C70;">Momotus</p></div></body></html>"#
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>{SUBJECT}</title></head><body style="margin:0;padding:32px 20px;background:#FFFFFF;color:#1C1C1E;font:16px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;"><div style="max-width:480px;margin:0 auto;"><p style="margin:0 0 8px;font-size:17px;">Your Douc sign-in code:</p><p style="margin:0 0 24px;font:600 32px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:6px;">{code}</p><div style="color:#3A3A3C;">{paragraphs}</div><p style="margin:24px 0 0;color:#6C6C70;">Douc</p></div></body></html>"#
     );
     (text, html)
 }

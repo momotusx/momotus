@@ -37,7 +37,7 @@ private struct FirstRun: View {
     let close: (() -> Void)?
     /// Nil until the profiles and the account are known: the wall alone meanwhile.
     @State private var step: Step?
-    /// Login came from "I already use Momotus".
+    /// Login came from "I already use Douc".
     @State private var returning = false
     /// The account was made in this first run: the profile form's line, and Back leaves the app from it.
     @State private var made = false

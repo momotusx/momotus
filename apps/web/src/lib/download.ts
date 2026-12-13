@@ -78,7 +78,7 @@ export function waiting(reason: DownloadReason | null): string {
     case "playing":
       return "Paused while you watch";
     case "app":
-      return "Opens again when you return to Momotus";
+      return "Opens again when you return to Douc";
     default:
       return "Waiting";
   }
@@ -284,7 +284,7 @@ export const downloadWords = {
   smart: "Smart downloads",
   smartLine: "When you finish a downloaded episode, the next one downloads and the one you watched is deleted.",
   prepare: "Get the next one ready",
-  prepareLine: "While you watch, Momotus finds the next episode's versions and loads the start of what you are likely to play next. Not on mobile data.",
+  prepareLine: "While you watch, Douc finds the next episode's versions and loads the start of what you are likely to play next. Not on mobile data.",
   pick: "Pick the version to keep on this device",
   pickAction: "Download this version",
 };

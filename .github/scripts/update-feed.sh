@@ -4,12 +4,14 @@
 #   update-feed.sh <tag> <assets dir> <previous latest.json, or "" for none> <P-256 private key PEM>
 # The feed is an envelope {"signed": "<JSON text>", "sig": "<base64 DER ECDSA P-256 SHA-256 over signed>"}, so the body
 # and its signature change in one upload. The body maps a role to {version, url, sha256, size}:
-#   momotus-android-arm64-phone.apk -> android-arm64    momotus-webos-*.ipk -> webos
-#   momotus-android-armv7-firetv.apk -> android-armv7   momotus-macos-*.zip -> macos
-#   momotus-windows-x64-*-setup.exe -> windows-x64
+#   douc-android-arm64-phone.apk -> android-arm64    douc-webos-*.ipk -> webos
+#   douc-android-armv7-firetv.apk -> android-armv7   douc-windows-x64-*-setup.exe -> windows-x64
+# (and the same names with momotus- in front, the assets of releases from before the rename)
 # A role is replaced only when this release's version is higher than the one in the feed, so rebuilding an older tag
 # never lowers it, and a release without an asset leaves that role as it was. REPO (default momotusx/momotus) names
-# the repository the asset URLs point at.
+# the repository the asset URLs point at. The default is the repository's path before it moved to douc-tv/douc, and it
+# stays: GitHub redirects it, and Windows builds from before the move refuse an installer from any other path
+# (apps/windows/src/feed.rs RELEASES). Never pass $GITHUB_REPOSITORY here.
 set -euo pipefail
 
 tag=$1
@@ -36,15 +38,14 @@ if [ -n "$old" ]; then
 fi
 
 found=0
-for path in "$dir"/momotus-*; do
+for path in "$dir"/douc-* "$dir"/momotus-*; do
   [ -f "$path" ] || continue
   name=$(basename "$path")
   case $name in
-    momotus-android-arm64-phone.apk) role=android-arm64 ;;
-    momotus-android-armv7-firetv.apk) role=android-armv7 ;;
-    momotus-webos-*.ipk) role=webos ;;
-    momotus-macos-*.zip) role=macos ;;
-    momotus-windows-x64-*-setup.exe) role=windows-x64 ;;
+    douc-android-arm64-phone.apk | momotus-android-arm64-phone.apk) role=android-arm64 ;;
+    douc-android-armv7-firetv.apk | momotus-android-armv7-firetv.apk) role=android-armv7 ;;
+    douc-webos-*.ipk | momotus-webos-*.ipk) role=webos ;;
+    douc-windows-x64-*-setup.exe | momotus-windows-x64-*-setup.exe) role=windows-x64 ;;
     *) continue ;;
   esac
   found=1
@@ -57,7 +58,7 @@ for path in "$dir"/momotus-*; do
     then .[$role] = {version: $v, url: $url, sha256: $sha, size: $size}
     else . end' <<<"$feed")
 done
-[ "$found" = 1 ] || { echo "update-feed.sh: no momotus-* asset in $dir" >&2; exit 1; }
+[ "$found" = 1 ] || { echo "update-feed.sh: no douc-* or momotus-* asset in $dir" >&2; exit 1; }
 
 signed=$(jq -cS . <<<"$feed")
 sig=$(printf '%s' "$signed" | openssl dgst -sha256 -sign "$key" | openssl base64 -A)

@@ -16,7 +16,7 @@ val appVersion = "0.14.1" // x-release-please-version
 val buildVersion = property("marquee.version").toString().ifEmpty { appVersion }
 
 /** The apps' update feed on the fixed `updates` release (plans/auto-update.md). */
-val updateFeed = "https://github.com/momotusx/momotus/releases/download/updates/latest.json"
+val updateFeed = "https://github.com/douc-tv/douc/releases/download/updates/latest.json"
 
 /** The last digit of a split APK's versionCode, by its ABI. */
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2)
@@ -193,7 +193,7 @@ androidComponents {
         val benchmark = variant.buildType == "benchmarkRelease" || variant.buildType == "nonMinifiedRelease"
         variant.buildConfigFields?.put("BENCHMARK", BuildConfigField("boolean", "$benchmark", "a benchmark build"))
         if (benchmark) variant.sources.kotlin?.addStaticSourceDirectory("src/release/kotlin")
-        // Their own package beside a device's Momotus: a benchmark run installs and uninstalls it, never the viewer's
+        // Their own package beside a device's Douc: a benchmark run installs and uninstalls it, never the viewer's
         // app or its data.
         if (benchmark) variant.applicationId.set("app.momotus.android.benchmark")
         // A walk build's own package (gradle property marquee.applicationIdSuffix, for example .walk), so a walk

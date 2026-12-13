@@ -90,7 +90,7 @@ test("Zap from the header plays the film from its middle, its name hidden until 
     await startIfPaused(p);
     await expect.poll(() => p.evaluate(() => document.querySelector("video")?.currentTime ?? 0), { timeout: 20_000 }).toBeGreaterThanOrEqual(at / 1000 - 3);
     // The name nowhere on the page, nor in its title.
-    await expect(p).toHaveTitle("Zap · Momotus");
+    await expect(p).toHaveTitle("Zap · Douc");
     await expect(p.locator(".ptitle h1")).toHaveText("Zap");
     expect(await p.locator("body").innerText()).not.toContain(FILM);
     expect(await p.locator("body").evaluate((b) => b.innerHTML.includes("Zap Film"))).toBe(false);
@@ -103,7 +103,7 @@ test("Zap from the header plays the film from its middle, its name hidden until 
     await p.locator('[data-f="player:what"]').focus();
     await p.keyboard.press("Enter");
     await expect(p.locator(".ptitle h1")).toHaveText(FILM);
-    await expect(p).toHaveTitle(`${FILM} · Momotus`);
+    await expect(p).toHaveTitle(`${FILM} · Douc`);
     await expect(p.locator('[data-f="player:fromstart"]')).toBeFocused();
     await expect(p.locator('[data-f="player:opentitle"]')).toBeVisible();
     await shot(p, "revealed");

@@ -1,5 +1,5 @@
 //! The engine on a second `Registers` and `Bookkeeping`: a small store in
-//! memory, as an app other than Momotus brings it (records it shapes itself
+//! memory, as an app other than Douc brings it (records it shapes itself
 //! in one object, the engine's bookkeeping in another, as an app may keep
 //! them in two databases), against a real relay. The engine's rules hold
 //! with it: what one device writes reaches the other, the newer write wins,
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-/// The collection these records go in. Not 1: the relay refuses Momotus's
+/// The collection these records go in. Not 1: the relay refuses Douc's
 /// whole addon lists, which older builds sent there.
 const COLL: u8 = 40;
 

@@ -81,7 +81,7 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
   const target = () => header()?.playTarget ?? null;
   createEffect(() => {
     const name = d()?.name;
-    if (name) setTitle(`${name} · Momotus`);
+    if (name) setTitle(`${name} · Douc`);
   });
   const series = () => props.kind !== "movie" && (header()?.seasons.length ?? 0) > 0;
   const [trailerOpen, setTrailerOpen] = createSignal(false);

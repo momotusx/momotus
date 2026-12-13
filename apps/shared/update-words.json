@@ -8,8 +8,8 @@
   "installNow": "Install now",
   "downloading": "Downloading {version}",
   "downloadingPercent": "Downloading {version}, {percent}%",
-  "leaving": "{version} installs when you leave Momotus.",
-  "ready": "Version {version} is ready. Momotus closes to install it.",
-  "installing": "Installing {version}. Momotus opens again when it is done.",
+  "leaving": "{version} installs when you leave Douc.",
+  "ready": "Version {version} is ready. Douc closes to install it.",
+  "installing": "Installing {version}. Douc opens again when it is done.",
   "home": "Version {version} is ready to install in Settings."
 }

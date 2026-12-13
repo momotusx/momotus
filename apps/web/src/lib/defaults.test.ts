@@ -62,8 +62,8 @@ test("the Home card offers the missing ones once per list version, never on a ki
 });
 
 test("the Home card says how many, never which", () => {
-  expect(defaultsWords.cardLine(1)).toBe("Momotus recommends 1 addon you do not have yet.");
-  expect(defaultsWords.cardLine(8)).toBe("Momotus recommends 8 addons you do not have yet.");
+  expect(defaultsWords.cardLine(1)).toBe("Douc recommends 1 addon you do not have yet.");
+  expect(defaultsWords.cardLine(8)).toBe("Douc recommends 8 addons you do not have yet.");
 });
 
 test("an empty Home and Discover point to the recommended addons, not the old standard catalog", () => {

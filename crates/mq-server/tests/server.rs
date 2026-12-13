@@ -2403,11 +2403,7 @@ async fn an_hls_playback_is_served_entirely_through_loopback() {
         .iter()
         .chain(far_log.lock().unwrap().iter())
     {
-        assert!(
-            asked.head.contains("user-agent: momotus/"),
-            "{}",
-            asked.head
-        );
+        assert!(asked.head.contains("user-agent: douc/"), "{}", asked.head);
     }
 }
 
@@ -3229,11 +3225,7 @@ async fn a_dash_playback_is_served_entirely_through_loopback() {
         .iter()
         .chain(far_log.lock().unwrap().iter())
     {
-        assert!(
-            asked.head.contains("user-agent: momotus/"),
-            "{}",
-            asked.head
-        );
+        assert!(asked.head.contains("user-agent: douc/"), "{}", asked.head);
     }
 }
 

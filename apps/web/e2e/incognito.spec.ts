@@ -281,7 +281,7 @@ test("desktop: in Incognito the address, the title and history name nothing, and
   await expect(page.locator('[data-f="title:versions"]')).toBeVisible({ timeout: 30_000 });
   const heading = () => page.locator(".title-scr h1").first().textContent({ timeout: 10_000 });
   const onHome = () => page.locator(".row").first().isVisible();
-  await expect(page).toHaveTitle("Incognito · Momotus");
+  await expect(page).toHaveTitle("Incognito · Douc");
   expect(await kept(page)).not.toContain(id);
   expect(await kept(page)).not.toContain("/title");
   expect(page.url()).toMatch(/\/(\?form=desktop)?$/);

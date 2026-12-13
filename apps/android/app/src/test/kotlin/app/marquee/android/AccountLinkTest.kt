@@ -35,7 +35,7 @@ class AccountLinkTest {
     fun `a pairing code by link reaches the sheet whole, from the link host or its page, and nowhere else`() {
         val code = "https://link.example/pair#v=3&s=x&p=y&k=z&g=w&n=Den&f=tv"
         assertEquals(AccountLink.Pair(code), accountLink(view(code), "link.example"))
-        // The link host's Open in Momotus, for a phone where the link did not open the app (plans/tv-qr-login.md 5.7).
+        // The link host's Open in Douc, for a phone where the link did not open the app (plans/tv-qr-login.md 5.7).
         val handed = "momotus://pair#v=3&s=x&p=y&k=z&g=w"
         assertEquals(AccountLink.Pair(handed), accountLink(view(handed), ""))
         assertNull(accountLink(view("momotus://pair/x#v=3"), "link.example"))

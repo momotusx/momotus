@@ -124,7 +124,7 @@ test("a card's Install opens the sheet: Cancel installs nothing, Install install
   // The host is a raw address: only behind Details.
   await expect(sheet(page).locator(".is-from")).toBeHidden();
   await expect(sheet(page).locator(".is-adds")).toHaveText(/^Adds sources/);
-  await expect(sheet(page).locator(".is-note")).toHaveText("It comes from a third party. Momotus does not check it.");
+  await expect(sheet(page).locator(".is-note")).toHaveText("It comes from a third party. Douc does not check it.");
   await expect(page.locator('[data-f="sheet:install"]')).toBeFocused();
   await page.screenshot({ path: `${SHOTS}/install-sheet-desktop.jpg`, type: "jpeg", quality: 80 });
   await expect(page.locator(".is-layer[data-armed]")).toHaveCount(1);

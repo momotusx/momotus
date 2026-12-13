@@ -1,8 +1,8 @@
 {
-  "name": "Momotus fixtures",
+  "name": "Douc fixtures",
   "version": "1.0.0",
   "description": "The acceptance walk's repository: openly licensed films from the Internet Archive.",
-  "author": "Momotus",
+  "author": "Douc",
   "scrapers": [
     {
       "id": "open-films",

@@ -751,8 +751,8 @@ internal fun DiscoverContent(
                         title = "Nothing to browse yet",
                         body =
                             "Discover lists the catalogs of the addons you have on, and none of them has one. " +
-                                "Set up Momotus offers the recommended addons in one step.",
-                        actionLabel = "Set up Momotus",
+                                "Set up Douc offers the recommended addons in one step.",
+                        actionLabel = "Set up Douc",
                         onAction = onSetup,
                         secondaryLabel = "Add an addon",
                         onSecondary = onAddons,
