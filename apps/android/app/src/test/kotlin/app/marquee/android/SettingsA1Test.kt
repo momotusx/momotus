@@ -552,6 +552,33 @@ class SettingsA1Test {
 
     @Test
     @Config(qualifiers = "w390dp-h844dp-xxhdpi")
+    fun `phone, Account's entry opens the Account page itself, not a page with a row to it`() {
+        serve()
+        var opened: SettingsSection? = null
+        var account = 0
+        compose.setContent {
+            MarqueeTheme(Form.Phone) {
+                PhoneSettings(
+                    me,
+                    profileLine(false),
+                    null,
+                    {},
+                    parts(),
+                    onAccount = { account++ },
+                ) { opened = it }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag(SETTINGS_LIST).performScrollToIndex(1)
+        compose.onNodeWithText(SettingsSection.Account.summary).performClick()
+        compose.runOnIdle {
+            assertEquals(1, account)
+            assertNull(opened)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xxhdpi")
     fun `phone, a section's page has its title and its rows`() {
         serve()
         compose.setContent {
