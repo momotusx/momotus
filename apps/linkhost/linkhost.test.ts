@@ -158,6 +158,12 @@ test("the terms page keeps the strict policy, and the privacy and deletion pages
   expect(html).toContain("as is");
   expect(html).toContain('href="/delete"');
   expect(html).toContain("hey@normalisdead.mom");
+  // Error reports (plans/error-reports.md 11.2, plans/telemetry-v2-2026-12-13.md 2.6): what a play's report says,
+  // the Incognito line and the objection line.
+  const privacy = read("privacy/index.html");
+  expect(privacy).toContain("how that play went, in ranges and fixed words");
+  expect(privacy).toContain("In Incognito, a report says only where Momotus failed");
+  expect(privacy).toContain("You can object at any time: turn Error reports off");
   // The sign-ins the privacy page lists (QA round 2 Q2): email is one.
   expect(read("privacy/index.html")).toContain("For a sign-in with your email address");
   expect(html).toContain("You sign in with Google, Facebook or your email address");

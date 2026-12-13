@@ -5,6 +5,7 @@
 //! The candidates are the picked Versions row followed by its failover chain
 //! (the same release from other addons or services).
 
+use super::play_session::{AppTelemetry, PlaySession, class_word};
 use crate::Core;
 use crate::live::{FRAME, snapshots};
 use crate::segments::{self, Segment, Target};
@@ -659,6 +660,8 @@ pub struct PlayTarget {
 
 struct State {
     snapshot: PlaybackSnapshot,
+    /// How this play goes, for its reports (plans/telemetry-v2-2026-12-13.md).
+    play: PlaySession,
     /// The last session's duration of this video, and the meta runtime of
     /// the picked row's view: a torrent's rate until the player reports one
     /// (plans/streaming-window.md 2.2).
@@ -917,6 +920,7 @@ pub struct PlaybackView {
 impl State {
     fn new(candidates: Vec<ParsedStream>, resume_ms: Option<u64>) -> Self {
         Self {
+            play: PlaySession::default(),
             known_duration_ms: None,
             runtime_s: None,
             saved_resume_ms: resume_ms,
@@ -1062,6 +1066,7 @@ impl State {
             // A pause inside a stall is wall time, not loading: not reported.
             if stall_is_reportable(raw, self.paused) {
                 report_drop(
+                    captured(self),
                     Some("stall"),
                     self.playing(),
                     None,
@@ -1289,6 +1294,7 @@ impl PlaybackView {
             chain.extend(rest);
             s.tried = chain.iter().map(|c| c.key.clone()).collect();
             s.candidates = chain;
+            s.play.note("retry", None, None, None);
             s.recover = None;
             s.reopens = 0;
             s.snapshot.reopened = false;
@@ -1454,6 +1460,19 @@ impl PlaybackView {
         s.lease.as_ref().map(Lease::probe)
     }
 
+    /// What the app's player saw (`telemetry` on its progress, stall and
+    /// failure commands): taken in for the attempt playing now, before the
+    /// command itself, so a failure's report carries it.
+    pub fn app_telemetry(&self, telemetry: &serde_json::Value) {
+        let Ok(telemetry) = serde_json::from_value::<AppTelemetry>(telemetry.clone()) else {
+            return;
+        };
+        let mut s = lock(&self.state);
+        if telemetry.attempt == Some(s.snapshot.attempt) && !s.closed {
+            s.play.app(telemetry);
+        }
+    }
+
     pub fn fail_over(
         &self,
         failed: Option<u64>,
@@ -1498,6 +1517,10 @@ impl PlaybackView {
             if s.snapshot.phase != PlaybackPhase::Ready || other || s.closed {
                 return;
             }
+            let word = kind
+                .filter(|k| mq_reports::WORDS.contains(k))
+                .unwrap_or("other");
+            s.play.note("drop", None, Some(word), status);
             // A source that played and failed for a passing reason is opened
             // again, the same one at the same position, before anything is
             // listed or remembered against it
@@ -1515,6 +1538,7 @@ impl PlaybackView {
                 let torrent = ();
                 s.run += 1;
                 begin_reopen(&mut s, idx, true, static_kind(kind));
+                let session = captured(&mut s);
                 self.snapshot.set(s.snapshot.clone());
                 drop(s);
                 if let (Some(link), Some(resolver)) = (link, self.core.debrid()) {
@@ -1524,6 +1548,7 @@ impl PlaybackView {
                     &self.core,
                     torrent,
                     (kind, stream, status, played_ms),
+                    session,
                     None,
                     player_said,
                 );
@@ -1554,6 +1579,7 @@ impl PlaybackView {
             }
             if let Some(stream) = &failed {
                 s.snapshot.attempts.push(attempt(stream, error));
+                s.play.source_left("failed");
                 if s.report_attempts.len() < 5 {
                     s.report_attempts.push(report_attempt(stream, kind, status));
                 }
@@ -1573,7 +1599,16 @@ impl PlaybackView {
             if (kind == Some("decode") || progressed)
                 && let Some(stream) = &failed
             {
-                report_drop(kind, Some(stream), status, s.played_ms, None, player_said);
+                let captured = captured(&mut s);
+                report_drop(
+                    captured,
+                    kind,
+                    Some(stream),
+                    status,
+                    s.played_ms,
+                    None,
+                    player_said,
+                );
             }
             // An audio output that failed on the version's own bitstream (a
             // format this device passes through, E-AC-3 to a receiver that
@@ -2000,6 +2035,15 @@ impl PlaybackView {
                     self.snapshot.set(s.snapshot.clone());
                 }
             }
+            if s.snapshot.phase == PlaybackPhase::Ready && s.advancing {
+                let played = s.played_ms;
+                // Playing on ends a stall the player never said was over.
+                s.play.stall(false);
+                s.play.plays();
+                s.play.played(played);
+                s.play.duration(duration_ms);
+                s.play.mark();
+            }
             s.reported_ms = Some(position_ms);
             if s.played_ms >= PLAYED_PAST_START.as_millis() as u64 {
                 if !s.progressed {
@@ -2099,6 +2143,10 @@ impl PlaybackView {
         }
         let stutters = s.stall_ends(Instant::now());
         s.stall += 1;
+        let ready = s.snapshot.phase == PlaybackPhase::Ready && !s.closed;
+        s.play.stall(on && ready);
+        // The bytes keep their marks through a stall (no stale baseline).
+        s.play.mark();
         if !on || s.snapshot.phase != PlaybackPhase::Ready || s.closed {
             // A stutter's button stays between its stalls (no flicker).
             if s.snapshot.choose_another && s.snapshot.phase == PlaybackPhase::Ready && !stutters {
@@ -2326,6 +2374,7 @@ fn begin_reopen(s: &mut State, idx: usize, back_off: bool, kind: &'static str) {
         from_stall: kind == "stall" || was.is_some_and(|r| r.from_stall),
     });
     s.reopens += 1;
+    s.play.reopen(tries + 1);
     s.next = idx;
     if let Some(at) = s.reported_ms {
         s.snapshot.resume_ms = Some(at);
@@ -2350,6 +2399,7 @@ fn end_reopen(s: &mut State, played_on: bool) -> Option<Recover> {
         s.held = None;
     }
     s.snapshot.reopened = false;
+    s.play.reopen_ended(played_on);
     let (kind, words) = if played_on {
         ("recovered", "same source played on after a reopen")
     } else {
@@ -2365,7 +2415,9 @@ fn end_reopen(s: &mut State, played_on: bool) -> Option<Recover> {
         .map(|p| report_attempt(p, Some(ended.kind), None))
         .into_iter()
         .collect();
-    crate::reports::push(report);
+    let (session, generation) = captured(s);
+    report.session = Some(Box::new(session));
+    crate::reports::push_captured(report, generation);
     Some(ended)
 }
 
@@ -2378,6 +2430,7 @@ fn leave_stalled(core: &Core, s: &mut State, ended: Option<Recover>) {
         return;
     };
     s.stall_moved = true;
+    s.play.source_left("stalled");
     s.version_failed = Some(STALLED);
     s.next = s.candidates.len();
     if let Some(Source::Torrent { info_hash, .. }) = s.candidates.get(r.idx).map(|c| &c.source) {
@@ -2461,6 +2514,7 @@ async fn watch_stall(m: Mover, stall: Stalled) {
                     // The viewer sits at a frozen frame with a button: one
                     // report for this stall (plans/player-reports-picker.md R7).
                     report_drop(
+                        captured(&mut s),
                         Some("stall"),
                         playing.as_ref(),
                         None,
@@ -2490,6 +2544,7 @@ async fn watch_stall(m: Mover, stall: Stalled) {
             if s.stall == stall.generation && !s.snapshot.choose_another {
                 s.snapshot.choose_another = true;
                 report_drop(
+                    captured(&mut s),
                     Some("stall"),
                     Some(&stream),
                     None,
@@ -2598,7 +2653,7 @@ fn reopen_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) -> bool 
     if stall.wait != STALL_MOVE {
         return false;
     }
-    let (stream, played_ms, lasted, torrent, link) = {
+    let (stream, played_ms, lasted, torrent, link, session) = {
         let mut s = lock(state);
         if s.stall != stall.generation || s.closed || s.snapshot.phase != PlaybackPhase::Ready {
             return false;
@@ -2622,7 +2677,8 @@ fn reopen_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) -> bool 
         begin_reopen(&mut s, idx, false, "stall");
         s.snapshot.resume_ms = Some(stall.at);
         m.snapshot.set(s.snapshot.clone());
-        (stream, played_ms, lasted, torrent, link)
+        let session = captured(&mut s);
+        (stream, played_ms, lasted, torrent, link, session)
     };
     // The link that stalled is not given again from the cache (review r5).
     if let (Some(link), Some(resolver)) = (link, m.core.debrid()) {
@@ -2632,6 +2688,7 @@ fn reopen_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) -> bool 
         &m.core,
         torrent,
         (Some("stall"), stream, None, played_ms),
+        session,
         Some(lasted),
         "",
     );
@@ -2648,6 +2705,7 @@ fn move_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) {
             return;
         }
         s.stall_moved = true;
+        s.play.source_left("stalled");
         // The stall that moved the version on is over for the stutter count
         // too; it is reported here, once.
         let lasted = s
@@ -2656,6 +2714,7 @@ fn move_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) {
             .map_or(stall.wait, |(_, began)| began.elapsed())
             .max(STALL_REPORT);
         report_drop(
+            captured(&mut s),
             Some("stall"),
             s.playing(),
             None,
@@ -2740,6 +2799,7 @@ impl Drop for PlaybackView {
                 && !s.closed
             {
                 report_drop(
+                    captured(&mut s),
                     Some("stall"),
                     s.playing(),
                     None,
@@ -3001,6 +3061,7 @@ fn stall_is_reportable(raw: Duration, paused: bool) -> bool {
 /// plain values, never the view's state: callers hold its lock. `kind` is
 /// closed to the words below. Never in Incognito (`reports::push` drops it).
 fn report_drop(
+    (session, generation): (mq_reports::Session, u64),
     kind: Option<&str>,
     stream: Option<&ParsedStream>,
     status: Option<u16>,
@@ -3008,14 +3069,25 @@ fn report_drop(
     stalled: Option<Duration>,
     player_said: &str,
 ) {
-    crate::reports::push(drop_report(
-        kind,
-        stream,
-        status,
-        played_ms,
-        stalled,
-        player_said,
-    ));
+    let mut report = drop_report(kind, stream, status, played_ms, stalled, player_said);
+    report.session = Some(Box::new(session));
+    crate::reports::push_captured(report, generation);
+}
+
+/// The play's session for a report made now, and the generation it was
+/// gathered under.
+fn captured(s: &mut State) -> (mq_reports::Session, u64) {
+    // What the file needs: its size over its duration, the player's for
+    // the file playing once it said one, else the one remembered.
+    let duration = (s.play.duration_ms())
+        .or(s.known_duration_ms)
+        .filter(|&ms| ms > 0);
+    let needs = s
+        .snapshot
+        .size_bytes
+        .zip(duration)
+        .map(|(size, ms)| size * 1000 / ms);
+    s.play.report(needs)
 }
 
 /// How long a drop's swarm sample may take before it says "unknown".
@@ -3032,10 +3104,11 @@ fn report_swarm_drop(
     #[cfg(feature = "torrent")] torrent: Option<mq_engine::TorrentHandle>,
     #[cfg(not(feature = "torrent"))] _torrent: (),
     (kind, stream, status, played_ms): (Option<&str>, Option<ParsedStream>, Option<u16>, u64),
+    (session, generation): (mq_reports::Session, u64),
     stalled: Option<Duration>,
     player_said: &str,
 ) {
-    let report = drop_report(
+    let mut report = drop_report(
         kind,
         stream.as_ref(),
         status,
@@ -3043,6 +3116,7 @@ fn report_swarm_drop(
         stalled,
         player_said,
     );
+    report.session = Some(Box::new(session));
     #[cfg(feature = "torrent")]
     if let Some(torrent) = torrent {
         let core = core.clone();
@@ -3050,17 +3124,21 @@ fn report_swarm_drop(
             let stats = async { core.torrent_engine().await.ok()?.stats(torrent).await.ok() };
             let stats = mq_rt::timeout(SWARM_SAMPLE, stats).await.ok().flatten();
             let mut report = report;
+            if let (Some(stats), Some(session)) = (&stats, report.session.as_mut()) {
+                session.upstream =
+                    Some(super::play_session::rate_words(stats.down_bytes_per_s).to_owned());
+            }
             let words = swarm_words(stats.map(|s| (s.peers, s.down_bytes_per_s)));
             report.message = Some(match report.message.take() {
                 Some(said) => format!("{said}, {words}"),
                 None => words,
             });
-            crate::reports::push(report);
+            crate::reports::push_captured(report, generation);
         });
         return;
     }
     let _ = core;
-    crate::reports::push(report);
+    crate::reports::push_captured(report, generation);
 }
 
 /// A swarm's peers and download rate (bytes a second) as closed words with
@@ -3141,10 +3219,12 @@ fn player_code(said: &str) -> Option<String> {
     let code = said
         .find("ERROR_CODE_")
         .map(|at| token(at, |c| c.is_ascii_uppercase() || c == '_', 48));
+    // A class name only (an app sends its exception's): any other word is
+    // not ours to send.
     let cause = said
         .find("cause=")
         .map(|at| token(at + 6, |c| c.is_ascii_alphabetic(), 40))
-        .filter(|c| !c.is_empty());
+        .filter(|c| c.ends_with("Exception") || c.ends_with("Error"));
     match (code, cause) {
         (None, None) => None,
         (Some(code), None) => Some(code),
@@ -3175,10 +3255,13 @@ fn drop_words(played_ms: u64, stalled: Option<Duration>) -> String {
 fn failed(s: &mut State) {
     end_reopen(s, false);
     if s.snapshot.phase != PlaybackPhase::Failed {
+        s.play.note("failed", None, None, None);
         let mut report =
             mq_reports::Report::new(mq_reports::Kind::Playback, mq_library::hlc::now_ms());
         report.attempts = std::mem::take(&mut s.report_attempts);
-        crate::reports::push(report);
+        let (session, generation) = captured(s);
+        report.session = Some(Box::new(session));
+        crate::reports::push_captured(report, generation);
     }
     s.snapshot.phase = PlaybackPhase::Failed;
     s.snapshot.start = None;
@@ -3222,6 +3305,12 @@ fn adopt(s: &mut State, run: u64, lease: Lease) -> bool {
     let reopened = s
         .recover
         .is_some_and(|r| s.next.checked_sub(1) == Some(r.idx));
+    let class = s.playing().map_or("other", |p| class_word(&p.source));
+    if reopened {
+        s.play.note("reopened", None, None, None);
+    } else {
+        s.play.note("adopt", None, Some(class), None);
+    }
     if reopened {
         if let Some(r) = s.recover.as_mut() {
             r.adopted = true;
@@ -3236,6 +3325,7 @@ fn adopt(s: &mut State, run: u64, lease: Lease) -> bool {
         s.snapshot.reopened = false;
         s.progressed = false;
         s.played_ms = 0;
+        s.play.new_source();
     }
     // A source plays: the "Try again" run is over, its patience and its
     // budget with it (code review 2026-10-20 r4 P3-2).
@@ -3525,6 +3615,11 @@ async fn resolve_next(
                 return;
             };
             s.next += 1;
+            if s.recover.is_none() {
+                let idx = s.next - 1;
+                s.play
+                    .tried(idx, class_word(&stream.source), stream.service.as_deref());
+            }
             // A first play's attempt: the first one's add starts the budget.
             // A reopen has none: it is not a start (its tries bound it).
             if !s.patient && s.recover.is_none() {
@@ -3552,6 +3647,8 @@ async fn resolve_next(
         // The debrid link this attempt resolved, for a reopen whose own limit
         // ends it before its probe does (review r6).
         let tried_link = Mutex::new(None::<String>);
+        // The HTTP source's received bytes, for the session's `upstream`.
+        let counter = Mutex::new(None::<Arc<AtomicU64>>);
         let work = async {
             match open_source(&core, &stream, &target, (&state, &snapshot, run)).await {
                 Ok((upstream, filename, size)) => {
@@ -3568,6 +3665,7 @@ async fn resolve_next(
                     // loading screen shows live megabytes and speed.
                     let received = Arc::new(AtomicU64::new(0));
                     if matches!(upstream, Upstream::Http { .. }) {
+                        *lock(&counter) = Some(received.clone());
                         download_words(&state, &snapshot, run, &received);
                     }
                     // Incognito and kids profiles never leave their viewing on disk
@@ -3701,6 +3799,7 @@ async fn resolve_next(
                     if !adopt(&mut s, run, lease) {
                         return;
                     }
+                    s.play.counting(lock(&counter).take());
                     s.network = streams_from_network(&core, &stream, &target, &upstream);
                     s.debrid_link = debrid_link(&stream, &upstream);
                     // A download's own file holds it from `open_source` on:
@@ -4003,6 +4102,7 @@ async fn resolve_next(
                         failed_to_start(&mut s);
                     }
                     s.snapshot.attempts.push(attempt(&stream, &error));
+                    s.play.source_left("failed");
                     note_failure(&mut s);
                     snapshot.set(s.snapshot.clone());
                     s.pick.clone()
@@ -4190,6 +4290,13 @@ fn move_on(s: &mut State) -> bool {
         s.left_because = Some(why);
     }
     s.hops += 1;
+    s.play.moved(if why == NOT_HERE {
+        "notHere"
+    } else if why == STALLED {
+        "stalled"
+    } else {
+        "failed"
+    });
     s.tried
         .extend(next.candidates.iter().map(|c| c.key.clone()));
     s.candidates = next.candidates;
@@ -7475,6 +7582,60 @@ pub(crate) fn kept_stream(core: &Core, item_id: &str, key: &str) -> Option<Parse
 mod tests {
     use super::*;
 
+    /// plans/telemetry-v2-2026-12-13.md 3: a drop that a reopen played on
+    /// leaves a session that says so, in listed words, with its source.
+    #[test]
+    fn a_reopen_that_played_on_is_in_the_session() {
+        let mut s = State::new(Vec::new(), None);
+        s.play = PlaySession::on();
+        s.play.tried(0, "http", None);
+        s.play.plays();
+        s.play.stall(true);
+        s.play.stall(false);
+        s.play.note("drop", None, Some("network"), None);
+        begin_reopen(&mut s, 0, true, "network");
+        s.play.note("reopened", None, None, None);
+        end_reopen(&mut s, false);
+        begin_reopen(&mut s, 0, true, "network");
+        end_reopen(&mut s, true);
+        let (session, generation) = captured(&mut s);
+        assert_ne!(generation, 0, "reports are on");
+        assert_eq!(
+            (session.reopens, session.recovered, session.stalls),
+            (2, 1, 1)
+        );
+        assert_eq!(session.startup.as_deref(), Some("under2s"));
+        let link = &session.chain[0];
+        assert_eq!(link.class.as_deref(), Some("http"));
+        assert_eq!(
+            (link.outcome.as_deref(), link.reopens),
+            (Some("recovered"), 2)
+        );
+        let events: Vec<&str> = session.timeline.iter().map(|e| e.e.as_str()).collect();
+        assert_eq!(
+            events,
+            [
+                "try",
+                "firstPlay",
+                "stall",
+                "stallEnd",
+                "drop",
+                "reopen",
+                "reopened",
+                "unrecovered",
+                "reopen",
+                "recovered"
+            ]
+        );
+        // What it says survives the wire's own check unchanged.
+        let mut cleaned = session.clone();
+        cleaned.clean();
+        assert_eq!(
+            serde_json::to_value(&cleaned).unwrap(),
+            serde_json::to_value(&session).unwrap()
+        );
+    }
+
     /// A drop's swarm in closed words with no digits
     /// (plans/firetv-midplay-failure-2026-12-12.md 4.4).
     #[test]
@@ -7593,6 +7754,8 @@ mod tests {
         ));
         assert!(!words.contains("Matrix") && !words.contains("http"));
         assert_eq!(player_code("no tokens here, The Matrix"), None);
+        // A cause that is not a class name is not sent.
+        assert_eq!(player_code("cause=PrivateScreening"), None);
     }
 
     /// A stall is a report from `STALL_REPORT` on, and never a pause's wall

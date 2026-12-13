@@ -491,12 +491,14 @@ internal fun failOverCommand(
     attempt: Long?,
     kind: String,
     status: Int?,
+    telemetry: JsonObject? = null,
 ): JsonObject =
     command("failOver") {
         put("error", error)
         put("kind", kind)
         if (status != null) put("status", status)
         if (attempt != null) put("attempt", attempt)
+        if (telemetry != null) put("telemetry", telemetry)
     }
 
 class PlaybackView(
@@ -514,6 +516,8 @@ class PlaybackView(
         durationMs: Long,
         /** The viewer paused (or it ended): a Trakt scrobble pauses; playing again starts it. */
         paused: Boolean = false,
+        /** What the player saw since it last said (plans/telemetry-v2-2026-12-13.md 2.2). */
+        telemetry: JsonObject? = null,
     ) {
         if (positionMs < 0 || durationMs <= 0) return
         post(
@@ -521,6 +525,7 @@ class PlaybackView(
                 put("positionMs", positionMs)
                 put("durationMs", durationMs)
                 put("paused", paused)
+                if (telemetry != null) put("telemetry", telemetry)
             },
         )
     }
@@ -534,7 +539,8 @@ class PlaybackView(
         attempt: Long?,
         kind: String,
         status: Int?,
-    ) = post(failOverCommand(error, attempt, kind, status))
+        telemetry: JsonObject? = null,
+    ) = post(failOverCommand(error, attempt, kind, status, telemetry))
 
     /**
      * Tell the core how long the version that plays is, as soon as the player knows: it looks up
@@ -615,10 +621,12 @@ class PlaybackView(
     fun stalled(
         on: Boolean,
         positionMs: Long,
+        telemetry: JsonObject? = null,
     ) = post(
         command("stalled") {
             put("stalled", on)
             put("positionMs", positionMs.coerceAtLeast(0))
+            if (telemetry != null) put("telemetry", telemetry)
         },
     )
 }

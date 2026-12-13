@@ -3,6 +3,8 @@
 On the server, as the service user, read-only (deploy.sh installs this file into /opt/momotus):
     sudo -n -u momotus /usr/bin/python3 -I /opt/momotus/reports.py summary SINCE_MS
         one JSON line with the server's totals, then one per report group received since SINCE_MS
+    sudo -n -u momotus /usr/bin/python3 -I /opt/momotus/reports.py show ID
+        one stored report, its device and (a playback report) its session and timeline, as JSON
 
 On the Mac, in the nightly check:
     MQ_RELAY_SSH=<ssh target> uv run python -I deploy/relay/reports.py nightly
@@ -44,7 +46,7 @@ def summary(db: Path, since_ms: int) -> list[dict]:
     """The server's totals, then each group received at or after `since_ms` (by receive hour)."""
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
-        total = conn.execute("SELECT COUNT(*) FROM report").fetchone()[0]
+        total, stored = conn.execute("SELECT COUNT(*), COALESCE(SUM(length(CAST(body AS BLOB))), 0) FROM report").fetchone()
         since_hour = since_ms // HOUR_MS
         rows = conn.execute(
             """SELECT grp, kind, group_concat(DISTINCT app), group_concat(DISTINCT version),
@@ -53,9 +55,10 @@ def summary(db: Path, since_ms: int) -> list[dict]:
                FROM report r WHERE day * 24 + hour >= ? GROUP BY grp, kind ORDER BY SUM(count) DESC""",
             (since_hour,),
         ).fetchall()
+        sessions = plays(conn, since_hour)
     finally:
         conn.close()
-    out: list[dict] = [{"server": {"rows": total}}]
+    out: list[dict] = [{"server": {"rows": total, "bytes": stored}}]
     for grp, kind, apps, versions, first, last, count, reports, batches, body in rows:
         out.append(
             {
@@ -69,9 +72,69 @@ def summary(db: Path, since_ms: int) -> list[dict]:
                 "reports": reports,
                 "batches": batches,
                 "body": json.loads(body),
+                **({"plays": sessions[grp]} if grp in sessions else {}),
             }
         )
     return out
+
+
+PLAY_COUNTS = ("stalls", "reopens", "recovered", "moves")
+PLAY_WORDS = ("played", "startup", "stalledFor", "upstream", "needs", "network")
+
+
+def plays(conn: sqlite3.Connection, since_hour: int) -> dict[str, dict]:
+    """Per playback group, its sessions added up over the window: counters summed, words counted."""
+    out: dict[str, dict] = {}
+    rows = conn.execute(
+        "SELECT grp, body FROM report WHERE kind = 'playback' AND day * 24 + hour >= ?", (since_hour,)
+    ).fetchall()
+    for grp, body in rows:
+        session = json.loads(body).get("report", {}).get("session")
+        if not session:
+            continue
+        acc = out.setdefault(grp, {"sessions": 0, **{key: 0 for key in PLAY_COUNTS}})
+        acc["sessions"] += 1
+        for key in PLAY_COUNTS:
+            acc[key] += session.get(key, 0)
+        for key in PLAY_WORDS:
+            if word := session.get(key):
+                acc.setdefault(key, {})[word] = acc.get(key, {}).get(word, 0) + 1
+    return out
+
+
+def show(db: Path, row: int) -> dict | None:
+    """One stored report by its row id, with the hour it came in."""
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        found = conn.execute("SELECT id, day, hour, kind, grp, count, body FROM report WHERE id = ?", (row,)).fetchone()
+    finally:
+        conn.close()
+    if found is None:
+        return None
+    id_, day, hr, kind, grp, count, body = found
+    return {"id": id_, "received": (day * 24 + hr) * HOUR_MS, "kind": kind, "grp": grp, "count": count, "body": json.loads(body)}
+
+
+def session_words(session: dict) -> str:
+    """A play's session in one line: counters, then the words it carries."""
+    counts = [f"{key} {session[key]}" for key in ("stalls", "reopens", "recovered", "moves") if session.get(key)]
+    words = [
+        f"{key} {session[key]}"
+        for key in ("played", "startup", "stalledFor", "upstream", "needs", "buffer", "memory", "trim", "network")
+        if session.get(key)
+    ]
+    chain = " > ".join(
+        " ".join(f"{key} {link[key]}" for key in ("class", "store", "outcome", "reopens") if link.get(key))
+        for link in session.get("chain", [])
+    )
+    return ", ".join(counts + words + ([f"chain {chain}"] if chain else []))
+
+
+def timeline(session: dict) -> list[str]:
+    return [
+        " ".join(str(part) for part in (f"+{e.get('t', 0)}s", e.get("e", ""), e.get("w", ""), e.get("n", ""), e.get("s", "")) if part != "")
+        for e in session.get("timeline", [])
+    ]
 
 
 def ssh_summary(since_ms: int) -> list[dict]:
@@ -145,10 +208,20 @@ def line(group: dict) -> str:
         attempt = (report.get("attempts") or [{}])[0]
         parts = [(report.get("context") or {}).get("failureKind", ""), *(str(v) for v in attempt.values())]
         place = " ".join(p for p in parts if p)
+    session = report.get("session")
     return (
         f"`{group['grp']}` {group['kind']} x{group['count']} ({group['batches']} batches) "
         f"{'/'.join(group['apps'])} {', '.join(group['versions'])}: {report.get('message', '')} @ {place}"
+        + (f" [{session_words(session)}]" if session else "")
+        + (f" {{{plays_words(group['plays'])}}}" if group.get("plays") else "")
     )
+
+
+def plays_words(plays: dict) -> str:
+    """A group's sessions added up, in one line: `3 sessions, reopens 3, network wifi 2 ethernet 1`."""
+    counts = [f"{key} {plays[key]}" for key in PLAY_COUNTS if plays.get(key)]
+    words = [f"{key} " + " ".join(f"{w} {n}" for w, n in plays[key].items()) for key in PLAY_WORDS if key in plays]
+    return ", ".join([f"{plays['sessions']} sessions", *counts, *words])
 
 
 def render(groups: list[dict], server: dict, seen: set[str], previous: dict[str, int], window: str, ok: str) -> str:
@@ -178,6 +251,7 @@ def render(groups: list[dict], server: dict, seen: set[str], previous: dict[str,
         out.extend(f"    {frame}" for frame in readable(g)[:12])
         log = g["body"].get("report", {}).get("log", [])
         out.extend(f"    log: {entry}" for entry in log[-5:])
+        out.extend(f"    {event}" for event in timeline(g["body"].get("report", {}).get("session") or {})[-16:])
     out += ["", "## More than doubled", ""] + [f"- {line(g)}" for g in grown]
     out += ["", "## Known", ""] + [f"- {line(g)}" for g in rest]
     out += ["", "## Walk and debug builds", ""] + [f"- {line(g)}" for g in builds]
@@ -244,13 +318,23 @@ def self_test() -> None:
             (today, h, 3, "android", "1.1", "core", "wwww", 1, body("walk", "walk")),
             (today - 2, 0, 4, "android", "1.0", "panic", "cccc", 9, body("too old for the window")),
         ]
+        for n, (reopens, network) in enumerate([(1, "wifi"), (2, "wifi"), (0, "ethernet")]):
+            play = {"device": {"app": "android", "version": "1.1", "channel": "release"},
+                    "report": {"kind": "playback", "message": "m", "session": {"reopens": reopens, "network": network}}}
+            rows.append((today, h, 10 + n, "android", "1.1", "playback", "pppp", 1, json.dumps(play)))
         conn.executemany("INSERT INTO report (day, hour, batch, app, version, kind, grp, count, body) VALUES (?,?,?,?,?,?,?,?,?)", rows)
         conn.commit()
         conn.close()
         got = summary(db, now_ms - DAY_MS)
-        assert got[0] == {"server": {"rows": 5}}, got[0]
+        assert got[0]["server"]["rows"] == 8 and got[0]["server"]["bytes"] > 0, got[0]
+        assert show(db, 2)["body"]["report"]["message"] == "new one" and show(db, 99) is None
         groups = {g["grp"]: g for g in got[1:]}
-        assert set(groups) == {"aaaa", "bbbb", "wwww"}, groups.keys()
+        assert set(groups) == {"aaaa", "bbbb", "wwww", "pppp"}, groups.keys()
+        # Every session of a group counts, not only the newest one.
+        assert groups["pppp"]["plays"] == {"sessions": 3, "stalls": 0, "reopens": 3, "recovered": 0, "moves": 0,
+                                           "network": {"wifi": 2, "ethernet": 1}}, groups["pppp"]["plays"]
+        assert "plays" not in groups["aaaa"]
+        assert line(groups["pppp"]).endswith("{3 sessions, reopens 3, network wifi 2 ethernet 1}"), line(groups["pppp"])
         assert (groups["aaaa"]["count"], groups["aaaa"]["reports"], groups["aaaa"]["batches"]) == (5, 2, 2)
         assert groups["aaaa"]["body"]["report"]["message"] == "new one", "the newest body"
         # A first night: everything is new, walk builds apart.
@@ -265,6 +349,12 @@ def self_test() -> None:
                                "context": {"failureKind": "timeout"}, "attempts": [{"source": "torrent", "failure": "timeout"}]}}
         text = line({"grp": "pppp", "kind": "playback", "count": 1, "batches": 1, "apps": ["android"], "versions": ["1.0"], "body": playback})
         assert "@ timeout torrent timeout" in text, text
+        playback["report"]["session"] = {"reopens": 1, "recovered": 1, "network": "wifi",
+                                         "chain": [{"class": "http", "outcome": "recovered", "reopens": 1}],
+                                         "timeline": [{"t": 70, "e": "drop", "w": "network"}, {"t": 98, "e": "recovered"}]}
+        text = line({"grp": "pppp", "kind": "playback", "count": 1, "batches": 1, "apps": ["android"], "versions": ["1.0"], "body": playback})
+        assert "[reopens 1, recovered 1, network wifi, chain class http outcome recovered reopens 1]" in text, text
+        assert timeline(playback["report"]["session"]) == ["+70s drop network", "+98s recovered"]
         # The next night: aaaa more than doubled, bbbb is known, nothing new.
         later = now + dt.timedelta(days=1)
         grown = [got[0], dict(groups["aaaa"], count=11), dict(groups["bbbb"])]
@@ -294,6 +384,10 @@ def main(argv: list[str]) -> int:
         for entry in summary(DB, int(argv[2])):
             print(json.dumps(entry))
         return 0
+    if len(argv) == 3 and argv[1] == "show" and argv[2].isdigit():
+        found = show(DB, int(argv[2]))
+        print(json.dumps(found, indent=1))
+        return 0 if found else 1
     if argv[1:] == ["nightly"]:
         return nightly()
     print(__doc__, file=sys.stderr)

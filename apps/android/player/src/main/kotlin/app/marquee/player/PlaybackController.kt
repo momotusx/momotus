@@ -17,12 +17,19 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import app.marquee.core.StreamChoiceCopy
 import app.marquee.core.TraktCopy
 import app.marquee.core.ZapCopy
@@ -53,6 +60,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import java.io.IOException
 
 /**
  * The glue between the core's `playback` view and the ExoPlayer, and the one state both OSDs read.
@@ -86,6 +95,8 @@ class PlaybackController(
     private val startOver: Boolean = false,
     /** A zap (plans/zap.md 2.3): the name stays hidden until What is this? ([revealed]). */
     revealed: Boolean = true,
+    /** The device's free memory, last trim and network for an error report ([envOf] without the buffer). */
+    private val device: () -> DeviceEnv = { DeviceEnv() },
     /** An addon subtitle file from its loopback address ([fetchSubtitle]); last, so tests pass it as a trailing lambda. */
     private val fetch: suspend (String) -> ByteArray = ::fetchSubtitle,
 ) {
@@ -417,6 +428,103 @@ class PlaybackController(
     private var noticeJob: Job? = null
     private val marks = LinkedHashMap<String, Long>()
     private val pictureWait = PictureWait()
+    private val telemetry = PlayerTelemetry()
+    private var closing = false
+    private val window = Timeline.Window()
+
+    /** The attempt of the source an event came from: its media item's tag ([item]); null for none. */
+    @OptIn(UnstableApi::class)
+    private fun attemptOf(at: AnalyticsListener.EventTime): Long? =
+        at.timeline
+            .takeUnless { it.isEmpty || at.windowIndex >= it.windowCount }
+            ?.getWindow(at.windowIndex, window)
+            ?.mediaItem
+            ?.localConfiguration
+            ?.tag as? Long
+
+    /** The telemetry of a command now: the ring for the playing source and the device's state. */
+    private fun telemetryNow(): JsonObject? =
+        device().let { d ->
+            // A trim from before this core view opened (reports may have been off then) is not this view's.
+            val trim = d.trim.takeIf { d.trimAtMs >= attachedAtMs }
+            telemetry.take(playingAttempt, envOf(player.totalBufferedDuration, d.memAvailMb, trim, d.network))
+        }
+
+    /** When the core's playback view was last attached ([attach]). */
+    private var attachedAtMs = Long.MAX_VALUE
+
+    /** What the player sees, for the core's playback report (plans/telemetry-v2-2026-12-13.md 2.2). */
+    @OptIn(UnstableApi::class)
+    private val analytics =
+        object : AnalyticsListener {
+            override fun onPlaybackStateChanged(
+                at: AnalyticsListener.EventTime,
+                state: Int,
+            ) = telemetry.add(attemptOf(at), "appState", w = stateWord(state))
+
+            override fun onIsPlayingChanged(
+                at: AnalyticsListener.EventTime,
+                isPlaying: Boolean,
+            ) = telemetry.add(attemptOf(at), "appPlaying", w = if (isPlaying) "playing" else "paused")
+
+            override fun onLoadError(
+                at: AnalyticsListener.EventTime,
+                info: LoadEventInfo,
+                data: MediaLoadData,
+                error: IOException,
+                wasCanceled: Boolean,
+            ) {
+                // A canceled load still says why (Media3 cancels one it will not retry, a fatal parse error too).
+                val (word, status) = loadErrorWord(error)
+                telemetry.add(attemptOf(at), "appLoadError", n = status, w = word)
+            }
+
+            override fun onDroppedVideoFrames(
+                at: AnalyticsListener.EventTime,
+                droppedFrames: Int,
+                elapsedMs: Long,
+            ) = telemetry.add(attemptOf(at), "appFrames", n = droppedFrames)
+
+            override fun onVideoInputFormatChanged(
+                at: AnalyticsListener.EventTime,
+                format: Format,
+                evaluation: DecoderReuseEvaluation?,
+            ) {
+                // Two events: an event has one word, and the height and the codec are both words.
+                val attempt = attemptOf(at)
+                telemetry.add(attempt, "appFormat", w = heightWord(format.height))
+                telemetry.add(attempt, "appFormat", w = codecWord(format.sampleMimeType))
+            }
+
+            override fun onAudioInputFormatChanged(
+                at: AnalyticsListener.EventTime,
+                format: Format,
+                evaluation: DecoderReuseEvaluation?,
+            ) = telemetry.add(attemptOf(at), "appFormat", w = codecWord(format.sampleMimeType))
+
+            override fun onAudioSinkError(
+                at: AnalyticsListener.EventTime,
+                audioSinkError: Exception,
+            ) = telemetry.add(attemptOf(at), "appAudioError")
+
+            override fun onPlayerError(
+                at: AnalyticsListener.EventTime,
+                error: PlaybackException,
+            ) {
+                val (word, code) = errorWord(error.errorCode)
+                telemetry.add(attemptOf(at), "appError", n = code, w = word)
+            }
+
+            override fun onRenderedFirstFrame(
+                at: AnalyticsListener.EventTime,
+                output: Any,
+                renderTimeMs: Long,
+            ) = telemetry.add(
+                attemptOf(at),
+                "appFirstFrame",
+                w = startupWord(SystemClock.elapsedRealtime() - openedAtMs),
+            )
+        }
 
     private val listener =
         object : Player.Listener {
@@ -471,6 +579,8 @@ class PlaybackController(
         // surprise (the lead, 2026-10-26); tab switches and page changes keep the viewer's choice.
         HeroTrailers.sound = false
         player.addListener(listener)
+        @OptIn(UnstableApi::class)
+        (player as? ExoPlayer)?.addAnalyticsListener(analytics)
         ticker = scope.launch { tickLoop() }
         // A start kept going in the background ([StartService]) is let go once it is over: Ready, a failure or the end.
         scope.launch { snapshotValues { starting }.collect { if (!it) StartService.release() } }
@@ -479,6 +589,7 @@ class PlaybackController(
     /** The core's playback view is open: follow it. */
     fun attach(playback: PlaybackView) {
         view = playback
+        attachedAtMs = SystemClock.elapsedRealtime()
         resumeSeen = null
         mark("playback open")
         scope.launch { snapshotValues { playback.snapshot }.filterNotNull().collect(::snapshotChanged) }
@@ -693,7 +804,7 @@ class PlaybackController(
         if (stalledAt == 0L) return
         CoreLog.d("stall ${SystemClock.elapsedRealtime() - stalledAt} ms")
         stalledAt = 0L
-        view?.stalled(false, player.currentPosition.coerceAtLeast(0L))
+        view?.stalled(false, player.currentPosition.coerceAtLeast(0L), telemetryNow())
     }
 
     private fun load(
@@ -764,6 +875,8 @@ class PlaybackController(
         MediaItem
             .Builder()
             .setUri(url)
+            // Which source an event of the player came from ([attemptOf]).
+            .setTag(playingAttempt)
             .setMediaMetadata(
                 MediaMetadata
                     .Builder()
@@ -838,7 +951,7 @@ class PlaybackController(
                     // A delay still settling goes first: a long stall reopens the source, whose tracks then move.
                     sendDelay()
                     // The core's stall rule moves on, or offers another version (plans/play-every-version.md 2e).
-                    view?.stalled(true, player.currentPosition)
+                    view?.stalled(true, player.currentPosition, telemetryNow())
                 }
             }
 
@@ -925,6 +1038,8 @@ class PlaybackController(
         detail: String = "",
     ) {
         lastPositionMs = player.currentPosition.coerceAtLeast(0L)
+        // What the player saw goes with the failure, taken before the stop's own callbacks.
+        val seen = telemetryNow()
         handlingFailure = true
         // A reopened source that failed again before its picture is still the one that played.
         val hadPicture = picture || reopenedLoad
@@ -935,7 +1050,7 @@ class PlaybackController(
         status = failOverStatus(failure.message, hadPicture)
         // While this source's key is still the view's: after the failover the delay would go to the next one.
         sendDelay()
-        playback.failOver("${failure.message} $detail".trim(), playingAttempt, failure.kind.wire, failure.status)
+        playback.failOver("${failure.message} $detail".trim(), playingAttempt, failure.kind.wire, failure.status, seen)
     }
 
     /**
@@ -1022,7 +1137,9 @@ class PlaybackController(
             suppressed,
         )?.let {
             CoreLog.d("progress ${it.positionMs} of ${it.durationMs} ms${if (it.paused) ", paused" else ""}")
-            playback.progress(it.positionMs, it.durationMs, it.paused)
+            // What the player saw rides along at most every 30 s, and on the last report before close.
+            val seen = if (closing || telemetry.due()) telemetryNow() else null
+            playback.progress(it.positionMs, it.durationMs, it.paused, seen)
         }
     }
 
@@ -1635,6 +1752,7 @@ class PlaybackController(
     /** Reports where the player is and lets go of it. */
     fun release() {
         if (released) return
+        closing = true
         stallEnded()
         report()
         sendDelay()
@@ -1646,6 +1764,8 @@ class PlaybackController(
         second.fetching?.cancel()
         tryingAgainJob?.cancel()
         player.removeListener(listener)
+        @OptIn(UnstableApi::class)
+        (player as? ExoPlayer)?.removeAnalyticsListener(analytics)
         view?.close()
         view = null
     }

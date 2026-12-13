@@ -23,16 +23,38 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Requests a minute per address and relay-wide.
 pub(crate) const REPORTS: (usize, u32, u32) = (8, 6, 600);
 /// Reports one address may have stored in a day (the honest app sends far
-/// fewer: its queue holds 30).
+/// fewer: its queue holds 30); the last 20 are for crash kinds only.
 pub(crate) const PER_ADDRESS_DAY: u32 = 100;
-/// Reports stored in a day across the relay.
+const PER_ADDRESS_OTHER: u32 = 80;
+/// Reports stored in a day across the relay; the last 2,000 are for crash
+/// kinds only, and `playback` rows (up to 6 KB with a session) stop at 5,000
+/// (plans/telemetry-v2-2026-12-13.md 2.4).
 pub(crate) const RELAY_DAY: i64 = 20_000;
-/// Live pages of the database, in bytes.
-pub(crate) const MAX_LIVE_BYTES: i64 = 512 * 1024 * 1024;
+const RELAY_DAY_OTHER: i64 = 18_000;
+pub(crate) const PLAYBACK_DAY: i64 = 5_000;
+/// Live pages of the database, in bytes; the last 64 MB are for crash kinds.
+pub(crate) const MAX_LIVE_BYTES: i64 = 2 * 1024 * 1024 * 1024;
+const CRASH_BYTES: i64 = 64 * 1024 * 1024;
 /// Days a report is kept.
 pub(crate) const KEEP_DAYS: i64 = 30;
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 const SCHEMA_VERSION: i64 = 1;
+
+/// What `admit` did with a batch.
+struct Admitted {
+    stored: usize,
+    dropped: usize,
+    /// A row met the store's own caps (rows a day, bytes).
+    full: bool,
+    /// A row met a reserve kept for crash kinds (relay-wide or the
+    /// address's), or the day cap for plays.
+    reserved: bool,
+}
+
+/// Seconds until the next UTC day, when the day caps start over.
+fn until_tomorrow(now: u64) -> u32 {
+    ((DAY_MS - now % DAY_MS) / 1000).max(1) as u32
+}
 
 pub(crate) struct Reports {
     db: Mutex<Connection>,
@@ -94,16 +116,21 @@ impl Reports {
         self.db.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// The relay-wide caps: reports stored today, and live bytes.
-    fn full(&self, now: u64) -> bool {
-        let db = self.db();
-        let today: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM report WHERE day = ?1",
-                params![(now / DAY_MS) as i64],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
+    /// Stores what the caps let in, crash kinds first, under one lock, and
+    /// spends the address's day only on the rows stored.
+    fn admit(
+        &self,
+        batch: &mq_reports::Batch,
+        address: IpAddr,
+        now: u64,
+    ) -> rusqlite::Result<Admitted> {
+        let day = (now / DAY_MS) as i64;
+        let mut db = self.db();
+        let (mut today, mut playback): (i64, i64) = db.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(kind = 'playback'), 0) FROM report WHERE day = ?1",
+            params![day],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         let live: i64 = db
             .query_row(
                 "SELECT (page_count - freelist_count) * page_size
@@ -112,54 +139,83 @@ impl Reports {
                 |r| r.get(0),
             )
             .unwrap_or(0);
-        today >= RELAY_DAY || live >= MAX_LIVE_BYTES
-    }
-
-    /// How many of `wanted` reports `address` may still store today; the
-    /// count is spent here.
-    fn take(&self, address: IpAddr, wanted: usize, now: u64) -> usize {
         let mut daily = self.daily.lock().unwrap_or_else(|p| p.into_inner());
         if daily.len() > 50_000 {
             daily.retain(|_, (start, _)| now < *start + DAY_MS);
         }
-        let slot = daily.entry(address).or_insert((now, 0));
-        if now >= slot.0 + DAY_MS {
-            *slot = (now, 0);
+        // The UTC day, as the relay-wide caps and `reportsFull`'s retry.
+        let day_start = now - now % DAY_MS;
+        let slot = daily.entry(address).or_insert((day_start, 0));
+        if slot.0 < day_start {
+            *slot = (day_start, 0);
         }
-        let left = PER_ADDRESS_DAY.saturating_sub(slot.1) as usize;
-        let taken = wanted.min(left);
-        slot.1 += taken as u32;
-        taken
-    }
-
-    fn store(&self, batch: &mq_reports::Batch, take: usize, now: u64) -> rusqlite::Result<()> {
-        let mut number = [0u8; 4];
-        getrandom::fill(&mut number)
-            .map_err(|e| rusqlite::Error::InvalidParameterName(format!("no random number: {e}")))?;
-        let number = u32::from_le_bytes(number);
-        let app = serde_json::to_value(batch.device.app).unwrap_or_default();
-        let mut db = self.db();
-        let tx = db.transaction()?;
-        for report in batch.reports.iter().take(take) {
-            let kind = serde_json::to_value(report.kind).unwrap_or_default();
-            let body = json!({ "device": &batch.device, "report": report });
-            tx.execute(
-                "INSERT INTO report (day, hour, batch, app, version, kind, grp, count, body)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![
-                    (now / DAY_MS) as i64,
-                    ((now % DAY_MS) / (60 * 60 * 1000)) as i64,
-                    number,
-                    app.as_str().unwrap_or(""),
-                    batch.device.version,
-                    kind.as_str().unwrap_or(""),
-                    report.group,
-                    report.count,
-                    body.to_string(),
-                ],
-            )?;
+        let mut used = slot.1;
+        let (mut full, mut reserved) = (false, false);
+        let crash_first = batch
+            .reports
+            .iter()
+            .filter(|r| r.kind.is_crash())
+            .chain(batch.reports.iter().filter(|r| !r.kind.is_crash()));
+        let mut keep = Vec::new();
+        for report in crash_first {
+            let play = report.kind == mq_reports::Kind::Playback;
+            let room = today < RELAY_DAY && live < MAX_LIVE_BYTES;
+            let (relay_ok, address_ok) = if report.kind.is_crash() {
+                (room, used < PER_ADDRESS_DAY)
+            } else {
+                let kept = today < RELAY_DAY_OTHER
+                    && live < MAX_LIVE_BYTES - CRASH_BYTES
+                    && (!play || playback < PLAYBACK_DAY);
+                let address_ok = used < PER_ADDRESS_OTHER;
+                // Refused for a reserve kept for crash kinds, relay-wide or
+                // the address's: a version 2 app holds its plays for a day.
+                reserved |= room && !(kept && address_ok);
+                (room && kept, address_ok)
+            };
+            full |= !room;
+            if relay_ok && address_ok {
+                keep.push(report);
+                today += 1;
+                used += 1;
+                playback += i64::from(play);
+            }
         }
-        tx.commit()
+        if !keep.is_empty() {
+            let mut number = [0u8; 4];
+            getrandom::fill(&mut number).map_err(|e| {
+                rusqlite::Error::InvalidParameterName(format!("no random number: {e}"))
+            })?;
+            let number = u32::from_le_bytes(number);
+            let app = serde_json::to_value(batch.device.app).unwrap_or_default();
+            let tx = db.transaction()?;
+            for report in &keep {
+                let kind = serde_json::to_value(report.kind).unwrap_or_default();
+                let body = json!({ "device": &batch.device, "report": report });
+                tx.execute(
+                    "INSERT INTO report (day, hour, batch, app, version, kind, grp, count, body)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![
+                        day,
+                        ((now % DAY_MS) / (60 * 60 * 1000)) as i64,
+                        number,
+                        app.as_str().unwrap_or(""),
+                        batch.device.version,
+                        kind.as_str().unwrap_or(""),
+                        report.group,
+                        report.count,
+                        body.to_string(),
+                    ],
+                )?;
+            }
+            tx.commit()?;
+            slot.1 = used;
+        }
+        Ok(Admitted {
+            stored: keep.len(),
+            dropped: batch.reports.len() - keep.len(),
+            full,
+            reserved,
+        })
     }
 
     /// Hourly: rows past `KEEP_DAYS` go, their pages are overwritten
@@ -230,34 +286,47 @@ pub(crate) async fn receive(
         }
     };
     let now = state.now_ms();
-    if reports.full(now) {
-        reports.capped.fetch_add(1, Ordering::Relaxed);
+    let Admitted {
+        stored,
+        dropped,
+        full,
+        reserved,
+    } = match reports.admit(&batch, address, now) {
+        Ok(admitted) => admitted,
+        Err(e) => {
+            tracing::error!("reports store: {e}");
+            return identity::coded(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "reportsDown",
+                "reports cannot be stored now",
+            );
+        }
+    };
+    if dropped > 0 {
+        reports.capped.fetch_add(dropped as u64, Ordering::Relaxed);
+    }
+    reports.accepted.fetch_add(stored as u64, Ordering::Relaxed);
+    // A version 1 app holds its whole queue on `reportsFull`, crashes too:
+    // it hears it only when the store itself is full. A version 2 app holds
+    // only its plays, so a batch of plays alone that met the plays' cap or
+    // a crash reserve waits for the next day (plans/telemetry-v2-2026-12-13.md 2.4).
+    let plays_only = batch
+        .reports
+        .iter()
+        .all(|r| r.kind == mq_reports::Kind::Playback);
+    let held = reserved && batch.v >= 2 && plays_only;
+    if stored == 0 && (full || held) {
         let last = reports.full_logged_ms.load(Ordering::Relaxed);
         if now >= last + 60 * 60 * 1000 {
             reports.full_logged_ms.store(now, Ordering::Relaxed);
-            tracing::warn!("reports: the relay-wide cap is reached; new reports wait a day");
+            tracing::warn!("reports: a relay-wide cap is reached; new reports wait a day");
         }
-        let full = identity::coded(
+        let answer = identity::coded(
             StatusCode::SERVICE_UNAVAILABLE,
             "reportsFull",
             "the report store is full",
         );
-        return retry_after(full, 86_400);
+        return retry_after(answer, until_tomorrow(now));
     }
-    let take = reports.take(address, batch.reports.len(), now);
-    if take < batch.reports.len() {
-        reports.capped.fetch_add(1, Ordering::Relaxed);
-    }
-    if take > 0
-        && let Err(e) = reports.store(&batch, take, now)
-    {
-        tracing::error!("reports store: {e}");
-        return identity::coded(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "reportsDown",
-            "reports cannot be stored now",
-        );
-    }
-    reports.accepted.fetch_add(take as u64, Ordering::Relaxed);
-    axum::Json(json!({ "accepted": take })).into_response()
+    axum::Json(json!({ "accepted": stored, "dropped": dropped })).into_response()
 }

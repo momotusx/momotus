@@ -16,7 +16,9 @@
 use crate::Core;
 use mq_http::{HttpError, RequestOptions};
 use mq_library::Library;
-pub use mq_reports::{App, Attempt, Channel, Context, CoreBuild, Device, Form, Kind, Report};
+pub use mq_reports::{
+    App, Attempt, Channel, Context, CoreBuild, Device, Form, Kind, Link, Report, Session,
+};
 use std::collections::VecDeque;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
@@ -30,6 +32,9 @@ use tracing_subscriber::layer::{Context as LayerContext, Layer};
 const OFF_KEY: &str = "reports.off";
 const QUEUE_KEY: &str = "reports.queue";
 const NEXT_KEY: &str = "reports.next";
+/// Until when `playback` entries wait after the relay's day cap for them
+/// answered `reportsFull` to a batch of plays only; crash kinds still go.
+const PLAY_NEXT_KEY: &str = "reports.playNext";
 /// Entries held in memory, in the queue, and as pending files.
 const MAX_ENTRIES: usize = 30;
 const MAX_QUEUE_BYTES: usize = 256 * 1024;
@@ -61,7 +66,7 @@ static RING_LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 /// before when the switch is off (plans/error-reports.md 5.1).
 static REPORTS_OFF: AtomicBool = AtomicBool::new(false);
 /// The device's Incognito scope count, handed over by the drain's start.
-static SCOPES: Mutex<Option<Arc<AtomicUsize>>> = Mutex::new(None);
+static SCOPES: std::sync::RwLock<Option<Arc<AtomicUsize>>> = std::sync::RwLock::new(None);
 /// `<data dir>/reports-pending`, set by `install`.
 #[cfg(not(target_arch = "wasm32"))]
 static PENDING: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -71,7 +76,14 @@ static NOTIFY: LazyLock<tokio::sync::Notify> = LazyLock::new(tokio::sync::Notify
 /// Bumped when the switch empties the queue, so an upload in flight does
 /// not remove entries that came after.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// The capture generation (plans/telemetry-v2-2026-12-13.md 2.1): bumped by
+/// every turn of the switch, from 1, so what a play gathered before an off
+/// and on is never sent under the new one.
+static CAPTURE: AtomicU64 = AtomicU64::new(1);
 static FAILURES: AtomicU32 = AtomicU32::new(0);
+/// The relay refused version 2 (`badVersion`): batches go as version 1,
+/// without a play's session, until the process ends.
+static LEGACY: AtomicBool = AtomicBool::new(false);
 /// Held by whatever reads and writes `reports.queue` (drains, an upload's
 /// removal, the switch emptying it), so none of them undoes another's write.
 /// Never taken by an entry point.
@@ -197,7 +209,7 @@ fn take_pending(_read: bool) -> Vec<Report> {
 /// Any Incognito scope alive on this device. Unknown (the count is held
 /// elsewhere this instant) counts as Incognito: the safe side.
 fn in_incognito() -> bool {
-    match SCOPES.try_lock() {
+    match SCOPES.try_read() {
         Ok(scopes) => scopes
             .as_ref()
             .is_some_and(|s| s.load(Ordering::SeqCst) > 0),
@@ -205,20 +217,47 @@ fn in_incognito() -> bool {
     }
 }
 
+/// An Incognito scope opened: every play open now stops gathering for
+/// good, so nothing it saw during the scope is sent after it.
+pub(crate) fn scope_opened() {
+    CAPTURE.fetch_add(1, Ordering::SeqCst);
+}
+
+/// The generation a play gathers its session under: 0 while reports are
+/// off or any Incognito scope is alive (nothing is gathered then).
+pub fn capture_generation() -> u64 {
+    // The generation first: a switch or a scope that turns after it bumps
+    // it, so a view that read the old one sends nothing (the switch and the
+    // scope count change before their bump).
+    let generation = CAPTURE.load(Ordering::SeqCst);
+    if REPORTS_OFF.load(Ordering::SeqCst) || in_incognito() {
+        0
+    } else {
+        generation
+    }
+}
+
 /// An entry from inside the core (the bridge's failure path, `fail_over`,
 /// an `error!` event): stripped in Incognito, never a `playback` entry
 /// there, then onto the list. Never blocks.
 pub fn push(report: Report) {
-    push_entry(report, false);
+    push_entry(report, false, None);
+}
+
+/// A play's report, made with what it gathered under `generation`: dropped
+/// when that is 0 or no longer the current one, checked under the list's
+/// lock so a switch turned between the gathering and here sends nothing.
+pub fn push_captured(report: Report, generation: u64) {
+    push_entry(report, false, Some(generation));
 }
 
 /// An entry from an app's `report` op; `incognito` is the app's own word
 /// (a JVM crash file written in Incognito), besides the core's.
 pub fn push_from_app(report: Report, incognito: bool) {
-    push_entry(report, incognito);
+    push_entry(report, incognito, None);
 }
 
-fn push_entry(mut report: Report, incognito: bool) {
+fn push_entry(mut report: Report, incognito: bool, generation: Option<u64>) {
     if REPORTS_OFF.load(Ordering::SeqCst) {
         return;
     }
@@ -228,28 +267,39 @@ fn push_entry(mut report: Report, incognito: bool) {
         }
         report.strip_incognito();
     }
+    // A play's report is kept no larger than it is sent.
+    report.cap_playback();
     // Waits for the list's lock: it is held only for a merge or a drain's
     // `take`, never while anything logs or panics, so this cannot deadlock,
     // and a push never loses its entry to a drain (the panic hook, which
     // may run anywhere, never takes it).
     let mut list = guard(&LIST);
+    if let Some(g) = generation
+        && (g == 0 || g != capture_generation())
+    {
+        return;
+    }
     add(&mut list, report, usize::MAX);
     drop(list);
     NOTIFY.notify_one();
 }
 
-/// `report` into `entries`: merged into a repeat, else added within the
-/// caps; past a cap a crash kind pushes out the oldest `playback` or
-/// `core` entry, anything else is dropped.
+/// `report` into `entries`: merged into a repeat (the newer one's payload
+/// kept, so a play's session describes the latest incident), else added
+/// within the caps; past a cap a crash kind pushes out the oldest
+/// `playback` or `core` entry, anything else is dropped.
 fn add(entries: &mut Vec<Report>, report: Report, max_bytes: usize) {
     let key = report.merge_key();
-    if let Some(same) = entries.iter_mut().find(|e| e.merge_key() == key) {
-        same.count = same.count.saturating_add(report.count);
-        same.at = same.at.max(report.at);
-        return;
-    }
     let crash = report.kind.is_crash();
-    entries.push(report);
+    if let Some(same) = entries.iter_mut().find(|e| e.merge_key() == key) {
+        let count = same.count.saturating_add(report.count);
+        if report.at >= same.at {
+            *same = report;
+        }
+        same.count = count;
+    } else {
+        entries.push(report);
+    }
     while entries.len() > MAX_ENTRIES || bytes(entries) > max_bytes {
         let evict = crash
             .then(|| {
@@ -262,9 +312,16 @@ fn add(entries: &mut Vec<Report>, report: Report, max_bytes: usize) {
             Some(at) => {
                 entries.remove(at);
             }
-            None => {
-                entries.pop();
-            }
+            // The newest entry that is not a crash kind (after a merge the
+            // last one may be a crash, which stays).
+            None => match entries.iter().rposition(|e| !e.kind.is_crash()) {
+                Some(at) => {
+                    entries.remove(at);
+                }
+                None => {
+                    entries.pop();
+                }
+            },
         }
     }
 }
@@ -355,7 +412,11 @@ impl Core {
     /// the command line and tvOS never send it.
     pub fn report_context(&self, device: Device, server: String) {
         *guard(&CONTEXT) = Some((device, server));
-        *guard(&SCOPES) = Some(self.live_scopes().clone());
+        // A relay named anew is asked in version 2 again.
+        LEGACY.store(false, Ordering::SeqCst);
+        *SCOPES
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(self.live_scopes().clone());
         if self.start_reports() {
             // The first drain here, before the answer: the switch is read and
             // the pending files are in the queue (or gone, when off) by then.
@@ -376,7 +437,10 @@ impl Core {
     pub fn set_reports(&self, on: bool) -> Result<(), crate::CoreError> {
         let library = self.device_library();
         library.set_device_value(OFF_KEY, if on { "0" } else { "1" })?;
-        REPORTS_OFF.store(!on, Ordering::SeqCst);
+        let was_on = !REPORTS_OFF.swap(!on, Ordering::SeqCst);
+        if was_on != on {
+            CAPTURE.fetch_add(1, Ordering::SeqCst);
+        }
         if !on {
             let _one = guard(&QUEUE_WRITE);
             GENERATION.fetch_add(1, Ordering::SeqCst);
@@ -519,15 +583,23 @@ async fn upload(core: &Core) -> (bool, Option<Duration>) {
     let sends = guard(&CONTEXT)
         .as_ref()
         .is_some_and(|(_, server)| !server.is_empty());
-    if !sends || switched_off(library) || read_queue(library).is_empty() {
+    let queue = read_queue(library);
+    if !sends || switched_off(library) || queue.is_empty() {
         return (sent, None);
     }
-    let next: u64 = library
-        .device_value(NEXT_KEY)
-        .ok()
-        .flatten()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+    let read = |key: &str| -> u64 {
+        library
+            .device_value(key)
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    };
+    let mut next = read(NEXT_KEY);
+    // Only plays left, held by a full relay: nothing goes before they may.
+    if queue.iter().all(|e| e.kind == Kind::Playback) {
+        next = next.max(read(PLAY_NEXT_KEY));
+    }
     (
         sent,
         Some(Duration::from_millis(next.saturating_sub(now_ms()))),
@@ -554,30 +626,83 @@ async fn upload_batch(core: &Core) -> bool {
     if now < next {
         return false;
     }
-    let queue = read_queue(library);
+    let play_next: u64 = library
+        .device_value(PLAY_NEXT_KEY)
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    // Read before the queue: a switch turned after it is seen at the POST.
+    let generation = GENERATION.load(Ordering::SeqCst);
+    // Crash kinds first, so a batch that fills or a relay that is full for
+    // plays still takes them; plays wait out a `reportsFull` for them.
+    let queue: Vec<Report> = {
+        let queue = read_queue(library);
+        let (crash, rest): (Vec<Report>, Vec<Report>) =
+            queue.into_iter().partition(|e| e.kind.is_crash());
+        crash
+            .into_iter()
+            .chain(
+                rest.into_iter()
+                    .filter(|e| e.kind != Kind::Playback || now >= play_next),
+            )
+            .collect()
+    };
     if queue.is_empty() {
         return false;
     }
-    let generation = GENERATION.load(Ordering::SeqCst);
-    let (batch, taken) = mq_reports::Batch::build(device, &queue);
-    let remove = |count: usize| {
+    let (mut batch, taken) = mq_reports::Batch::build(device, &queue);
+    let legacy = LEGACY.load(Ordering::SeqCst);
+    if legacy {
+        batch.v = 1;
+        for report in &mut batch.reports {
+            report.session = None;
+        }
+    }
+    let plays_only = queue[..taken.max(1)]
+        .iter()
+        .all(|e| e.kind == Kind::Playback);
+    // What was sent, by merge key and count: on success an entry still at
+    // that count goes, one a drain merged into meanwhile keeps the newer
+    // payload and the count the relay has not seen.
+    let sent: Vec<(String, u32, u64)> = queue[..taken.max(1)]
+        .iter()
+        .map(|e| (e.merge_key(), e.count, e.at))
+        .collect();
+    let remove = || {
         let _one = guard(&QUEUE_WRITE);
         if GENERATION.load(Ordering::SeqCst) == generation {
             let mut queue = read_queue(library);
-            queue.drain(..count.min(queue.len()));
+            for (key, count, at) in &sent {
+                let Some(i) = queue.iter().position(|e| &e.merge_key() == key) else {
+                    continue;
+                };
+                // Untouched: it goes. Merged into: what the relay has not
+                // seen stays. Neither (it was pushed out and came anew
+                // meanwhile): it stays whole, sent twice rather than lost.
+                if queue[i].count == *count && queue[i].at == *at {
+                    queue.remove(i);
+                } else if queue[i].count > *count {
+                    queue[i].count -= count;
+                }
+            }
             write_queue(library, &queue);
         }
     };
     if taken == 0 {
         // One entry that cannot fit a batch alone never will.
-        remove(1);
+        remove();
+        return false;
+    }
+    // The switch turned while the batch was built: it never goes.
+    if GENERATION.load(Ordering::SeqCst) != generation || switched_off(library) {
         return false;
     }
     let url = format!("{}/v1/reports", server.trim_end_matches('/'));
     match core.http().post_json(&url, &batch, &options(&server)).await {
         Ok(_) => {
             FAILURES.store(0, Ordering::SeqCst);
-            remove(taken);
+            remove();
         }
         Err(HttpError::Status {
             status: 400, body, ..
@@ -587,11 +712,31 @@ async fn upload_batch(core: &Core) -> bool {
             .as_deref()
             == Some("badVersion") =>
         {
-            wait_until(library, now + DAY_MS);
+            // An older relay: once more soon as version 1, then a day.
+            if legacy {
+                wait_until(library, now + DAY_MS);
+            } else {
+                LEGACY.store(true, Ordering::SeqCst);
+            }
         }
         Err(HttpError::Status {
             status: 400 | 413, ..
-        }) => remove(taken),
+        }) => remove(),
+        Err(HttpError::Status {
+            status: 503,
+            retry_after,
+            body,
+            ..
+        }) if plays_only
+            && serde_json::from_slice::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v["code"].as_str().map(str::to_owned))
+                .as_deref()
+                == Some("reportsFull") =>
+        {
+            let wait = retry_after.map_or(DAY_MS, |d| d.as_millis() as u64);
+            let _ = library.set_device_value(PLAY_NEXT_KEY, &(now + wait.min(DAY_MS)).to_string());
+        }
         Err(HttpError::Status {
             status: 429 | 503,
             retry_after,
@@ -648,6 +793,26 @@ pub fn debug_panic() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A merge that takes the queue over its bytes never pushes out a crash.
+    #[test]
+    fn a_merge_over_the_cap_never_pushes_out_a_crash() {
+        let at = |kind, message: &str, at| {
+            let mut r = Report::new(kind, at);
+            r.message = Some(message.to_owned());
+            r
+        };
+        let mut entries = vec![
+            at(Kind::Playback, "dropped", 1),
+            at(Kind::Core, "late", 2),
+            at(Kind::Crash, "boom", 3),
+        ];
+        let mut bigger = at(Kind::Playback, "dropped", 4);
+        bigger.log = vec!["x".repeat(400)];
+        let max = bytes(&entries) + 100;
+        add(&mut entries, bigger, max);
+        assert!(entries.iter().any(|e| e.kind == Kind::Crash), "{entries:?}");
+    }
 
     /// plans/firetv-midplay-failure-2026-12-12.md 4.4: an upload goes when
     /// it is due, but never within ten minutes of the last one that sent.

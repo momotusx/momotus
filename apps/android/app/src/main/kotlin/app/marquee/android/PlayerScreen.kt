@@ -42,6 +42,7 @@ import app.marquee.core.views.ViewStatus
 import app.marquee.core.watchesAfterNone
 import app.marquee.design.Form
 import app.marquee.player.DEFAULT_POSITION
+import app.marquee.player.DeviceWatch
 import app.marquee.player.PlaybackController
 import app.marquee.player.PlaybackController.Stage
 import app.marquee.player.PlayerHost
@@ -124,6 +125,7 @@ class PlayerHolder(
     saved: SavedStateHandle,
 ) : ViewModel() {
     private val host = PlayerHost(context.applicationContext, DeviceCaps.deviceLanguage(Locale.getDefault()))
+    private val deviceWatch = DeviceWatch(context.applicationContext)
     private val prefs: SettingsView = session.settings()
 
     /** The title's art for the loading screen (its backdrop and logo). */
@@ -149,6 +151,7 @@ class PlayerHolder(
             startOver = startsOver(route, saved),
             // A zap hides the name until What is this? (plans/zap.md 2.3).
             revealed = route.zapAt == null,
+            device = deviceWatch::read,
         )
 
     /** Playing, or buffering with play wanted: a process that ends in either leaves the mark ([Reports.markPlaying]). */
@@ -459,6 +462,7 @@ class PlayerHolder(
         host.player.removeListener(playMark)
         Reports.markPlaying(false)
         controller.release()
+        deviceWatch.close()
         host.release()
         prefs.close()
         art.close()

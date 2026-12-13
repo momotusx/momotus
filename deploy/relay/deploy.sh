@@ -101,6 +101,22 @@ if ! health "http://127.0.0.1:$PREFLIGHT_PORT" 10; then
   journalctl -u "$PRE" -n 20 --no-pager >&2 || true
   exit 1
 fi
+# With reports on, a version 1 batch (apps out today) and a version 2 batch (a play's session) must
+# both be stored on the copy (plans/telemetry-v2-2026-12-13.md 2.5): each answered 200 with the row
+# accepted and none dropped. Either not stored, nothing switches.
+case " $FLAGS " in *" --reports "*)
+  DEVICE='"device":{"app":"android","channel":"debug","version":"0.0.0","os":"preflight","model":"preflight","form":"tv","coreBuild":"own"}'
+  report() { curl -s -X POST -H 'content-type: application/json' -d "$1" "http://127.0.0.1:$PREFLIGHT_PORT/v1/reports" || true; }
+  stored() { case "$1" in *'"accepted":1'*) case "$1" in *'"dropped":0'*) return 0 ;; esac ;; esac; return 1; }
+  v1=$(report "{\"v\":1,$DEVICE,\"reports\":[{\"kind\":\"panic\",\"at\":1,\"message\":\"preflight\"}]}")
+  v2=$(report "{\"v\":2,$DEVICE,\"reports\":[{\"kind\":\"playback\",\"at\":1,\"message\":\"preflight\",\"session\":{\"reopens\":1,\"timeline\":[{\"t\":70,\"e\":\"drop\",\"w\":\"network\"}]}}]}")
+  echo "remote: preflight reports v1 $v1, v2 $v2"
+  if ! stored "$v1" || ! stored "$v2"; then
+    echo "remote: the new binary does not store both report versions; nothing switched" >&2
+    systemctl stop "$PRE"
+    exit 1
+  fi
+;; esac
 systemctl stop "$PRE"
 
 PREVIOUS=$(readlink -f "/opt/$NAME/bin/mq-sync-server" 2>/dev/null || true)
