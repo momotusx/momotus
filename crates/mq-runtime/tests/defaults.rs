@@ -1379,14 +1379,11 @@ async fn first_run_wall_is_the_default_catalogs_posters_or_nothing() {
 
     // No answer: empty once the budget is spent.
     mq_http::set_dev_replay(&still_host(Duration::from_secs(30), 200, metas).await);
+    // The clock starts once the core is open: opening it is not the wall's
+    // budget, and on a loaded CI runner it took more than the slack.
+    let core = Core::temporary(OWNER).unwrap();
     let started = Instant::now();
-    assert!(
-        Core::temporary(OWNER)
-            .unwrap()
-            .first_run_wall()
-            .await
-            .is_empty()
-    );
+    assert!(core.first_run_wall().await.is_empty());
     let waited = started.elapsed();
     assert!(
         waited >= Duration::from_millis(5800) && waited < Duration::from_millis(7500),
