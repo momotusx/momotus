@@ -8,8 +8,10 @@
 //! device id or address (plans/error-reports.md 3.2).
 
 mod scrub;
+mod session;
 
 pub use scrub::{TOKEN_FLOOR, scrub};
+pub use session::{EVENTS, Event, Link, MAX_CHAIN, MAX_EVENTS, MAX_T, STORES, Session, WORDS};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -17,11 +19,15 @@ use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
 
 /// The shape's version. A new field comes with a new version, and the relay
-/// that takes it deploys before any app that sends it (5.3).
-pub const VERSION: u32 = 1;
+/// that takes it deploys before any app that sends it (5.3). 2 adds a
+/// playback report's `session`; the relay takes 1 and 2.
+pub const VERSION: u32 = 2;
+const VERSIONS: [u32; 2] = [1, 2];
 pub const MAX_REPORTS: usize = 20;
 pub const MAX_BATCH_BYTES: usize = 64 * 1024;
 pub const MAX_REPORT_BYTES: usize = 16 * 1024;
+/// A `playback` report with its session (plans/telemetry-v2-2026-12-13.md 2.4).
+pub const MAX_PLAYBACK_BYTES: usize = 6 * 1024;
 const MAX_MESSAGE: usize = 512;
 const MAX_WHERE: usize = 200;
 const MAX_LINE: usize = 200;
@@ -125,6 +131,10 @@ pub struct Report {
     /// The last warn and error callsites: `level target file:line`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub log: Vec<String>,
+    /// How the play went (version 2, `playback` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Boxed: most reports carry none.
+    pub session: Option<Box<Session>>,
 }
 
 fn one() -> u32 {
@@ -145,6 +155,7 @@ impl Report {
             context: None,
             attempts: Vec::new(),
             log: Vec::new(),
+            session: None,
         }
     }
 
@@ -155,6 +166,7 @@ impl Report {
         self.context = None;
         self.attempts.clear();
         self.log.clear();
+        self.session = None;
     }
 
     /// The key the device's queue merges repeats by: kind, where (or the
@@ -218,18 +230,57 @@ impl Report {
             ] {
                 *field = field.take().filter(|v| value_ok(v));
             }
+            // A stream's `service` is an addon's free word: only a known store.
+            a.store = a.store.take().filter(|s| STORES.contains(&s.as_str()));
         }
         self.count = self.count.max(1);
+        // Measured with a group of its final width, set below.
+        self.group = "0".repeat(16);
+        self.cap_playback();
+        let size = |r: &Report| serde_json::to_vec(r).map_or(0, |b| b.len());
         // Too large: frames go first, from the bottom.
-        while serde_json::to_vec(self).map_or(0, |b| b.len()) > MAX_REPORT_BYTES
-            && self.stack.pop().is_some()
-        {}
+        while size(self) > MAX_REPORT_BYTES && self.stack.pop().is_some() {}
         self.group = group(
             self.kind,
             app,
             &self.place(),
             self.message.as_deref().unwrap_or(""),
         );
+    }
+
+    /// A `playback` report within `MAX_PLAYBACK_BYTES`, its session cleaned:
+    /// at `clean`, and where the device keeps it (its queue holds a play's
+    /// report before an upload cleans it).
+    pub fn cap_playback(&mut self) {
+        if self.kind != Kind::Playback {
+            self.session = None;
+            return;
+        }
+        if let Some(s) = &mut self.session {
+            s.clean();
+        }
+        let size = |r: &Report| serde_json::to_vec(r).map_or(0, |b| b.len());
+        // A play's report: the oldest events go first, then attempts past
+        // three; still over, it keeps its counters and message only.
+        while size(self) > MAX_PLAYBACK_BYTES
+            && self.session.as_mut().is_some_and(|s| {
+                !s.timeline.is_empty() && {
+                    s.timeline.remove(0);
+                    true
+                }
+            })
+        {}
+        if size(self) > MAX_PLAYBACK_BYTES {
+            self.attempts.truncate(3);
+        }
+        if size(self) > MAX_PLAYBACK_BYTES {
+            self.attempts.clear();
+            self.stack.clear();
+            self.log.clear();
+            if let Some(s) = &mut self.session {
+                s.chain.clear();
+            }
+        }
     }
 }
 
@@ -462,7 +513,8 @@ pub fn parse_batch(body: &[u8]) -> Result<Batch, Refusal> {
     }
     let value: serde_json::Value =
         serde_json::from_slice(body).map_err(|_| Refusal::BadReport("not json"))?;
-    if value.get("v").and_then(|v| v.as_u64()) != Some(u64::from(VERSION)) {
+    let v = value.get("v").and_then(|v| v.as_u64());
+    if !VERSIONS.iter().any(|&known| v == Some(u64::from(known))) {
         return Err(Refusal::BadVersion);
     }
     let mut batch: Batch =

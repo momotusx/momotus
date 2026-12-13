@@ -222,10 +222,15 @@ fn a_batch_round_trips_through_the_relay_reading() {
 fn the_relay_refuses_what_never_passes_and_waits_on_versions() {
     let (batch, _) = Batch::build(device(), &[Report::new(Kind::Js, 1)]);
     let mut value = serde_json::to_value(&batch).unwrap();
-    value["v"] = 2.into();
+    value["v"] = 3.into();
     assert_eq!(
         parse_batch(&serde_json::to_vec(&value).unwrap()),
         Err(Refusal::BadVersion)
+    );
+    value["v"] = 1.into();
+    assert!(
+        parse_batch(&serde_json::to_vec(&value).unwrap()).is_ok(),
+        "a version 1 app's batch is still taken"
     );
     let mut value = serde_json::to_value(&batch).unwrap();
     value["install"] = "00ff".into();
@@ -261,4 +266,146 @@ fn a_report_never_passes_its_size() {
     r.clean(App::Android);
     assert!(serde_json::to_vec(&r).unwrap().len() <= MAX_REPORT_BYTES);
     assert_eq!(r.message.as_ref().unwrap().chars().count(), MAX_MESSAGE);
+}
+
+fn session_event(t: u32, e: &str) -> Event {
+    Event {
+        t,
+        e: e.into(),
+        ..Event::default()
+    }
+}
+
+#[test]
+fn a_session_keeps_only_its_closed_words() {
+    let mut r = Report::new(Kind::Playback, 1);
+    r.session = Some(Box::new(Session {
+        played: Some("m20to60".into()),
+        startup: Some("The Matrix".into()),
+        network: Some("wifi".into()),
+        stalls: 5000,
+        chain: vec![Link {
+            class: Some("torrent".into()),
+            store: Some("tt0133093".into()),
+            outcome: Some("recovered".into()),
+            reopens: 1,
+        }],
+        timeline: vec![
+            Event {
+                w: Some("network".into()),
+                s: Some(503),
+                ..session_event(99_999, "drop")
+            },
+            Event {
+                w: Some("Sintel.2010.mkv".into()),
+                ..session_event(3, "adopt")
+            },
+            session_event(4, "hello world"),
+        ],
+        ..Session::default()
+    }));
+    r.clean(App::Android);
+    let s = r.session.unwrap();
+    assert_eq!(s.played.as_deref(), Some("m20to60"));
+    assert_eq!(s.startup, None, "a free word is dropped");
+    assert_eq!(s.network.as_deref(), Some("wifi"));
+    assert_eq!(s.stalls, 999);
+    assert_eq!(s.chain[0].store, None);
+    assert_eq!(s.chain[0].outcome.as_deref(), Some("recovered"));
+    assert_eq!(s.timeline.len(), 2, "an unknown event name is dropped");
+    assert_eq!(s.timeline[0].t, MAX_T);
+    assert_eq!(s.timeline[0].w.as_deref(), Some("network"));
+    assert_eq!(s.timeline[0].s, Some(503));
+    assert_eq!(s.timeline[1].w, None);
+}
+
+#[test]
+fn a_session_rides_only_on_playback_and_never_in_incognito() {
+    let mut r = Report::new(Kind::Crash, 1);
+    r.session = Some(Box::default());
+    r.clean(App::Android);
+    assert_eq!(r.session, None);
+    let mut r = Report::new(Kind::Playback, 1);
+    r.session = Some(Box::default());
+    r.strip_incognito();
+    assert_eq!(r.session, None);
+}
+
+#[test]
+fn a_full_playback_report_fits_and_drops_its_oldest_events_first() {
+    let mut r = Report::new(Kind::Playback, 1);
+    r.message = Some("y".repeat(600));
+    r.attempts = (0..MAX_ATTEMPTS)
+        .map(|_| Attempt {
+            source: Some("torrent".into()),
+            store: Some("realdebrid".into()),
+            failure: Some("timeout".into()),
+            status: Some(503),
+            resolution: Some("2160p".into()),
+            codec: Some("hevc".into()),
+            hdr: Some("dolbyvision".into()),
+            audio: Some("truehd".into()),
+        })
+        .collect();
+    r.session = Some(Box::new(Session {
+        chain: (0..MAX_CHAIN)
+            .map(|_| Link {
+                class: Some("torrent".into()),
+                store: Some("realdebrid".into()),
+                outcome: Some("unrecovered".into()),
+                reopens: 4,
+            })
+            .collect(),
+        timeline: (0..200)
+            .map(|i| Event {
+                n: Some(7),
+                w: Some("somePeers".into()),
+                s: Some(503),
+                ..session_event(i, "appLoadError")
+            })
+            .collect(),
+        ..Session::default()
+    }));
+    r.clean(App::Android);
+    assert!(serde_json::to_vec(&r).unwrap().len() <= MAX_PLAYBACK_BYTES);
+    let timeline = &r.session.as_ref().unwrap().timeline;
+    assert!(!timeline.is_empty() && timeline.len() <= MAX_EVENTS);
+    assert_eq!(timeline.last().unwrap().t, 199, "the newest events stay");
+}
+
+proptest! {
+    /// Whatever a session is handed, every string it keeps is a listed word.
+    #[test]
+    fn a_cleaned_session_says_only_listed_words(words in proptest::collection::vec("[ -~]{0,30}", 12)) {
+        let w = |i: usize| Some(words[i].clone());
+        let mut s = Session {
+            played: w(0),
+            startup: w(1),
+            stalled_for: w(2),
+            upstream: w(3),
+            needs: w(4),
+            buffer: w(5),
+            memory: w(6),
+            trim: w(7),
+            network: w(8),
+            chain: vec![Link { class: w(9), store: w(10), outcome: w(11), reopens: 0 }],
+            timeline: vec![Event { w: w(0), ..session_event(1, &words[1]) }],
+            ..Session::default()
+        };
+        s.clean();
+        let json = serde_json::to_value(&s).unwrap();
+        fn strings(v: &serde_json::Value, out: &mut Vec<String>) {
+            match v {
+                serde_json::Value::String(s) => out.push(s.clone()),
+                serde_json::Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+                serde_json::Value::Object(o) => o.values().for_each(|x| strings(x, out)),
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        strings(&json, &mut found);
+        for s in found {
+            prop_assert!(WORDS.contains(&s.as_str()) || EVENTS.contains(&s.as_str()), "{s}");
+        }
+    }
 }

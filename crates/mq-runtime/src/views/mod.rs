@@ -10,6 +10,7 @@ pub mod import;
 pub mod kids;
 pub mod library;
 pub mod pairing;
+pub(crate) mod play_session;
 pub mod playback;
 pub mod profiles;
 pub mod search;

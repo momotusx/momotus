@@ -1,6 +1,6 @@
 //! `POST /v1/reports` through a real relay (plans/error-reports.md 7, 8).
 
-use mq_reports::{App, Batch, Channel, CoreBuild, Device, Form, Kind, Report};
+use mq_reports::{App, Batch, Channel, CoreBuild, Device, Event, Form, Kind, Report, Session};
 use mq_sync_server::{Config, router};
 use std::path::PathBuf;
 
@@ -145,7 +145,7 @@ async fn the_relay_scrubs_what_the_device_did_not() {
 async fn refusals_say_whether_to_keep_the_queue() {
     let (base, db) = relay(true, "203.0.113.9").await;
     let mut value: serde_json::Value = serde_json::from_slice(&batch(1)).unwrap();
-    value["v"] = 2.into();
+    value["v"] = 3.into();
     let (status, _, answer) = post(&base, serde_json::to_vec(&value).unwrap()).await;
     assert_eq!((status, answer["code"].as_str()), (400, Some("badVersion")));
     let mut value: serde_json::Value = serde_json::from_slice(&batch(1)).unwrap();
@@ -181,7 +181,7 @@ async fn one_address_stores_at_most_a_hundred_a_day() {
 }
 
 #[tokio::test]
-async fn a_full_store_waits_a_day() {
+async fn a_full_store_waits_for_the_next_day() {
     let (base, db) = relay(true, "203.0.113.9").await;
     // Make the file, then fill today's count straight in the database.
     assert_eq!(post(&base, batch(1)).await.0, 200);
@@ -205,9 +205,12 @@ async fn a_full_store_waits_a_day() {
     }
     let (status, retry, answer) = post(&base, batch(1)).await;
     assert_eq!(
-        (status, retry.as_deref(), answer["code"].as_str()),
-        (503, Some("86400"), Some("reportsFull"))
+        (status, answer["code"].as_str()),
+        (503, Some("reportsFull"))
     );
+    // Until the next UTC day, when the day's rows start over.
+    let retry: u32 = retry.unwrap().parse().unwrap();
+    assert!((1..=86_400).contains(&retry), "{retry}");
 }
 
 #[tokio::test]
@@ -232,4 +235,123 @@ async fn a_reports_file_that_does_not_open_leaves_sync_running() {
         .unwrap();
     assert_eq!(info.status().as_u16(), 200);
     assert_eq!(post(&base, batch(1)).await.0, 404);
+}
+
+fn kinds(kinds: &[Kind]) -> Vec<u8> {
+    let reports: Vec<Report> = kinds
+        .iter()
+        .enumerate()
+        .map(|(i, &kind)| {
+            let mut r = Report::new(kind, i as u64);
+            r.message = Some(format!("event {i}"));
+            r
+        })
+        .collect();
+    serde_json::to_vec(&Batch::build(device(), &reports).0).unwrap()
+}
+
+fn fill(db: &PathBuf, kind: &str, n: usize) {
+    let today = (std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+        / (24 * 60 * 60 * 1000)) as i64;
+    let mut conn = rusqlite::Connection::open(db).unwrap();
+    let tx = conn.transaction().unwrap();
+    for _ in 0..n {
+        tx.execute(
+            "INSERT INTO report (day, hour, batch, app, version, kind, grp, count, body)
+             VALUES (?1, 0, 1, 'android', '1', ?2, 'g', 1, '{}')",
+            rusqlite::params![today, kind],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+}
+
+#[tokio::test]
+async fn a_full_day_of_plays_still_takes_a_crash() {
+    let (base, db) = relay(true, "203.0.113.9").await;
+    assert_eq!(post(&base, batch(1)).await.0, 200);
+    fill(&db, "playback", 5_000);
+    let (status, _, answer) = post(&base, kinds(&[Kind::Playback, Kind::Crash])).await;
+    assert_eq!(
+        (
+            status,
+            answer["accepted"].as_u64(),
+            answer["dropped"].as_u64()
+        ),
+        (200, Some(1), Some(1))
+    );
+    assert!(rows(&db).last().unwrap().contains("\"crash\""));
+    let (status, retry, answer) = post(&base, kinds(&[Kind::Playback])).await;
+    assert_eq!(
+        (status, answer["code"].as_str()),
+        (503, Some("reportsFull")),
+        "a version 2 batch of plays only waits for the next day"
+    );
+    let retry: u32 = retry.unwrap().parse().unwrap();
+    assert!((1..=86_400).contains(&retry), "{retry}");
+    let mut old: serde_json::Value = serde_json::from_slice(&kinds(&[Kind::Playback])).unwrap();
+    old["v"] = 1.into();
+    let (status, _, answer) = post(&base, serde_json::to_vec(&old).unwrap()).await;
+    assert_eq!(
+        (
+            status,
+            answer["accepted"].as_u64(),
+            answer["dropped"].as_u64()
+        ),
+        (200, Some(0), Some(1)),
+        "a version 1 app, which would hold its crashes too, hears a success"
+    );
+}
+
+#[tokio::test]
+async fn an_address_keeps_room_for_crashes_whatever_the_order() {
+    let (base, db) = relay(true, "203.0.113.9").await;
+    for _ in 0..4 {
+        let (_, _, answer) = post(&base, kinds(&[Kind::Playback; 20])).await;
+        assert_eq!(answer["accepted"].as_u64(), Some(20));
+    }
+    let (status, _, answer) = post(&base, kinds(&[Kind::Playback, Kind::Panic])).await;
+    assert_eq!(
+        (
+            status,
+            answer["accepted"].as_u64(),
+            answer["dropped"].as_u64()
+        ),
+        (200, Some(1), Some(1)),
+        "a play ahead of the crash cannot take its slot"
+    );
+    assert!(rows(&db).last().unwrap().contains("\"panic\""));
+    // Plays alone past the address's share: a version 2 app holds them.
+    let (status, retry, answer) = post(&base, kinds(&[Kind::Playback])).await;
+    assert_eq!(
+        (status, answer["code"].as_str(), retry.is_some()),
+        (503, Some("reportsFull"), true)
+    );
+}
+
+#[tokio::test]
+async fn a_session_is_stored_and_a_version_one_batch_still_goes_in() {
+    let (base, db) = relay(true, "203.0.113.9").await;
+    let mut r = Report::new(Kind::Playback, 1);
+    r.session = Some(Box::new(Session {
+        reopens: 1,
+        network: Some("wifi".into()),
+        timeline: vec![Event {
+            t: 70,
+            e: "drop".into(),
+            w: Some("network".into()),
+            ..Event::default()
+        }],
+        ..Session::default()
+    }));
+    let body = serde_json::to_vec(&Batch::build(device(), &[r]).0).unwrap();
+    assert_eq!(post(&base, body).await.0, 200);
+    let stored = rows(&db);
+    assert!(stored[0].contains("\"reopens\":1") && stored[0].contains("\"e\":\"drop\""));
+    let mut old: serde_json::Value = serde_json::from_slice(&batch(1)).unwrap();
+    old["v"] = 1.into();
+    assert_eq!(post(&base, serde_json::to_vec(&old).unwrap()).await.0, 200);
 }

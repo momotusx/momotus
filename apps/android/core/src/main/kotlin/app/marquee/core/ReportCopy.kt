@@ -11,8 +11,9 @@ object ReportCopy {
     const val OFF = "Off"
     const val NOTE =
         "When Momotus crashes or something fails, it sends the Momotus team a short technical report: what failed, " +
-            "the app and system version and the device model. Never your account, addons, what you watch or file " +
-            "names, and we keep no network address. Turning this off deletes reports not sent yet."
+            "the app and system version and the device model, and for a video that failed or stalled, how the play " +
+            "went (timings, network speed, the kinds of sources tried). Never your account, addons, what you watch " +
+            "or file names, and we keep no network address. Turning this off deletes reports not sent yet."
     const val PRIVACY = "Privacy"
     const val PRIVACY_PATH = "/privacy"
 

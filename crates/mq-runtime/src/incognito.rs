@@ -194,6 +194,7 @@ impl Core {
             record: std::sync::Mutex::new(()),
         };
         self.live_scopes().fetch_add(1, Ordering::SeqCst);
+        crate::reports::scope_opened();
         Ok(self.with_scope(Arc::new(scope)))
     }
 

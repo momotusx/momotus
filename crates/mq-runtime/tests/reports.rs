@@ -5,7 +5,7 @@
 use mq_runtime::reports::{self, App, Channel, Context, CoreBuild, Device, Form, Kind, Report};
 use mq_runtime::{Core, CoreConfig};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -16,6 +16,8 @@ static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// The hook that was there before ours: it must still run.
 static PREVIOUS_RAN: AtomicBool = AtomicBool::new(false);
 const KEY: &str = "ABCDEFGH1234abcdefgh5678";
+/// How long the relay stand-in waits before it answers.
+static RELAY_DELAY_MS: AtomicU64 = AtomicU64::new(0);
 
 fn scratch() -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -154,6 +156,8 @@ async fn relay(
                         }
                     }
                 }
+                let delay = RELAY_DELAY_MS.load(Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(delay)).await;
                 let retry = retry_after
                     .map(|s| format!("retry-after: {s}\r\n"))
                     .unwrap_or_default();
@@ -400,13 +404,6 @@ async fn each_answer_keeps_or_drops_the_queue() {
     for (status, retry, body, kept, wait_ms) in [
         (400, None, r#"{"code":"badReport"}"#, false, None),
         (413, None, "", false, None),
-        (
-            400,
-            None,
-            r#"{"code":"badVersion"}"#,
-            true,
-            Some(24 * 3_600_000u64),
-        ),
         (429, Some(120), r#"{"code":"busy"}"#, true, Some(120_000)),
         (
             503,
@@ -480,4 +477,153 @@ async fn error_events_during_queue_writes_never_block() {
     writer.join().unwrap();
     core.reports_flush();
     assert_eq!(queue(&core).len(), 5, "{:?}", queue(&core));
+}
+
+fn play(message: &str, reopens: u16, at: u64) -> Report {
+    let mut r = Report::new(Kind::Playback, at);
+    r.message = Some(message.to_owned());
+    r.session = Some(Box::new(reports::Session {
+        reopens,
+        ..Default::default()
+    }));
+    r
+}
+
+/// plans/telemetry-v2-2026-12-13.md 2.2: a repeat keeps the newest play's
+/// session and the count of both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repeat_keeps_the_newest_session_and_every_count() {
+    let _serial = SERIAL.lock().await;
+    let dir = scratch();
+    let core = open(&dir);
+    core.report_context(device(), String::new());
+    let at = mq_library::hlc::now_ms();
+    reports::push(play("dropped", 2, at + 1));
+    reports::push(play("dropped", 1, at));
+    core.reports_flush();
+    let q = queue(&core);
+    assert_eq!((q.len(), q[0].count), (1, 2));
+    assert_eq!(q[0].session.as_ref().unwrap().reopens, 2, "the newer one");
+}
+
+/// An entry that a drain merged into while its batch was out keeps what
+/// the relay has not seen.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_merged_while_its_batch_was_out_keeps_the_rest() {
+    let _serial = SERIAL.lock().await;
+    let dir = scratch();
+    let core = open(&dir);
+    let (base, seen) = relay(200, None, r#"{"accepted":1,"dropped":0}"#).await;
+    core.report_context(device(), base);
+    reports::push(report(Kind::Core, "read stalled 4000 ms"));
+    core.reports_flush();
+    RELAY_DELAY_MS.store(400, Ordering::SeqCst);
+    let late = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        reports::push(report(Kind::Core, "read stalled 4100 ms"));
+        core.reports_flush();
+    };
+    tokio::join!(core.reports_upload_now(), late);
+    RELAY_DELAY_MS.store(0, Ordering::SeqCst);
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    let q = queue(&core);
+    assert_eq!(
+        (q.len(), q[0].count),
+        (1, 1),
+        "the one the relay did not see"
+    );
+}
+
+/// A relay full for plays holds the plays only: a crash after it still goes,
+/// first, and the plays wait for the time it gave.
+#[tokio::test(flavor = "multi_thread")]
+async fn crashes_go_first_and_plays_wait_out_a_full_relay() {
+    let _serial = SERIAL.lock().await;
+    let dir = scratch();
+    let core = open(&dir);
+    let (full, seen_full) = relay(503, Some(3600), r#"{"code":"reportsFull"}"#).await;
+    core.report_context(device(), full);
+    reports::push(play("dropped", 1, mq_library::hlc::now_ms()));
+    let before = mq_library::hlc::now_ms();
+    core.reports_upload_now().await;
+    assert_eq!(seen_full.lock().unwrap().len(), 1);
+    let held: u64 = core
+        .library()
+        .device_value("reports.playNext")
+        .unwrap()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(held >= before + 3_600_000, "plays wait {held}");
+    let (open_relay, seen) = relay(200, None, r#"{"accepted":1,"dropped":0}"#).await;
+    core.report_context(device(), open_relay);
+    reports::push_from_app(report(Kind::Crash, "a crash"), false);
+    core.reports_upload_now().await;
+    let bodies = seen.lock().unwrap().join("\n");
+    assert!(bodies.contains("a crash"), "{bodies}");
+    assert!(!bodies.contains("playback"), "the plays wait: {bodies}");
+    let q = queue(&core);
+    assert_eq!(q.len(), 1);
+    assert_eq!(q[0].kind, Kind::Playback);
+}
+
+/// A report gathered before the switch turned (or with it off) is dropped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_gathered_before_the_switch_turned_is_dropped() {
+    let _serial = SERIAL.lock().await;
+    let dir = scratch();
+    let core = open(&dir);
+    core.report_context(device(), String::new());
+    let before = reports::capture_generation();
+    assert_ne!(before, 0);
+    core.set_reports(false).unwrap();
+    assert_eq!(reports::capture_generation(), 0, "off gathers nothing");
+    core.set_reports(true).unwrap();
+    reports::push_captured(play("before", 1, mq_library::hlc::now_ms()), before);
+    reports::push_captured(play("never", 1, mq_library::hlc::now_ms()), 0);
+    reports::push_captured(
+        play("now", 1, mq_library::hlc::now_ms()),
+        reports::capture_generation(),
+    );
+    core.reports_flush();
+    let q = queue(&core);
+    assert_eq!(q.len(), 1, "{q:?}");
+    assert_eq!(q[0].message.as_deref(), Some("now"));
+}
+
+/// A relay that refuses version 2 gets the queue once more as version 1,
+/// without the plays' sessions, then waits a day.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relay_that_refuses_version_two_gets_version_one_then_a_day() {
+    let _serial = SERIAL.lock().await;
+    let dir = scratch();
+    let core = open(&dir);
+    let (base, seen) = relay(400, None, r#"{"code":"badVersion"}"#).await;
+    core.report_context(device(), base);
+    reports::push(play("dropped", 1, mq_library::hlc::now_ms()));
+    core.reports_upload_now().await;
+    core.reports_upload_now().await;
+    let before = mq_library::hlc::now_ms();
+    core.reports_upload_now().await;
+    let bodies = seen.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 2, "a day after the second refusal");
+    assert!(
+        bodies[0].contains("\"v\":2") && bodies[0].contains("\"session\""),
+        "{}",
+        bodies[0]
+    );
+    assert!(
+        bodies[1].contains("\"v\":1") && !bodies[1].contains("\"session\""),
+        "{}",
+        bodies[1]
+    );
+    let next: u64 = core
+        .library()
+        .device_value("reports.next")
+        .unwrap()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(next >= before + 23 * 3_600_000, "{next}");
+    assert_eq!(queue(&core).len(), 1, "kept");
 }

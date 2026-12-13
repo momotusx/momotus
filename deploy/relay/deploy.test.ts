@@ -23,15 +23,15 @@ function instance(values: string) {
 }
 
 /** The remote half on a rendered stage; returns each stubbed call's arguments. */
-function remote(stage: string) {
+function remote(stage: string, reports = '{"accepted":1,"dropped":0}') {
   const bin = mkdtempSync(join(tmpdir(), "relay-bin-"));
   const log = join(bin, "calls.log");
   const stub = (name: string, body = "") =>
     writeFileSync(join(bin, name), `#!/bin/bash\nprintf '%s\\0' "${name}" "$@" >>"${log}"; printf '\\n' >>"${log}"\n${body}\n`);
   for (const name of STUBS) stub(name);
   stub("sha256sum", 'echo "feed  $1"');
-  // Health answers; a pairing with a client address is taken, one without refused.
-  stub("curl", 'case "$*" in *cf-connecting-ip*) echo 200 ;; *v1/pairings*) echo 400 ;; esac');
+  // Health answers; a pairing with a client address is taken, one without refused; a report is stored.
+  stub("curl", `case "$*" in *cf-connecting-ip*) echo 200 ;; *v1/pairings*) echo 400 ;; *v1/reports*) echo '${reports}' ;; esac`);
   for (const name of [...STUBS, "sha256sum", "curl"]) chmodSync(join(bin, name), 0o755);
   const run = spawnSync("bash", ["-s", "--", stage, "c0ffee11", "feed"], {
     input: REMOTE,
@@ -58,6 +58,15 @@ test("Momotus's preflight gets its flags and credentials whole", () => {
   expect(command).toContain("--listen 127.0.0.1:8789");
   expect(command).toContain('--mail "$CREDENTIALS_DIRECTORY"/ses.json --reports /var/lib/momotus-preflight/reports.sqlite $RELAY_FLAGS');
   expect(run.calls.some((c) => c[0] === "systemctl" && c.includes("momotus-relay"))).toBe(true);
+});
+
+test("a preflight that does not store both report versions switches nothing", () => {
+  const { status, out } = render(join(HERE, "momotus.env"));
+  expect(status).toBe(0);
+  const run = remote(out, '{"accepted":0,"dropped":1}');
+  expect(run.status).toBe(1);
+  expect(run.stderr).toContain("does not store both report versions");
+  expect(run.calls.some((c) => c[0] === "ln")).toBe(false);
 });
 
 test("an instance with no extra credentials deploys its own flags", () => {

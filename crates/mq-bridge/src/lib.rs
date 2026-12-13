@@ -3543,6 +3543,12 @@ impl Session {
             .get("type")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        // What the app's player saw rides on its own commands, first.
+        if let (View::Playback(playback), Some(telemetry)) =
+            (&subscription.view, command.get("telemetry"))
+        {
+            playback.app_telemetry(telemetry);
+        }
         match (&subscription.view, kind) {
             (View::Title(title), "titleVisible") => {
                 let visible = command
