@@ -642,6 +642,16 @@ async fn catalogs_of_one_kind_are_one_group_in_addon_order() {
 /// The search for "sintel" once every addon was asked and nothing is
 /// loading or slow.
 async fn answered(core: &Core, hits: &[&AtomicUsize]) -> SearchSnapshot {
+    answered_with(core, hits, |_| true).await
+}
+
+/// As `answered`, until `done` holds too: a catalog of no known kind holds
+/// no group while it is asked, so its answer can land after the rest.
+async fn answered_with(
+    core: &Core,
+    hits: &[&AtomicUsize],
+    done: impl Fn(&SearchSnapshot) -> bool,
+) -> SearchSnapshot {
     let view = SearchView::open(core);
     view.set_query("sintel");
     for _ in 0..300 {
@@ -651,6 +661,7 @@ async fn answered(core: &Core, hits: &[&AtomicUsize]) -> SearchSnapshot {
             && s.rows
                 .iter()
                 .all(|r| !matches!(r.state, RowState::Loading | RowState::Slow))
+            && done(&s)
         {
             return s;
         }
@@ -712,7 +723,11 @@ async fn a_catalog_of_an_unknown_type_files_its_results_by_their_own_kind() {
     core.library()
         .set_addons(core.profile(), &[movies, trakt], &core.hlc())
         .unwrap();
-    let s = answered(&core, &[&movies_asked, &trakt_asked]).await;
+    // Trakt's results land once it answered, after it was asked.
+    let s = answered_with(&core, &[&movies_asked, &trakt_asked], |s| {
+        s.rows.iter().any(|r| r.row_id == "kind:other")
+    })
+    .await;
     let groups: Vec<(&str, &str, Vec<&str>)> = s
         .rows
         .iter()
