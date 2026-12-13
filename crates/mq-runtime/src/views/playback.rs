@@ -3254,20 +3254,46 @@ fn drop_words(played_ms: u64, stalled: Option<Duration>) -> String {
 /// with the sources tried (never in Incognito: `reports::push` drops it).
 fn failed(s: &mut State) {
     end_reopen(s, false);
+    let empty = s.failed_as.unwrap_or(EmptyKind::Unreachable);
     if s.snapshot.phase != PlaybackPhase::Failed {
         s.play.note("failed", None, None, None);
-        let mut report =
-            mq_reports::Report::new(mq_reports::Kind::Playback, mq_library::hlc::now_ms());
-        report.attempts = std::mem::take(&mut s.report_attempts);
-        let (session, generation) = captured(s);
-        report.session = Some(Box::new(session));
+        let (report, generation) = failed_report(s, empty);
         crate::reports::push_captured(report, generation);
     }
     s.snapshot.phase = PlaybackPhase::Failed;
     s.snapshot.start = None;
     s.snapshot.choose_another = false;
     s.snapshot.start_budget_ends_at = None;
-    s.snapshot.empty = Some(s.failed_as.unwrap_or(EmptyKind::Unreachable));
+    s.snapshot.empty = Some(empty);
+}
+
+/// `failed`'s report: the sources tried, and the card's empty kind as its
+/// `failureKind`, so a play with nothing tried (no source at all, or every
+/// addon down) groups by why instead of folding into one group with no
+/// place (nightly 2026-12-13, group ddd57ea32ceb183e).
+fn failed_report(s: &mut State, empty: EmptyKind) -> (mq_reports::Report, u64) {
+    let mut report = mq_reports::Report::new(mq_reports::Kind::Playback, mq_library::hlc::now_ms());
+    report.context = Some(mq_reports::Context {
+        failure_kind: serde_json::to_value(empty)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned)),
+        ..Default::default()
+    });
+    report.attempts = std::mem::take(&mut s.report_attempts);
+    let (session, generation) = captured(s);
+    report.session = Some(Box::new(session));
+    (report, generation)
+}
+
+/// A source that never reached the player, for the report: its open failed
+/// (`open`, or `disk` for a full disk), or the budget ran out while it was
+/// still opening (`timeout`). Without it a play whose every source failed
+/// to open sends a report that names none.
+fn report_unopened(s: &mut State, stream: &ParsedStream, kind: &str) {
+    if s.report_attempts.len() < 5 {
+        s.report_attempts
+            .push(report_attempt(stream, Some(kind), None));
+    }
 }
 
 /// The version did not play here, for a reason of its own.
@@ -3750,6 +3776,7 @@ async fn resolve_next(
                 () = until(end) => {
                     let mut s = lock(&state);
                     if current(&s, run) {
+                        report_unopened(&mut s, &stream, "timeout");
                         out_of_budget(&mut s);
                         snapshot.set(s.snapshot.clone());
                     }
@@ -4098,9 +4125,11 @@ async fn resolve_next(
                 }
                 let pick = {
                     let mut s = lock(&state);
-                    if names_full_disk(&error) {
+                    let disk = names_full_disk(&error);
+                    if disk {
                         failed_to_start(&mut s);
                     }
+                    report_unopened(&mut s, &stream, if disk { "disk" } else { "open" });
                     s.snapshot.attempts.push(attempt(&stream, &error));
                     s.play.source_left("failed");
                     note_failure(&mut s);
@@ -7740,6 +7769,31 @@ mod tests {
         assert!(short.ends_with("stalled 8 to 15 s"));
     }
 
+    /// A play with nothing tried says why: the card's empty kind is the
+    /// report's `failureKind`, so a budget that ran out and a title with no
+    /// source group apart; a source the budget cut while it opened is named
+    /// (nightly 2026-12-13, group ddd57ea32ceb183e).
+    #[test]
+    fn a_failure_with_nothing_tried_says_why() {
+        let kind = |r: &mq_reports::Report| r.context.as_ref().and_then(|c| c.failure_kind.clone());
+        let mut s = State::new(Vec::new(), None);
+        let (none, _) = failed_report(&mut s, EmptyKind::NoResults);
+        assert!(none.attempts.is_empty());
+        assert_eq!(kind(&none).as_deref(), Some("noResults"));
+        let torrent = stream(&format!(
+            r#"{{"infoHash":"{}","fileIdx":0}}"#,
+            "e".repeat(40)
+        ));
+        report_unopened(&mut s, &torrent, "timeout");
+        let (cut, _) = failed_report(&mut s, EmptyKind::NotStarted);
+        assert_eq!(kind(&cut).as_deref(), Some("notStarted"));
+        assert_eq!(cut.attempts.len(), 1);
+        assert_eq!(cut.attempts[0].source.as_deref(), Some("torrent"));
+        assert_eq!(cut.attempts[0].failure.as_deref(), Some("timeout"));
+        assert_ne!(none.merge_key(), cut.merge_key());
+        assert!(s.report_attempts.is_empty(), "a report takes what it sends");
+    }
+
     /// Of what a player writes only the Media3 error name and the cause's
     /// class name reach a report: a title or a link in the same text does not.
     #[test]
@@ -9125,6 +9179,41 @@ mod tests {
             s.attempts
         );
         assert_eq!(s.empty, Some(EmptyKind::NotStarted), "{:?}", s.attempts);
+    }
+
+    /// A source whose open failed is named in the report, as one the player
+    /// dropped is (nightly 2026-12-13): a play whose every source failed to
+    /// open sent a report that named none.
+    #[tokio::test]
+    async fn a_source_that_did_not_open_is_in_the_report() {
+        let core = Core::temporary("default").unwrap();
+        // The second source goes through a service that takes every request
+        // and never answers, so the play is still opening it.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        mq_rt::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        core.set_debrid_origin(&base);
+        core.set_debrid_keys(&[(StoreId::RealDebrid, "rd".into())]);
+        // The first: a link the stream server refuses (a private address).
+        let refused = stream(r#"{"url":"http://127.0.0.1:1/a.mkv"}"#);
+        let slow = stream(&format!(
+            r#"{{"infoHash":"{}","fileIdx":0}}"#,
+            "e".repeat(40)
+        ));
+        let view = PlaybackView::open(&core, vec![refused, slow], PlayTarget::default());
+        let started = mq_rt::Instant::now();
+        while lock(&view.state).report_attempts.is_empty() && started.elapsed().as_secs() < 30 {
+            mq_rt::sleep(Duration::from_millis(50)).await;
+        }
+        let s = lock(&view.state);
+        assert_eq!(s.report_attempts.len(), 1, "{:?}", s.snapshot.attempts);
+        assert_eq!(s.report_attempts[0].source.as_deref(), Some("http"));
+        assert_eq!(s.report_attempts[0].failure.as_deref(), Some("open"));
     }
 
     /// Review 2026-10-23 P2-2, in any build: a link opening slowly gets
