@@ -104,7 +104,14 @@ class WhoAddProfileTest {
         compose.onNode(field).performTextInput("Kid")
         compose.onNodeWithContentDescription("Teal").performClick()
         compose.onNodeWithText(FirstRunCopy.CONTINUE).performClick()
-        compose.waitUntil(10_000) { added == 1 }
+        // The create's reply completes on the main thread: idle it while waiting.
+        val giveUp = System.currentTimeMillis() + 10_000
+        while (added != 1) {
+            check(System.currentTimeMillis() < giveUp) { "the profile was never made" }
+            Snapshot.sendApplyNotifications()
+            compose.waitForIdle()
+            Thread.sleep(10)
+        }
         val made = creates().single()
         assertEquals("Kid", made.getValue("name").jsonPrimitive.content)
         assertEquals(ProfileCopy.formatAvatar("letter", "teal"), made.getValue("avatar").jsonPrimitive.content)

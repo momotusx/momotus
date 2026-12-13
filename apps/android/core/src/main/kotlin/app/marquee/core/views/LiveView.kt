@@ -44,8 +44,8 @@ internal fun command(
     }
 
 /**
- * One open core view. [status] and the view's own fields are Compose state written only by the
- * client's state thread (inside one snapshot per batch) and read by the UI.
+ * One open core view. [status] and the view's own fields are Compose state written only where the
+ * client applies (the main thread, inside one snapshot per batch) and read by the UI.
  *
  * A view that loses sync with the core (a diff that does not fit, an update that does not
  * decode) subscribes again and keeps showing what it has until the new snapshot arrives. Each
@@ -78,8 +78,8 @@ abstract class LiveView<S, U>(
     /**
      * Call once at the top of a screen that reads this view's state. A snapshot the core sent while that screen first
      * composed can reach none of its readers: they read the state before it landed, and nothing tells them again.
-     * Once the screen is attached, the view writes its state again on the state thread, so every reader composes
-     * with the latest.
+     * Once the screen is attached, the view writes its state again where the client applies, so every reader
+     * composes with the latest.
      */
     @Composable
     fun follow() {

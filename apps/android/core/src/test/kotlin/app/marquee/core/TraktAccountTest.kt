@@ -38,7 +38,7 @@ import kotlin.test.assertTrue
 class TraktAccountTest {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "test-state") }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val client = CoreClient(executor.asCoroutineDispatcher())
+    private val client = CoreClient(executor.asCoroutineDispatcher(), apply = null)
 
     /** What happened, in order: core requests (`setTrakt <record>`), keystore writes, view opens and closes. */
     private val events = CopyOnWriteArrayList<String>()

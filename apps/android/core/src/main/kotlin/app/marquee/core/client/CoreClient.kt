@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
@@ -63,7 +64,7 @@ val CoreJson: Json =
         explicitNulls = false
     }
 
-/** What a live view does with what the core sends. Called on the state thread inside one Compose snapshot. */
+/** What a live view does with what the core sends. Called where view state is written (the main thread), inside one Compose snapshot. */
 interface ViewSink<S, U> {
     fun onSnapshot(snapshot: S)
 
@@ -71,7 +72,7 @@ interface ViewSink<S, U> {
 
     /**
      * Decoding or applying failed. A reason starting with "desync" means the view's list can no
-     * longer be trusted and it should subscribe again. Called on the state thread.
+     * longer be trusted and it should subscribe again. Called where view state is written (the main thread).
      */
     fun onFailure(reason: String)
 }
@@ -112,11 +113,10 @@ private class PushGroup<U>(
 
 /**
  * A [CoreClient]'s state thread: a [HandlerThread] whose Looper loops, so anything ever posted there runs instead of
- * waiting forever. The client applies its batches there, so the Compose apply observers run there too, and Compose
- * runs a view's layout command at once when the calling thread's Looper is the view's handler's. A view that is
- * detaching has no handler, so on a thread with no Looper (null is null) that command touched views off the main
- * thread: a CalledFromWrongThreadException that failed the whole batch, and in tests the test. With a Looper the
- * command goes to the view's handler, or nowhere once it is gone.
+ * waiting forever. The client parses and decodes there and writes view state on the main thread. A thread that
+ * applies Compose state needs a Looper (Compose runs a view's layout command at once when the calling thread's Looper
+ * is the view's handler's, and a detaching view has none, so null matched null and views were touched off the main
+ * thread); plain JVM tests still apply here (`apply = null`), so the Looper stays.
  *
  * Nothing but [dispatcher]'s own [handler] may post to this Looper; the UI tests' StateThreadRule asserts it.
  */
@@ -133,9 +133,13 @@ class StateThread(
  *
  * Threads: [onMessage] is called on a core thread and only enqueues, because the core's
  * forwarding task calls it synchronously on a tokio worker. One state thread (the dispatcher
- * given to the constructor) parses, completes requests, and applies views, so it is the only
- * writer of view state and Compose reads it from the main thread. Everything that reaches the
- * state thread together is applied in one Compose snapshot, so a batch is never seen half done.
+ * given to the constructor) parses and decodes; each batch's view writes and the replies that
+ * follow them go to [apply], the main thread in the app, in order, so view state changes only
+ * between frames. Measure and layout read the global snapshot directly, not a snapshot of their
+ * own: a batch applied on another thread while the main thread measured tore them (a lazy list
+ * whose items shrank between its count and an item's key, `IndexOutOfBoundsException: Index 1,
+ * size 1`). Everything a batch writes is applied in one Compose snapshot, so a batch is never
+ * seen half done.
  *
  * Replies match requests by id and may arrive in any order (the core runs requests that wait on
  * the network alongside the others).
@@ -147,13 +151,33 @@ class CoreClient(
     private val metrics: BridgeMetrics? = null,
     private val nanoTime: () -> Long = System::nanoTime,
     /**
-     * Characters the inbox may hold before the state thread takes them (core backlog C26, as the
+     * Characters the inbox may hold until their batch is applied (core backlog C26, as the
      * core's own output budget): past it, that core's session ends as an overflow and a new core
      * opens, so an app that stalls never piles up the core's messages without bound.
      */
     private val inboxBudget: Long = 8L * 1024 * 1024,
+    /**
+     * Where view state is written and replies complete: the main thread. Null writes on the state thread itself,
+     * for plain JVM tests that have no main thread and block on replies.
+     */
+    apply: CoroutineDispatcher? = Dispatchers.Main,
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val applyScope = apply?.let { CoroutineScope(SupervisorJob() + it) }
+
+    /** Runs [block] where view state is written, after everything handed there before it. */
+    private fun applying(block: () -> Unit) {
+        val logged = {
+            try {
+                block()
+            } catch (e: Exception) {
+                // On the main thread an uncaught throw would end the app; a batch that fails is logged, as before.
+                CoreLog.e("applying failed: ${CoreLog.describe(e)}")
+            }
+        }
+        if (applyScope == null) logged() else applyScope.launch { logged() }
+    }
+
     private val inbox = Channel<Raw>(Channel.UNLIMITED)
     private val queued = AtomicLong(0)
 
@@ -178,7 +202,7 @@ class CoreClient(
 
     private var dead = false // state thread only: the core died and no new one is attached yet
 
-    /** Called on the state thread when the core's request loop ended by a panic (plans/core-protocol.md). */
+    /** Called where view state is written (the main thread) when the core's request loop ended by a panic (plans/core-protocol.md). */
     @Volatile
     var onCoreDied: ((reason: String) -> Unit)? = null
 
@@ -220,9 +244,9 @@ class CoreClient(
         inbox.trySend(Raw(text, nanoTime()))
     }
 
-    /** Runs [block] on the state thread, the only thread that writes view state. */
+    /** Runs [block] where view state is written (the main thread in the app), after the batches handed there before. */
     fun onState(block: () -> Unit) {
-        scope.launch { block() }
+        scope.launch { applying(block) }
     }
 
     private fun encode(
@@ -321,16 +345,22 @@ class CoreClient(
             val batch = ArrayList<Raw>()
             batch.add(first)
             while (true) batch.add(inbox.tryReceive().getOrNull() ?: break)
-            queued.addAndGet(-batch.sumOf { if (it.counted) it.text.length.toLong() else 0L })
+            val drained = batch.sumOf { if (it.counted) it.text.length.toLong() else 0L }
             try {
-                process(batch)
+                process(batch, drained)
             } catch (e: Exception) {
+                // It threw before handing the batch on: nothing else gives its characters back.
+                queued.addAndGet(-drained)
                 CoreLog.e("batch failed: ${CoreLog.describe(e)}")
             }
         }
     }
 
-    private fun process(batch: List<Raw>) {
+    /** [drained] characters of the inbox's budget stay counted until the batch is applied. */
+    private fun process(
+        batch: List<Raw>,
+        drained: Long,
+    ) {
         val started = nanoTime()
         val actions = ArrayList<() -> Unit>()
         val completions = ArrayList<() -> Unit>()
@@ -363,18 +393,23 @@ class CoreClient(
                 CoreLog.e("cannot handle a message from the core: ${CoreLog.describe(e)}")
             }
         }
-        try {
-            if (actions.isNotEmpty()) Snapshot.withMutableSnapshot { for (action in actions) action() }
-        } catch (e: Exception) {
-            CoreLog.e("a batch could not be applied: ${CoreLog.describe(e)}")
-            for (binding in subs.values) binding.sink.onFailure("desync: the batch could not be applied")
-        } finally {
-            // Replies are answered even when applying failed: the core did answer.
-            for (completion in completions) completion()
+        val failing = subs.values.toList()
+        applying {
+            try {
+                if (actions.isNotEmpty()) Snapshot.withMutableSnapshot { for (action in actions) action() }
+            } catch (e: Exception) {
+                CoreLog.e("a batch could not be applied: ${CoreLog.describe(e)}")
+                for (binding in failing) binding.sink.onFailure("desync: the batch could not be applied")
+            } finally {
+                // Counted until applied, so a main thread that stalls still ends in an overflow (core backlog C26).
+                queued.addAndGet(-drained)
+                val done = nanoTime()
+                metrics?.recordBatch(done - started)
+                if (metrics != null) for (raw in batch) metrics.recordMessage(done - raw.arrivedNs)
+                // Replies are answered even when applying failed: the core did answer.
+                for (completion in completions) completion()
+            }
         }
-        val done = nanoTime()
-        metrics?.recordBatch(done - started)
-        if (metrics != null) for (raw in batch) metrics.recordMessage(done - raw.arrivedNs)
     }
 
     /** The core's request loop ended: fail what waits for it, mark its views, and refuse new requests until it is opened again. */
@@ -420,12 +455,14 @@ class CoreClient(
         early.clear()
         val old = orphans.toList()
         orphans.clear()
-        Snapshot.withMutableSnapshot {
-            for (binding in old) {
-                try {
-                    binding.sink.onFailure("desync: the core restarted")
-                } catch (e: Exception) {
-                    CoreLog.e("a view could not come back: ${CoreLog.describe(e)}")
+        applying {
+            Snapshot.withMutableSnapshot {
+                for (binding in old) {
+                    try {
+                        binding.sink.onFailure("desync: the core restarted")
+                    } catch (e: Exception) {
+                        CoreLog.e("a view could not come back: ${CoreLog.describe(e)}")
+                    }
                 }
             }
         }
@@ -540,18 +577,30 @@ class CoreClient(
                 }
                 val binding = waiting.binding as ViewBinding<Any?, Any?>
                 subs[sub] = binding
-                actions.add {
+                // Decoded here, on the state thread; only the write goes to [apply].
+                val snapshot =
                     try {
-                        binding.sink.onSnapshot(
-                            json.decodeFromJsonElement(binding.snapshot, result.getValue("snapshot")),
-                        )
+                        Result.success(json.decodeFromJsonElement(binding.snapshot, result.getValue("snapshot")))
                     } catch (e: Exception) {
                         CoreLog.e("cannot decode the snapshot of sub $sub: ${CoreLog.describe(e)}")
-                        binding.sink.onFailure("protocol mismatch: the snapshot could not be decoded")
+                        Result.failure(e)
                     }
+                actions.add {
+                    snapshot.fold(
+                        onSuccess = { binding.sink.onSnapshot(it) },
+                        onFailure = { binding.sink.onFailure("protocol mismatch: the snapshot could not be decoded") },
+                    )
                 }
                 early.remove(sub)?.forEach { held -> push(sub, held, actions, groups) }
-                completions.add { waiting.deferred.complete(sub) }
+                // The waiter may have given up (cancelled, timed out) while this queued for [apply]: then nobody takes
+                // the subscription, so it is closed here, or the core keeps the view for the whole process.
+                val born = epoch
+                completions.add {
+                    // Completed first, then checked: the waiter removes itself first, then checks, so one of the two
+                    // always sees the other (at worst both close it, which is harmless).
+                    waiting.deferred.complete(sub)
+                    if (pending[id] !== waiting) unsubscribe(sub, born)
+                }
             }
         }
     }
@@ -570,6 +619,7 @@ class CoreClient(
 
     override fun close() {
         scope.cancel()
+        applyScope?.cancel()
         inbox.close()
     }
 

@@ -40,7 +40,7 @@ import kotlin.test.assertTrue
 class SyncAccountTest {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "test-state") }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val client = CoreClient(executor.asCoroutineDispatcher())
+    private val client = CoreClient(executor.asCoroutineDispatcher(), apply = null)
 
     /** Requests in the order the core got them. */
     private val asked = CopyOnWriteArrayList<String>()
