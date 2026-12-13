@@ -397,4 +397,22 @@ class PlayerLogicTest {
         wait.reset()
         assertFalse(wait.outOfTime(true, 20_000))
     }
+
+    @Test
+    fun `a reopened source starts at the core's position, and a failover after a picture says reconnecting`() {
+        // The core reopened the source that played: its position, else this player's.
+        assertEquals(1_634_000L, startPositionMs(true, true, false, 1_634_000L, 1_630_000L))
+        assertEquals(1_630_000L, startPositionMs(true, true, false, null, 1_630_000L))
+        // Another source after a failure: where this player was, else the core's position (a player that failed
+        // before its seek reads 0).
+        assertEquals(1_630_000L, startPositionMs(false, true, false, 1_634_000L, 1_630_000L))
+        assertEquals(1_634_000L, startPositionMs(false, true, false, 1_634_000L, 0L))
+        assertEquals(0L, startPositionMs(false, false, true, 1_634_000L, 0L))
+        assertEquals(42L, startPositionMs(false, false, false, 42L, 0L))
+        assertEquals(RECONNECTING, failOverStatus("The connection timed out", hadPicture = true))
+        assertEquals(
+            "The connection timed out, trying the next source",
+            failOverStatus("The connection timed out", hadPicture = false),
+        )
+    }
 }

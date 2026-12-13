@@ -25,6 +25,7 @@
   "nextAtMs": null,
   "offer": null,
   "phase": "failed",
+  "reopened": false,
   "resumeMs": null,
   "retries": 0,
   "segments": [],

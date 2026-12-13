@@ -202,6 +202,40 @@ const val CANNOT_OPEN = "This version could not be opened"
 const val TRYING_AGAIN = "Trying again"
 
 /**
+ * What the player says while the source that played is opened again after a drop: the same file, where it was
+ * (plans/firetv-midplay-failure-2026-12-12.md 4.3). Never "a different source", since it is not one.
+ */
+const val RECONNECTING = "Reconnecting"
+
+/**
+ * Where a new load starts. The source that played, opened again ([reopened]), starts at the core's position, else
+ * where this player was. Any other load after a failure starts where this player was, or at the core's position
+ * when this player never got one (a reopened player that failed before its seek).
+ */
+fun startPositionMs(
+    reopened: Boolean,
+    again: Boolean,
+    startOver: Boolean,
+    resumeMs: Long?,
+    lastPositionMs: Long,
+): Long =
+    when {
+        reopened -> resumeMs ?: lastPositionMs
+        again -> lastPositionMs.takeIf { it > 0 } ?: resumeMs ?: 0L
+        startOver -> 0L
+        else -> resumeMs ?: 0L
+    }
+
+/**
+ * The status as this player fails over: a source that showed a picture may well be opened again, so the player says
+ * it is reconnecting; one that never did says the next source comes. The core's next snapshot says which it was.
+ */
+fun failOverStatus(
+    message: String,
+    hadPicture: Boolean,
+): String = if (hadPicture) RECONNECTING else "$message, trying the next source"
+
+/**
  * Whether the core took the saved position away since [seen] (the last snapshot's `resumeMs`): the file's length
  * shows another title, far off the title's runtime (QA r2 Q5 row 10), and the player goes to its start.
  */
