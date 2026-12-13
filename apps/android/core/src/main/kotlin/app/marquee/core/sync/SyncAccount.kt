@@ -670,10 +670,11 @@ open class SyncAccount(
                     } catch (e: CoreError) {
                         if (account == mine && (e.code == "dropped" || e.code == GONE || e.code == "fork")) {
                             CoreLog.w("sync $name: ${e.code}")
-                            if (e.code != "fork") forget()
+                            // Said before the account is forgotten: whoever sees it gone sees why.
                             problem = problemOf(e, SyncCopy.Action.Round)
                             // Said again at the next launch until OK: nobody may have seen it yet.
                             if (e.code == GONE) saveGone(true)
+                            if (e.code != "fork") forget()
                         }
                         throw e
                     }
