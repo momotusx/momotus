@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.1](https://github.com/momotusx/momotus/compare/v0.14.0...v0.14.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* reopen a source that dropped mid-play before trying another ([fd931db](https://github.com/momotusx/momotus/commit/fd931db28dcecc7cd3295645145efd264f273d28))
+* the recovery kit nudge leaves Home for the Account page ([9b102a8](https://github.com/momotusx/momotus/commit/9b102a82b12e434280d028ca7322cb0724234c4a))
+
 ## [0.14.0](https://github.com/momotusx/momotus/compare/v0.13.0...v0.14.0) (2026-12-11)
 
 
