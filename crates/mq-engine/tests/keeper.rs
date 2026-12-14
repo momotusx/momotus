@@ -1484,12 +1484,12 @@ async fn each_window_counts_what_the_other_will_take() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_slow_fsync_never_stalls_the_adapter() {
     let w = windowed(48 << 20, plan(), None).await;
-    let fsync = sync_log::hold(w.root.path(), Point::Fsync);
+    let fsync = Opens(sync_log::hold(w.root.path(), Point::Fsync));
     let reader = w.engine.open_reader(w.t, "default", w.movie).await.unwrap();
     let mut range = reader.range(0, None).await.unwrap();
     let mut buf = vec![0u8; 64 * 1024];
     let started = Instant::now();
-    while !fsync.reached() {
+    while !fsync.0.reached() {
         within(30, range.read(&mut buf)).await.unwrap();
         assert!(started.elapsed() < Duration::from_secs(30), "no round");
     }
@@ -1497,11 +1497,14 @@ async fn a_slow_fsync_never_stalls_the_adapter() {
     let mut slowest = Duration::ZERO;
     while held.elapsed() < Duration::from_secs(1) {
         let asked = Instant::now();
-        w.engine.peer_report(w.t).await.unwrap();
+        // Bounded: an adapter that waits on the held fsync fails here, where
+        // an unbounded wait hung the binary and its other tests' panics with
+        // it (CI run 49154105057).
+        within(5, w.engine.peer_report(w.t)).await.unwrap();
         slowest = slowest.max(asked.elapsed());
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    fsync.open();
+    fsync.0.open();
     assert!(
         slowest < Duration::from_millis(200),
         "the adapter waited {slowest:?}"
@@ -1692,6 +1695,16 @@ fn allocated(dir: &Path) -> u64 {
             Err(_) => 0,
         })
         .sum()
+}
+
+/// A held point opened however the test ends: left shut after a panic, it
+/// keeps the flusher waiting and the runtime from shutting down.
+struct Opens(Arc<sync_log::Hold>);
+
+impl Drop for Opens {
+    fn drop(&mut self) {
+        self.0.open();
+    }
 }
 
 async fn within<T>(secs: u64, f: impl Future<Output = T>) -> T {
