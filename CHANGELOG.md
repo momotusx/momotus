@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.2](https://github.com/momotusx/momotus/compare/v0.15.1...v0.15.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **android:** a player error's cause keeps its class name in release ([300259f](https://github.com/momotusx/momotus/commit/300259fe9e76172936196812cacbcfed230d9e7e))
+
 ## [0.15.1](https://github.com/momotusx/momotus/compare/v0.15.0...v0.15.1) (2026-12-13)
 
 
