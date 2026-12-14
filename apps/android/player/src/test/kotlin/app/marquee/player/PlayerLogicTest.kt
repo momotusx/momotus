@@ -63,6 +63,14 @@ class PlayerLogicTest {
     }
 
     @Test
+    fun `a cause is named by its own class, nested or not`() {
+        // Nested, as Media3's HttpDataSource.HttpDataSourceException is.
+        assertEquals("SourceException", causeName(Source.SourceException()))
+        assertEquals("SocketTimeoutException", causeName(java.net.SocketTimeoutException()))
+        assertNull(causeName(null))
+    }
+
+    @Test
     fun `the failure headline says one version failed when another is offered, else every source`() {
         assertEquals("This version could not be played", failedHeadline(offered = true))
         assertEquals("None of the sources could be played", failedHeadline(offered = false))
@@ -415,4 +423,8 @@ class PlayerLogicTest {
             failOverStatus("The connection timed out", hadPicture = false),
         )
     }
+}
+
+private class Source {
+    class SourceException : Exception()
 }

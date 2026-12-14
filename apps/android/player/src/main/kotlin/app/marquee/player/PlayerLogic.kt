@@ -295,6 +295,19 @@ fun statusWords(status: Int): String =
     }
 
 /**
+ * A player error's cause as the class name the core keeps for a report (it takes letters only and wants a name ending
+ * in Exception or Error). Read from the binary name, not `simpleName`: R8 drops the inner class attribute, so a nested
+ * cause such as `HttpDataSource.HttpDataSourceException` would come out as `HttpDataSource$HttpDataSourceException`.
+ */
+fun causeName(cause: Throwable?): String? =
+    cause
+        ?.javaClass
+        ?.name
+        ?.substringAfterLast('.')
+        ?.substringAfterLast('$')
+        ?.takeIf { it.isNotEmpty() }
+
+/**
  * Sorts a Media3 error code into what failed, with a sentence a viewer can read. [formatSupport] is the
  * renderer's support for the file when a renderer raised it (`ExoPlaybackException.rendererFormatSupport`):
  * a decoder that did not start counts against the file only when the file is past this decoder.

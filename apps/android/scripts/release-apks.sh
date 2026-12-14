@@ -52,6 +52,12 @@ for apk in momotus-android-*.apk; do
     echo "release-apks.sh: $apk is not signed by the release key ($RELEASE_SHA1)" >&2
     exit 1
   fi
+  # proguard-rules.pro keeps exception class names: a playback report names its cause by one.
+  # shellcheck disable=SC2016
+  if ! unzip -p "$apk" 'classes*.dex' | LC_ALL=C grep -aF 'Landroidx/media3/datasource/HttpDataSource$HttpDataSourceException;' >/dev/null; then
+    echo "release-apks.sh: $apk has its exception class names renamed (proguard-rules.pro)" >&2
+    exit 1
+  fi
 done
 shasum -a 256 momotus-android-*.apk >SHA256SUMS
 cat SHA256SUMS
