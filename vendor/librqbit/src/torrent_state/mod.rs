@@ -419,6 +419,12 @@ impl ManagedTorrent {
 
                                     g.state = ManagedTorrentState::Paused(paused);
                                     t.state_change_notify.notify_waiters();
+                                    // A pause asked for during the check holds: going live
+                                    // here would leave a live torrent flagged paused, whose
+                                    // next unpause fails with "already live".
+                                    if init.is_pause_requested() {
+                                        return Ok(());
+                                    }
                                     _start(&t, peer_rx, start_paused, session, Some(g), token)
                                 }
                                 Err(err) => {
