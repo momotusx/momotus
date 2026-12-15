@@ -281,6 +281,53 @@ class SpeechTapTest {
     }
 
     /**
+     * Code review r3 (apps 3): the renderer resets the sink on a track switch, before the new sink is configured. The
+     * old track's `passthrough` must not go out under the new track's name in that gap, which stopped the core's
+     * audio on a PCM track.
+     */
+    @Test
+    fun `a track switch forgets the old track's reason until the new sink says its own`() {
+        val (tap, ops) = listening()
+        val sink = SpeechSink(sinkThatTakesAll(), tap)
+        sink.configure(ac3())
+        tap.drain()
+        assertEquals(listOf(SpeechSink.PASSTHROUGH), ops.filterIsInstance<SpeechOp.Unavailable>().map { it.why })
+        ops.clear()
+        sink.reset()
+        tap.track = "2:0"
+        tap.drain()
+        assertTrue(ops.filterIsInstance<SpeechOp.Unavailable>().isEmpty(), "$ops")
+        sink.configure(pcm(48_000, 2))
+        play(sink, 48_000, 2, fromUs = 0, seconds = 1.2)
+        tap.drain()
+        assertTrue(ops.filterIsInstance<SpeechOp.Unavailable>().isEmpty(), "$ops")
+        assertEquals(1, chunks(ops).size)
+    }
+
+    /** Code review r3 (apps 9): a tap that stopped on a failure says `no tap`, so the core need not wait it out. */
+    @Test
+    fun `a tap that failed tells the core there is no tap`() {
+        val told = java.util.concurrent.CopyOnWriteArrayList<SpeechOp>()
+        val calls = AtomicInteger()
+        val tap = SpeechTap()
+        try {
+            tap.track = "1:0"
+            tap.output = { op ->
+                told += op
+                // The first op fails; the one that says why goes through.
+                if (calls.incrementAndGet() == 1) throw IllegalStateException("the core is gone")
+            }
+            tap.listen = true
+            Thread.sleep(500)
+            val last = told.last() as SpeechOp.Unavailable
+            assertEquals(SpeechSink.NO_TAP, last.why)
+            assertEquals("1:0", last.track)
+        } finally {
+            tap.release()
+        }
+    }
+
+    /**
      * Code review r2 #10: a buffer's epoch and track are read as one, so a track switched while a buffer is turned
      * into ops never labels the old track's samples with the new one.
      */

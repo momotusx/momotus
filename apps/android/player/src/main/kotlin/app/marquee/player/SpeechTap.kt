@@ -229,11 +229,22 @@ class SpeechTap(
                         // The subtitle timing does without the audio; the play goes on.
                         broken = true
                         CoreLog.w("speech tap stopped", e)
+                        tellBroken()
                     }
                 }, "speech-tap").apply {
                     isDaemon = true
                     start()
                 }
+        }
+    }
+
+    /** The core is told once that this tap is gone, so it does not wait out its listening time. */
+    private fun tellBroken() {
+        try {
+            val (now, label) = stamp()
+            output?.invoke(SpeechOp.Unavailable(now, label, SpeechSink.NO_TAP))
+        } catch (e: Exception) {
+            CoreLog.w("speech tap could not say it stopped", e)
         }
     }
 
@@ -452,6 +463,12 @@ internal class SpeechSink(
             if (buffer.hasRemaining()) tap.offer(buffer, presentationTimeUs - offsetUs, encoding, channels, rate)
         }
         return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+    }
+
+    /** A track switch resets the sink before the new one is configured: its old reason goes with the old track. */
+    override fun reset() {
+        tap.unavailable = null
+        super.reset()
     }
 
     override fun flush() {
