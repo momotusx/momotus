@@ -17,6 +17,10 @@ use tokio::sync::{mpsc, watch};
 /// Chunks queued for the reader; more are dropped (a cluster they cut
 /// stays unobserved), so the body never waits.
 const QUEUE: usize = 64;
+/// Chunks parsed per pass over the queue before the reader yields: the
+/// queue holds `QUEUE`, and a producer on another worker can refill it, so
+/// one poll would otherwise parse without end.
+const DRAIN_MAX: usize = 8;
 /// Playing time from the source's start with no cluster read whole yet:
 /// `streamed unavailable`. Playing time after which it gives up, and
 /// observed time, both without a commit (decision 3).
@@ -143,6 +147,9 @@ async fn read(
     let mut blocks = Blocks::new();
     let mut feed: Option<Feed> = None;
     loop {
+        if released.is_cancelled() {
+            return;
+        }
         match say.borrow_and_update().clone() {
             Say::Armed => {}
             Say::Eligible(tracks) if feed.is_none() => feed = Feed::start(&playback, tracks),
@@ -160,15 +167,21 @@ async fn read(
             chunk = rx.recv() => {
                 let Some((pos, bytes)) = chunk else { return };
                 blocks.feed(pos, &bytes);
-                while let Ok((pos, bytes)) = rx.try_recv() {
+                for _ in 1..DRAIN_MAX {
+                    let Ok((pos, bytes)) = rx.try_recv() else { break };
                     blocks.feed(pos, &bytes);
                 }
-                if blocks.not_matroska() {
+                // Nothing in this file can be a reference: let go.
+                if blocks.over_budget() {
+                    tracing::info!("subtitle reference: streamed blocks over budget");
+                }
+                if blocks.not_matroska() || blocks.over_budget() || blocks.no_subtitles() {
                     if let Some(f) = &feed {
                         f.hand_over(&playback, "streamed unavailable");
                     }
                     return;
                 }
+                tokio::task::yield_now().await;
             }
             said = say.changed() => if said.is_err() { return },
             heard = playhead.changed(), if feed.is_some() => {
@@ -525,5 +538,90 @@ mod tests {
         tokio::time::timeout(wait, tx.closed())
             .await
             .expect("no head in 17 MiB");
+    }
+
+    /// The head of a Matroska file whose segment size is unknown (so a
+    /// cluster may claim any size), with a track of `kind` (0x11 subtitle,
+    /// 1 video).
+    fn open_head(kind: u64) -> Vec<u8> {
+        let info = el(0x1549_A966, &uint(0x2A_D7B1, 1_000_000));
+        let entry = [uint(0xD7, 1), uint(0x83, kind), el(0x86, b"S_TEXT/UTF8")].concat();
+        let tracks = el(0x1654_AE6B, &el(0xAE, &entry));
+        [
+            el(0x1A45_DFA3, &el(0x4282, b"matroska")),
+            vec![
+                0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+            ],
+            info,
+            tracks,
+        ]
+        .concat()
+    }
+
+    /// Code review r3: once Tracks lists no subtitle track,
+    /// the reader lets go though no other source has spoken.
+    #[tokio::test]
+    async fn the_reader_closes_when_the_file_has_no_subtitle_track() {
+        let wait = std::time::Duration::from_secs(5);
+        let playback = crate::bare_playback();
+        let tx = sender(&playback);
+        tx.send((0, Bytes::from(open_head(1)))).await.unwrap();
+        tokio::time::timeout(wait, tx.closed())
+            .await
+            .expect("no subtitle track");
+
+        let playback = crate::bare_playback();
+        let tx = sender(&playback);
+        tx.send((0, Bytes::from(open_head(0x11)))).await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_millis(300), tx.closed())
+            .await
+            .expect_err("a subtitle track keeps it reading");
+    }
+
+    /// Code review r3: a cluster that claims a terabyte and
+    /// never closes ends the reader once it holds too many blocks.
+    #[tokio::test]
+    async fn the_reader_closes_when_a_cluster_holds_too_many_blocks() {
+        let wait = std::time::Duration::from_secs(5);
+        let playback = crate::bare_playback();
+        let tx = sender(&playback);
+        let mut bytes = open_head(0x11);
+        bytes.extend(0x1F43_B675u32.to_be_bytes());
+        bytes.push(0x01);
+        bytes.extend(&(1u64 << 40).to_be_bytes()[1..]);
+        bytes.extend(uint(0xE7, 0));
+        for t in 0..60_000u32 {
+            bytes.extend(el(0xA3, &[0x81, (t >> 8) as u8, t as u8, 0x80, b'x']));
+        }
+        let mut pos = 0u64;
+        for chunk in bytes.chunks(1 << 16) {
+            if tx.send((pos, Bytes::copy_from_slice(chunk))).await.is_err() {
+                break;
+            }
+            pos += chunk.len() as u64;
+        }
+        tokio::time::timeout(wait, tx.closed())
+            .await
+            .expect("too many blocks in one cluster");
+    }
+
+    /// Code review r3: a full queue is parsed a few chunks per
+    /// poll, then the reader yields: the other tasks of its executor run
+    /// with most of the queue still waiting.
+    #[tokio::test]
+    async fn a_full_queue_is_drained_a_few_chunks_per_poll() {
+        let playback = crate::bare_playback();
+        let tx = sender(&playback);
+        for i in 0..QUEUE as u64 {
+            tx.try_send((1_000 + i * 1_000, Bytes::from(vec![0u8; 1_000])))
+                .unwrap();
+        }
+        let probe = tx.clone();
+        // Spawned after the reader, so it first runs when the reader yields.
+        let drained = tokio::spawn(async move { probe.capacity() }).await.unwrap();
+        assert!(
+            drained <= DRAIN_MAX,
+            "{drained} of {QUEUE} chunks parsed in one poll"
+        );
     }
 }
