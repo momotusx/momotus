@@ -2391,23 +2391,26 @@ async fn score_heard<T: Send + 'static>(
     score: impl Fn(&audio::Heard, Option<f64>) -> T + Clone + Send + 'static,
 ) -> Option<T> {
     loop {
-        let (probs, observed, fps, epoch) = {
+        // Only the frames from the first observed one to the last are copied.
+        let (base, probs, observed, fps, epoch) = {
             let p = playback.upgrade()?;
             let audio = &p.timing.audio;
             let fps = *lock(&audio.fps);
             let timeline = lock(&audio.timeline);
             let epoch = heard_epoch(audio);
-            (
-                timeline.probs().to_vec(),
-                timeline.observed().to_vec(),
-                fps,
-                epoch,
-            )
+            let (probs, observed) = (timeline.probs(), timeline.observed());
+            let hull = audio::Heard::hull(&observed[..probs.len().min(observed.len())]);
+            let (probs, observed) = (
+                probs[hull.clone()].to_vec(),
+                observed[hull.clone()].to_vec(),
+            );
+            (hull.start, probs, observed, fps, epoch)
         };
         let run = score.clone();
-        let scored = mq_rt::spawn_blocking(move || run(&audio::Heard::new(&probs, &observed), fps))
-            .await
-            .ok()?;
+        let scored =
+            mq_rt::spawn_blocking(move || run(&audio::Heard::at(base, &probs, &observed), fps))
+                .await
+                .ok()?;
         // ponytail: a stale run finishes before the next starts; a cancel
         // flag inside the scorer if runs grow long.
         let now = heard_epoch(&playback.upgrade()?.timing.audio);
@@ -4262,6 +4265,7 @@ mod tests {
         let partial = playback.timing.audio.tx.subscribe();
         let (_chain, mut moves) = tokio::sync::watch::channel(Reference::Pending);
         let fixed = |n| fixes.load(Ordering::Relaxed) == n;
+        let reached = AtomicBool::new(false);
         let play = async {
             // The first track, a minute at a time, until it commits.
             let mut heard = 0;
@@ -4299,14 +4303,32 @@ mod tests {
             feed(3, "en", heard + 180..heard + 270);
             tokio::time::sleep(Duration::from_secs(3)).await;
             assert!(fixed(2), "one shadow fix per track and play");
-            // Decision 3: 40 playing minutes after that commit end the line,
-            // which proves the commit was made.
-            play_for(&playback, 41).await;
+            // Decision 3: playing time after that commit ends the line,
+            // which proves the commit was made. A report that comes while
+            // a scorer run still holds the line is folded into the next one
+            // (a watch keeps the latest), so the play goes on until it ends.
+            reached.store(true, Ordering::Relaxed);
+            for _ in 0..120 {
+                play_for(&playback, 1).await;
+            }
         };
-        let watched = async { tokio::join!(observe(&weak, &line, partial, &mut moves), play).0 };
-        let followed = tokio::time::timeout(Duration::from_secs(120), watched).await;
+        let watched = async {
+            tokio::select! {
+                followed = observe(&weak, &line, partial, &mut moves) => Some(followed),
+                () = play => None,
+            }
+        };
+        // Only a guard against a hang: the scorer runs of a debug build on a
+        // loaded machine take minutes.
+        let followed = tokio::time::timeout(Duration::from_secs(900), watched)
+            .await
+            .expect("the line is stuck");
         assert!(
-            matches!(followed, Ok(Followed::Done)),
+            reached.load(Ordering::Relaxed),
+            "the line ended before its commit"
+        );
+        assert!(
+            matches!(followed, Some(Followed::Done)),
             "the post-commit watch ends"
         );
     }
@@ -4328,7 +4350,9 @@ mod tests {
                 stepped: None,
             };
             playback.timing.playhead.send_replace(Some(head));
-            tokio::task::yield_now().await;
+            // The line runs on another worker: give it the moment to read
+            // this report before the next replaces it.
+            tokio::time::sleep(Duration::from_millis(1)).await;
         }
     }
 

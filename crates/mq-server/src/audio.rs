@@ -124,14 +124,21 @@ pub struct Heard {
 
 impl Heard {
     pub fn new(probs: &[u8], observed: &[bool]) -> Self {
+        let hull = Self::hull(&observed[..probs.len().min(observed.len())]);
+        Self::at(hull.start, &probs[hull.clone()], &observed[hull])
+    }
+
+    /// The first observed frame to one past the last (empty when none is).
+    pub fn hull(observed: &[bool]) -> std::ops::Range<usize> {
+        let base = observed.iter().position(|&o| o).unwrap_or(observed.len());
+        let end = observed.iter().rposition(|&o| o).map_or(base, |l| l + 1);
+        base..end
+    }
+
+    /// From the hull alone, its first frame at media frame `base`.
+    pub fn at(base: usize, probs: &[u8], observed: &[bool]) -> Self {
         let n = probs.len().min(observed.len());
-        let base = observed[..n].iter().position(|&o| o).unwrap_or(n);
-        let end = observed[..n]
-            .iter()
-            .rposition(|&o| o)
-            .map_or(base, |l| l + 1);
-        let (probs, observed) = (&probs[base..end], &observed[base..end]);
-        let n = end - base;
+        let (probs, observed) = (&probs[..n], &observed[..n]);
         let mut sum = vec![0.0; n + 1];
         let mut seen = vec![0u32; n + 1];
         for i in 0..n {
@@ -796,6 +803,13 @@ mod tests {
             .collect();
         let h = Heard::new(&resumed, &observed);
         assert_eq!(h.frames(), lead..lead + 20 * 6_000);
+        // The scorer's copy is only the hull: the same timeline, frame for frame.
+        let hull = Heard::hull(&observed);
+        let copied = Heard::at(hull.start, &resumed[hull.clone()], &observed[hull]);
+        assert_eq!(
+            (copied.frames(), &copied.speech, &copied.observed),
+            (h.frames(), &h.speech, &h.observed)
+        );
         let shifted: Vec<(u32, u32)> = late
             .iter()
             .map(|&(s, e)| (s + 150 * MIN, e + 150 * MIN))
