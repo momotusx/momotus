@@ -53,6 +53,9 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.mq-relparse]
 opt-level = 2
+# The audio scorer takes minutes of a film per run: its tests crawl unoptimized.
+[profile.dev.package.mq-server]
+opt-level = 1
 # A PIN hash takes seconds unoptimized.
 [profile.dev.package.argon2]
 opt-level = 3
