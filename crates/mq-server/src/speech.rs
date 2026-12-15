@@ -102,6 +102,8 @@ pub struct SpeechTimeline {
     /// frames, never a scan of the timeline.
     seen: u64,
     epoch: Option<Epoch>,
+    /// A chunk of all zeros came on this track: a muted player.
+    muted: bool,
 }
 
 /// One `gen`'s run of audio: where it sits on the timeline and the
@@ -135,6 +137,11 @@ impl SpeechTimeline {
     /// The audio track it is on.
     pub fn track(&self) -> Option<&str> {
         self.track.as_deref()
+    }
+
+    /// Whether a chunk of all zeros came on this track.
+    pub fn muted(&self) -> bool {
+        self.muted
     }
 
     /// Observed media time, in ms.
@@ -175,6 +182,7 @@ impl SpeechTimeline {
         if change == Change::Stale {
             return change;
         }
+        self.muted |= pcm.iter().all(|&s| s == 0);
         let at_ms = i64::try_from(at_ms).unwrap_or(i64::MAX);
         let epoch = self.epoch.get_or_insert_with(|| Epoch::new(at_ms));
         if !epoch.broken && (at_ms - epoch.expected_ms()).abs() > JUMP_MS {
