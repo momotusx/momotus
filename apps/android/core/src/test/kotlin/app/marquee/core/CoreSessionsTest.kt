@@ -18,7 +18,9 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class CoreSessionsTest {
-    private fun stateThreads() = Thread.getAllStackTraces().keys.count { it.name == "marquee-state" && it.isAlive }
+    // With assertions on, as in tests, coroutines rename a thread while it runs one ("marquee-state @coroutine#7").
+    private fun stateThreads() =
+        Thread.getAllStackTraces().keys.count { it.name.substringBefore(" @") == "marquee-state" && it.isAlive }
 
     @Test
     fun `the sessions a test opens leave no state thread behind`() {
