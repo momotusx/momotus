@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.15.3](https://github.com/momotusx/momotus/compare/v0.15.2...v0.15.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **android:** an email sign-in failure shows only once Try again works ([41732a8](https://github.com/momotusx/momotus/commit/41732a8a84cfadec082e953d1cbcec8ce1858c72))
+* **core:** a build without the TurkceAltyazi default no longer panics ([857c700](https://github.com/momotusx/momotus/commit/857c700b1da15ffaf267ceacdc831f7135aa97d5))
+
 ## [0.15.2](https://github.com/momotusx/momotus/compare/v0.15.1...v0.15.2) (2026-12-14)
 
 
