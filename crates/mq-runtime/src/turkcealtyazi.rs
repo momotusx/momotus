@@ -9,19 +9,17 @@ const KEY: &str = "turkcealtyazi";
 /// The source name on its tracks and notes.
 pub(crate) const NAME: &str = "TurkceAltyazi.org";
 
-pub(crate) fn default() -> &'static DefaultAddon {
-    defaults::list()
-        .iter()
-        .find(|d| d.key == KEY)
-        .expect("TurkceAltyazi.org is a default")
+/// Its default row; none in a build whose `defaults.json` dropped it (a
+/// fork's), which then has no built-in source instead of a core that panics.
+pub(crate) fn default() -> Option<&'static DefaultAddon> {
+    defaults::list().iter().find(|d| d.key == KEY)
 }
 
 /// Whether an installed row stands for the built-in source: the default's
 /// manifest id, or the default's own link (an older core's refresh may have
 /// synced another manifest into it).
 pub(crate) fn is_builtin(link: &str, manifest_id: Option<&str>) -> bool {
-    let d = default();
-    link == d.url || manifest_id == Some(d.manifest.id.as_str())
+    default().is_some_and(|d| link == d.url || manifest_id == Some(d.manifest.id.as_str()))
 }
 
 /// The digits the site writes for an IMDb id: `tt0903747` gives `0903747`.
@@ -35,5 +33,17 @@ pub(crate) fn target(t: &PlayTarget) -> Option<Target> {
         ("movie", _, _) => Some(Target::Movie),
         ("series", Some(season), Some(episode)) => Some(Target::Episode { season, episode }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_link_is_not_the_builtin_source() {
+        assert!(!is_builtin("https://example.com/manifest.json", None));
+        let d = default().expect("this build lists it");
+        assert!(is_builtin(&d.url, None));
     }
 }

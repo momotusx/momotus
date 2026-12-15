@@ -134,11 +134,9 @@ pub(crate) fn info(transport_url: String, manifest: Manifest, enabled: bool) -> 
         crate::views::addon_catalog::configure_page(&url, &manifest).filter(|_| !built_in);
     // The core's own source: its name and line, not the old addon's
     // (whose text is Turkish and speaks of Stremio).
-    let (name, description) = if built_in {
-        let d = crate::turkcealtyazi::default();
-        (d.name.clone(), Some(d.line.clone()))
-    } else {
-        (manifest.name, manifest.description)
+    let (name, description) = match crate::turkcealtyazi::default().filter(|_| built_in) {
+        Some(d) => (d.name.clone(), Some(d.line.clone())),
+        None => (manifest.name, manifest.description),
     };
     Some(AddonInfo {
         host: url.host_str().unwrap_or_default().to_owned(),
