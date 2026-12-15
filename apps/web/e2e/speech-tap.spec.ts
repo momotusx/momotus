@@ -1,8 +1,8 @@
 /** The subtitle timing's audio tap keeps the sound (plans/2026-12-11-subtitle-timing-v2.md 16), on a core of its own.
- * Taking the element into a Web Audio graph cannot be undone, so the sound must survive what a play goes through: the
- * graph is attached because the core listens (its playback snapshots say `listen`, written at the socket while the
- * core ships it off), then the best version fails part way and the next one plays in the same element, then the
- * viewer picks the other audio track. After each step the element still reaches the speakers with the track's own
+ * The tap rides only on a graph the viewer's Sound choices made (here Balanced leveling, set before the page loads),
+ * and taking the element into it cannot be undone, so the sound must survive what a play goes through: the core
+ * listens (its playback snapshots say `listen`, written at the socket while the core ships it off), then the best
+ * version fails part way and the next one plays in the same element, then the viewer picks the other audio track. After each step the element still reaches the speakers with the track's own
  * tone, and the tap's chunks keep coming for the source and track being played.
  *
  * The browser plays to a fake audio output (`--disable-audio-output`), so nothing makes a sound, and lists a file's
@@ -144,11 +144,12 @@ async function keepsSound(page: Page, commands: { command: Json }[], hz: number,
   await expect.poll(() => chunks(commands, track).length, { timeout: 20_000 }).toBeGreaterThan(before + 1);
 }
 
-test("the graph the core's listening attaches keeps the sound across a source change and an audio track change", async ({ browser }) => {
+test("the tap on the Sound choice's graph keeps the sound across a source change and an audio track change", async ({ browser }) => {
   const { context, commands } = await patchedContext(browser, SPEECH_PORT, { viewport: { width: 1440, height: 900 } }, (view, snapshot) =>
     view === "playback" && snapshot ? { ...snapshot, listen: true } : snapshot,
   );
   await context.addInitScript(watchDestination);
+  await context.addInitScript(() => localStorage.setItem("mq.soundLeveling", "balanced"));
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -157,7 +158,7 @@ test("the graph the core's listening attaches keeps the sound across a source ch
   await expect(page.locator('[data-f="player:toggle"]')).toBeVisible({ timeout: 30_000 });
   await startIfPaused(page);
 
-  // Attached because the core listens: the English tone on the speakers, the first version's chunks.
+  // The core listens on the leveler's graph: the English tone on the speakers, the first version's chunks.
   const first = await src();
   expect(first).not.toBe("");
   await keepsSound(page, commands, 300, (t) => t.startsWith(`${first}#`));

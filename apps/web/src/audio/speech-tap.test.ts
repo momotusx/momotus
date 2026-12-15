@@ -19,9 +19,9 @@ class FakeNode {
   }
 }
 
-let made: (node: FakeNode) => void = () => {};
+let made: (node: FakeNode | undefined) => void = () => {};
 mock.module("./web-audio", () => ({
-  speechNode: () => new Promise<FakeNode>((resolve) => (made = resolve)),
+  speechNode: () => new Promise<FakeNode | undefined>((resolve) => (made = resolve)),
 }));
 const { createSpeechTap } = await import("./speech-tap");
 
@@ -42,6 +42,14 @@ async function tapped() {
 }
 
 const chunks = (sent: SpeechCommand[]) => sent.filter((c) => "pcm" in c);
+
+test("with no graph from a Sound choice, the core hears no tap once for the track", async () => {
+  const { sent, tap } = await tapped();
+  made(undefined);
+  await Promise.resolve();
+  tap.set({ listen: true, track: "k#0" });
+  expect(sent.filter((c) => "unavailable" in c)).toEqual([{ type: "speech", gen: 2, track: "k#0", unavailable: "no tap" }]);
+});
 
 test("a tap stopped before its worklet is ready never takes the worklet's chunks", async () => {
   const { sent, tap, node, attach } = await tapped();
