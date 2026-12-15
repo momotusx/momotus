@@ -1,7 +1,8 @@
 /**
  * The page's side of the subtitle timing's audio (./speech.ts, plans/2026-12-11-subtitle-timing-v2.md 11 and 16):
  * follows the element's events and the core's `listen`, numbers the epochs, anchors the worklet on each one, and sends
- * its chunks. Web and Windows (the same page in WebView2) share it; webOS and Safari get no graph and say `no tap`.
+ * its chunks. Web and Windows (the same page in WebView2) share it. It listens only on the graph a Sound choice made
+ * (./web-audio.ts); with no choice on, and on webOS and Safari, it says `no tap`.
  */
 import { type Chunk, drifted, type SpeechCommand, SpeechEpochs, type SpeechState, sends } from "./speech";
 import { speechNode } from "./web-audio";

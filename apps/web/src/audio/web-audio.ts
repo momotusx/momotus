@@ -3,8 +3,11 @@
  * cannot be undone for an element, so the worklet is loaded first (a failure changes nothing), and from then on any
  * trouble reconnects the source straight to the destination: the sound plays untouched, never silent.
  *
- * The same one graph per element carries the subtitle timing's branch (`speechNode`, plans/2026-12-11-subtitle-timing-v2.md
- * 16): a second output of the source into a node with no output, so source to destination is never broken by it.
+ * The subtitle timing rides on that graph when the viewer's choices made one (`speechNode`,
+ * plans/2026-12-11-subtitle-timing-v2.md 16): a second output of the source into a node with no output, so source to
+ * destination is never broken by it. It never makes a graph of its own: Chrome makes up for the output's latency on the
+ * element's own path and not through a graph, so taking the element over mid-play would move lip sync for a viewer who
+ * asked for nothing.
  */
 import { levelingChoice, soundSupported, speakersChoice } from "../lib/sound";
 import workletUrl from "./leveler-worklet.ts?worker&url";
@@ -26,51 +29,44 @@ interface Graph {
 
 const graphs = new WeakMap<HTMLMediaElement, Promise<Graph | undefined>>();
 
-/** The element's graph: made once, when the Sound choices ask for one or the subtitle timing (`speech`) does. */
-export function attachSound(video: HTMLVideoElement, speech = false): Promise<Graph | undefined> {
+/** The element's graph: made once, when the Sound choices ask for one. */
+export function attachSound(video: HTMLVideoElement): Promise<Graph | undefined> {
   const made = graphs.get(video);
   if (made || !soundSupported()) return made ?? Promise.resolve(undefined);
   const Context = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Context) return Promise.resolve(undefined);
   const ctx = new Context({ latencyHint: "playback" });
-  const level = soundNeeded(ctx.destination.maxChannelCount);
-  if (!level && !speech) {
+  if (!soundNeeded(ctx.destination.maxChannelCount)) {
     void ctx.close();
     return Promise.resolve(undefined);
   }
-  const graph = build(video, ctx, level);
+  const graph = build(video, ctx);
   graphs.set(video, graph);
   return graph;
 }
 
-async function build(video: HTMLVideoElement, ctx: AudioContext, level: boolean): Promise<Graph | undefined> {
+async function build(video: HTMLVideoElement, ctx: AudioContext): Promise<Graph | undefined> {
   const maxChannels = ctx.destination.maxChannelCount;
   let graph: Graph | undefined;
   try {
-    if (level) await ctx.audioWorklet.addModule(workletUrl);
+    await ctx.audioWorklet.addModule(workletUrl);
     if (ctx.state === "suspended") await ctx.resume();
     if (ctx.state !== "running") throw new Error("audio context is not running");
     const outputMax = Math.min(8, Math.max(2, maxChannels));
-    if (level && outputMax > 2) ctx.destination.channelCount = outputMax;
-    const node = level
-      ? new AudioWorkletNode(ctx, "mq-leveler", {
-          numberOfInputs: 1,
-          numberOfOutputs: 1,
-          channelCount: outputMax,
-          channelCountMode: "max",
-          channelInterpretation: "discrete",
-          outputChannelCount: [outputMax],
-          processorOptions: { leveling: levelingChoice(), speakers: speakersChoice(), outputMax },
-        })
-      : null;
+    if (outputMax > 2) ctx.destination.channelCount = outputMax;
+    const node = new AudioWorkletNode(ctx, "mq-leveler", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      channelCount: outputMax,
+      channelCountMode: "max",
+      channelInterpretation: "discrete",
+      outputChannelCount: [outputMax],
+      processorOptions: { leveling: levelingChoice(), speakers: speakersChoice(), outputMax },
+    });
     const tap = ctx.createMediaElementSource(video);
     const made: Graph = { ctx, source: tap, branches: [] };
     graph = made;
     video.addEventListener("play", () => void ctx.resume(), { once: false });
-    if (!node) {
-      tap.connect(ctx.destination);
-      return made;
-    }
     tap.connect(node).connect(ctx.destination);
     // Sound goes in but none comes out for two reports in a row: give the element its own path back.
     let silent = 0;
@@ -96,9 +92,9 @@ async function build(video: HTMLVideoElement, ctx: AudioContext, level: boolean)
   }
 }
 
-/** The subtitle timing's worklet on the element's graph, or nothing where this browser or element cannot have one. */
+/** The subtitle timing's worklet on the graph the Sound choices made, or nothing where there is none. */
 export function speechNode(video: HTMLVideoElement): Promise<AudioWorkletNode | undefined> {
-  return attachSound(video, true).then((graph) => {
+  return attachSound(video).then((graph) => {
     if (!graph) return undefined;
     graph.speech ??= (async () => {
       try {
