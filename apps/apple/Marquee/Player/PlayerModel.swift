@@ -1917,12 +1917,19 @@ final class PlayerModel {
     }
 
     /// Anything the epochs follow changed (a new `gen` when it did), or the core started listening to a source with no
-    /// tap.
+    /// tap. While audio ships in shadow nothing is tapped and the core hears `no tap` (`SpeechTap.live`).
     private func updateSpeech() {
         let listening = playback?.listen == true
         speech.set(SpeechEpochs.State(track: speechTrack, listening: listening, playing: playing, waiting: waiting, rate: rate))
-        if backend == .aether { engineSpeech() } else { playerSpeech(listening: listening) }
-        if listening, speechTapped == false { speech.unavailable(.noTap) }
+        switch SpeechTap.action(listening: listening) {
+        case .leave:
+            break
+        case .noTap:
+            speech.unavailable(.noTap)
+        case .tap:
+            if backend == .aether { engineSpeech() } else { playerSpeech(listening: listening) }
+            if listening, speechTapped == false { speech.unavailable(.noTap) }
+        }
     }
 
     /// AVPlayer's item tap with the subtitle timing's copy while the core listens, and without it after (decision 15).
@@ -1951,7 +1958,8 @@ final class PlayerModel {
     /// lock on the playback feed thread (the core hears "no tap"), nor the loopback or remote HLS readers, which decode
     /// or fetch on their own.
     private func engineSpeech() {
-        guard backend == .aether, let engine = aether?.engine else { return }
+        // Also called when the engine settles on a path, without `updateSpeech`: shadow audio taps nothing there either.
+        guard SpeechTap.live, backend == .aether, let engine = aether?.engine else { return }
         switch engine.playbackBackend {
         case .software:
             stopEngineTap()

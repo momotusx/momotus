@@ -191,6 +191,16 @@ private func listening(_ track: String = "k#0", rate: Float = 1, playing: Bool =
     #expect(e.unavailable(.passthrough).count == 1)
 }
 
+/// Code review r3 (apps 1, 2, 4, 5, 6, 8): while the core's audio is in shadow the app installs no tap, so the
+/// viewer's sound is left as it is, and says `no tap` once the core listens; the tap code runs again when it is live.
+ func theTapStaysOffWhileAudioIsShadow() {
+    #expect(SpeechTap.live == false, "flip it together with the core's AUDIO_LIVE")
+    #expect(SpeechTap.action(listening: true, live: SpeechTap.live) == .noTap)
+    #expect(SpeechTap.action(listening: false, live: SpeechTap.live) == .leave)
+    #expect(SpeechTap.action(listening: true, live: true) == .tap)
+    #expect(SpeechTap.action(listening: false, live: true) == .tap)
+}
+
 /// The commands as the core's `speech_op` reads them (crates/mq-bridge `speech_ops_parse`).
 @Test func speechCommandsCarryTheProtocolFields() {
     let chunk = SpeechEpochs.Op.chunk(gen: 3, track: "a1", atMs: 61_000, pcm: [1, -1]).fields
