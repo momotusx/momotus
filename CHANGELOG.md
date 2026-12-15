@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.15.4](https://github.com/momotusx/momotus/compare/v0.15.3...v0.15.4) (2026-12-15)
+
+
+### Bug Fixes
+
+* **engine:** a pause during a torrent's file check holds ([f3a73ea](https://github.com/momotusx/momotus/commit/f3a73ea02f2912c25449877f48709af720e2e9aa))
+* **webos:** an oversized message before the token closes with 1009 ([8d35b12](https://github.com/momotusx/momotus/commit/8d35b1293f8cb401affe7b02b0af44a4b2d4de23))
+
 ## [0.15.3](https://github.com/momotusx/momotus/compare/v0.15.2...v0.15.3) (2026-12-15)
 
 
