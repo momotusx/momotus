@@ -53,6 +53,14 @@ const HEADLESS_MAX: u64 = 16 << 20;
 /// Separate runs of bytes followed at once (the player's connections,
 /// read-ahead, a seek); the oldest goes first.
 const RUNS: usize = 4;
+/// Distinct subtitle blocks one open cluster may hold before it closes: a
+/// real cluster of a few seconds holds a few dozen, so past this the bytes
+/// are no film and the play is refused (a cluster may claim any size).
+const CLUSTER_BLOCKS_MAX: usize = 1 << 14;
+/// Cluster boundaries, spans and read runs kept at once: holes and
+/// fragments only, since contiguous clusters merge. Past it the file is too
+/// fragmented to follow in bounded memory and the play is refused.
+const RECORDS_MAX: usize = 1 << 14;
 
 /// What served bytes have shown of a Matroska file so far.
 #[derive(Default)]
@@ -60,6 +68,9 @@ pub struct Blocks {
     /// The bytes at offset 0 were not EBML, or [`HEADLESS_MAX`] came with
     /// no head: nothing more is read.
     not_matroska: bool,
+    /// A budget ([`CLUSTER_BLOCKS_MAX`], [`RECORDS_MAX`]) was passed: what
+    /// was held is gone and nothing more is read.
+    over_budget: bool,
     /// Segment data start, and its end when the size is known.
     segment: Option<(u64, Option<u64>)>,
     scale_ns: Option<u64>,
@@ -83,6 +94,8 @@ pub struct Blocks {
     clusters: usize,
     /// The spans of the film (ms) the clusters read cover, merged.
     covered: BTreeMap<u32, u32>,
+    /// The length of `covered` added up, kept as spans come and go.
+    covered_ms: u64,
     /// Clusters read whose next cluster was not, by end offset, and those
     /// whose previous one was not, by start: their times. A span reaches
     /// the next cluster's time once both are read (see [`Blocks::observed`]).
@@ -123,8 +136,8 @@ struct Open {
     group_end: Option<u64>,
     time: Option<u64>,
     last: i64,
-    /// Subtitle blocks: track and time relative to the cluster's.
-    blocks: Vec<(u64, i64)>,
+    /// Subtitle blocks: track and time relative to the cluster's, each once.
+    blocks: BTreeSet<(u64, i64)>,
     /// Info and Tracks were read before the cluster began: its blocks were
     /// all judged knowing which are subtitles.
     after_head: bool,
@@ -209,9 +222,21 @@ impl Blocks {
         self.not_matroska
     }
 
+    /// A budget was passed and the file is refused for this play: nothing
+    /// is held and nothing more is read.
+    pub fn over_budget(&self) -> bool {
+        self.over_budget
+    }
+
+    /// Tracks was read and lists no subtitle track: no block of this file
+    /// can be a reference.
+    pub fn no_subtitles(&self) -> bool {
+        self.tracks_read && self.subtitles.is_empty()
+    }
+
     /// Bytes served from offset `pos`.
     pub fn feed(&mut self, pos: u64, bytes: &[u8]) {
-        if self.not_matroska || bytes.is_empty() {
+        if self.not_matroska || self.over_budget || bytes.is_empty() {
             return;
         }
         let end = pos + bytes.len() as u64;
@@ -232,6 +257,9 @@ impl Blocks {
         self.fed += fresh.len() as u64;
         run.append(fresh);
         self.read_run(&mut run);
+        if self.over_budget {
+            return;
+        }
         self.runs.push(run);
         // Counted once read: a head in a large first chunk is found first.
         if self.segment.is_none() && self.fed > HEADLESS_MAX {
@@ -273,7 +301,7 @@ impl Blocks {
 
     /// How long the spans of [`Blocks::observed`] are together, in ms.
     pub fn observed_ms(&self) -> u64 {
-        self.covered.iter().map(|(&a, &b)| u64::from(b - a)).sum()
+        self.covered_ms
     }
 
     /// Every byte from the first cluster to the end of the segment was read
@@ -329,14 +357,29 @@ impl Blocks {
         if let Some((&s, &e)) = self.covered.range(..=a).next_back()
             && e >= a
         {
-            self.covered.remove(&s);
+            self.uncover(s);
             (a, b) = (s, b.max(e));
         }
         while let Some((&s, &e)) = self.covered.range(a..=b).next() {
-            self.covered.remove(&s);
+            self.uncover(s);
             b = b.max(e);
         }
         self.covered.insert(a, b);
+        self.covered_ms += u64::from(b - a);
+    }
+
+    fn uncover(&mut self, start: u32) {
+        if let Some(end) = self.covered.remove(&start) {
+            self.covered_ms -= u64::from(end - start);
+        }
+    }
+
+    /// The file is refused for this play: everything held is dropped.
+    fn refuse(&mut self) {
+        *self = Self {
+            over_budget: true,
+            ..Self::default()
+        };
     }
 
     fn read_run(&mut self, run: &mut Run) {
@@ -346,7 +389,7 @@ impl Blocks {
                 At::Level1(at) => self.level1(run, at),
                 At::Cluster(open) => self.cluster(run, open),
             };
-            if !moved {
+            if !moved || self.over_budget {
                 break;
             }
         }
@@ -362,7 +405,11 @@ impl Blocks {
     /// offset, else a Cluster ID with a valid size and a Timestamp first.
     fn sync(&mut self, run: &mut Run) -> bool {
         let known = self.known.range(run.base..run.next).next().copied();
-        let scanned = (0..run.buf.len().saturating_sub(SYNC_NEED - 1))
+        // Only what comes before a known offset is scanned: that offset
+        // is tried first, and a failed one moves `base` past it, so each
+        // held byte is scanned once however many offsets Cues gives.
+        let until = known.map_or(run.buf.len(), |k| (k - run.base) as usize);
+        let scanned = (0..until.min(run.buf.len().saturating_sub(SYNC_NEED - 1)))
             .find(|&i| self.cluster_at(&run.buf[i..], run.base + i as u64))
             .map(|i| run.base + i as u64);
         match known.into_iter().chain(scanned).min() {
@@ -438,7 +485,7 @@ impl Blocks {
                 group_end: None,
                 time: None,
                 last: 0,
-                blocks: Vec::new(),
+                blocks: BTreeSet::new(),
                 after_head: self.tracks_read && self.scale_ns.is_some(),
             });
             return true;
@@ -586,8 +633,13 @@ impl Blocks {
                         open.last = open.last.max(time);
                         let payload = (end - body).saturating_sub(head);
                         let shows = !self.with_clears.contains(&track) || payload >= SHOW_MIN;
-                        if self.subtitles.contains(&track) && shows {
-                            open.blocks.push((track, time));
+                        if self.subtitles.contains(&track)
+                            && shows
+                            && open.blocks.insert((track, time))
+                            && open.blocks.len() > CLUSTER_BLOCKS_MAX
+                        {
+                            self.refuse();
+                            return false;
                         }
                     }
                 }
@@ -649,6 +701,9 @@ impl Blocks {
             }
         }
         self.finished(open.start, open.end);
+        if self.heads.len() + self.ends.len() + self.covered.len() + self.read.len() > RECORDS_MAX {
+            self.refuse();
+        }
     }
 
     fn finished(&mut self, start: u64, end: u64) {
@@ -1124,6 +1179,156 @@ mod tests {
         }
         assert!(held(&blocks) < 1 << 16, "{} bytes held", held(&blocks));
         assert_eq!(blocks.clusters(), 0);
+    }
+
+    /// A head, then the start of a cluster claiming a terabyte, then one
+    /// subtitle block per time in `times`: a cluster that never closes.
+    fn endless_cluster(times: impl Iterator<Item = i16>) -> Vec<u8> {
+        let (bytes, offsets) = open_ended(1);
+        let mut out = bytes[..offsets[0] as usize].to_vec();
+        out.extend(CLUSTER.to_be_bytes());
+        out.push(0x01);
+        out.extend(&(1u64 << 40).to_be_bytes()[1..]);
+        out.extend(uint_el(TIMESTAMP, 0));
+        for t in times {
+            out.extend(el(SIMPLE_BLOCK, &block(2, t, 8)));
+        }
+        out
+    }
+
+    fn fed_in_chunks(bytes: &[u8]) -> Blocks {
+        let mut blocks = Blocks::new();
+        for (i, chunk) in bytes.chunks(1 << 16).enumerate() {
+            blocks.feed((i << 16) as u64, chunk);
+        }
+        blocks
+    }
+
+    /// Code review r3: a cluster that never closes holds one
+    /// entry per distinct subtitle block time, up to a budget; past it the
+    /// reader refuses the play and holds nothing. A repeated time is one
+    /// entry, so a flood of the same block never reaches the budget.
+    #[test]
+    fn a_cluster_that_never_closes_holds_a_bounded_number_of_blocks() {
+        let flood = endless_cluster((0..3 * CLUSTER_BLOCKS_MAX).map(|_| 7));
+        assert!(!fed_in_chunks(&flood).over_budget(), "one time, one entry");
+
+        let distinct = endless_cluster((0..3 * CLUSTER_BLOCKS_MAX as i32).map(|t| t as i16));
+        let mut blocks = fed_in_chunks(&distinct);
+        assert!(blocks.over_budget());
+        assert!(blocks.runs.is_empty(), "the parser state is released");
+        assert!(blocks.starts().is_empty());
+        blocks.feed(distinct.len() as u64, &distinct[..1 << 16]);
+        assert!(blocks.runs.is_empty(), "nothing more is read");
+    }
+
+    /// A head, then `n` clusters 10 s apart with a Void element after each,
+    /// so no cluster ends where the next begins.
+    fn fragmented(n: u32) -> Vec<u8> {
+        let (bytes, offsets) = open_ended(1);
+        let mut out = bytes[..offsets[0] as usize].to_vec();
+        for c in 0..n {
+            let mut kids = uint_el(TIMESTAMP, u64::from(c) * 10_000);
+            kids.extend(el(SIMPLE_BLOCK, &block(2, 0, 8)));
+            out.extend(el(CLUSTER, &kids));
+            out.extend(el(0xEC, &[0; 4]));
+        }
+        out
+    }
+
+    /// Code review r3: clusters split by Void elements leave a
+    /// boundary and a span each; past a budget of such records the reader
+    /// refuses the play and holds nothing. The film's length read is a
+    /// running sum, equal to the spans' lengths added up.
+    #[test]
+    fn fragmented_clusters_hold_a_bounded_number_of_records() {
+        let few = fed_in_chunks(&fragmented(100));
+        assert!(!few.over_budget());
+        assert_eq!(few.clusters(), 100);
+        let sum: u64 = few.observed().iter().map(|&(a, b)| u64::from(b - a)).sum();
+        assert_eq!(few.observed_ms(), sum);
+
+        let many = fed_in_chunks(&fragmented(RECORDS_MAX as u32));
+        assert!(many.over_budget());
+        assert!(many.runs.is_empty(), "the parser state is released");
+        assert!(many.observed().is_empty() && many.starts().is_empty());
+    }
+
+    /// A head whose Cues point every 8 bytes into `garbage` bytes of zeros
+    /// that follow it after a gap, and where the zeros go: they are fed on
+    /// their own.
+    fn bogus_cues(garbage: usize) -> (Vec<u8>, u64) {
+        let ebml = el(EBML, &el(0x4282, b"matroska"));
+        let info = el(INFO, &uint_el(TIMESTAMP_SCALE, 1_000_000));
+        let data = (ebml.len() + 12) as u64;
+        // Positions are eight bytes each: the head's length does not
+        // depend on where they point.
+        let cues = |at: u64| -> Vec<u8> {
+            let points: Vec<u8> = (0..garbage as u64 / 8)
+                .flat_map(|i| {
+                    let position = [
+                        uint_el(0xF7, 1),
+                        uint_el(CUE_CLUSTER_POSITION, at - data + i * 8),
+                    ];
+                    el(
+                        mkv::CUE_POINT,
+                        &[
+                            uint_el(0xB3, 0),
+                            el(mkv::CUE_TRACK_POSITIONS, &position.concat()),
+                        ]
+                        .concat(),
+                    )
+                })
+                .collect();
+            el(CUES, &points)
+        };
+        let mut head = [ebml, SEGMENT.to_be_bytes().to_vec()].concat();
+        head.extend([0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+        head.extend(&info);
+        let at = (head.len() + cues(data).len() + 1_000) as u64;
+        head.extend(cues(at));
+        (head, at)
+    }
+
+    /// Code review r3: Cue points that lead to garbage cost
+    /// the bytes held once, not once per point.
+    #[test]
+    fn cue_points_leading_to_garbage_do_not_rescan_the_held_bytes() {
+        let garbage = 32 << 10;
+        let (head, at) = bogus_cues(garbage);
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &head);
+        let begun = std::time::Instant::now();
+        blocks.feed(at, &vec![0u8; garbage]);
+        let spent = begun.elapsed();
+        assert!(
+            spent < std::time::Duration::from_secs(1),
+            "{} bogus offsets over {garbage} bytes took {spent:?}",
+            garbage / 8
+        );
+    }
+
+    /// Code review r3: once Tracks is read and lists no
+    /// subtitle track, nothing in the file can be a reference.
+    #[test]
+    fn a_file_with_no_subtitle_track_says_so_once_tracks_is_read() {
+        let ebml = el(EBML, &el(0x4282, b"matroska"));
+        let info = el(INFO, &uint_el(TIMESTAMP_SCALE, 1_000_000));
+        let video = el(
+            mkv::TRACK_ENTRY,
+            &[uint_el(mkv::TRACK_NUMBER, 1), uint_el(mkv::TRACK_TYPE, 1)].concat(),
+        );
+        let tracks = el(TRACKS, &video);
+        let mut head = [ebml, SEGMENT.to_be_bytes().to_vec()].concat();
+        head.extend([0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+        head.extend(&info);
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &head);
+        assert!(!blocks.no_subtitles(), "Tracks not read yet");
+        blocks.feed(head.len() as u64, &tracks);
+        assert!(blocks.no_subtitles());
+        let (bytes, offsets) = file(2, &lines(), false);
+        assert!(!fed(&bytes[..offsets[0] as usize], &[]).no_subtitles());
     }
 
     /// Bytes served again (a seek back, a second connection) count once.
