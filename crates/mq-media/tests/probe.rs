@@ -600,6 +600,22 @@ fn mp4_text_counted(
     ctts: bool,
     counted: u32,
 ) -> Vec<u8> {
+    let extra = if ctts {
+        vec![full(b"ctts", &[0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0])]
+    } else {
+        Vec::new()
+    };
+    mp4_text_with(sizes, delta, edits, &extra, counted)
+}
+
+/// `mp4_text` with `extra` boxes closing the sample tables, in order.
+fn mp4_text_with(
+    sizes: &[u32],
+    delta: u32,
+    edits: &[(u32, i32, u32)],
+    extra: &[Vec<u8>],
+    counted: u32,
+) -> Vec<u8> {
     let mut mdhd = vec![0; 8];
     mdhd.extend(1000u32.to_be_bytes());
     mdhd.extend((sizes.len() as u32 * delta).to_be_bytes());
@@ -623,9 +639,7 @@ fn mp4_text_counted(
         full(b"stsz", &stsz),
         full(b"stco", &[0, 0, 0, 1, 0, 0, 0, 8]),
     ];
-    if ctts {
-        stbl.push(full(b"ctts", &[0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]));
-    }
+    stbl.extend(extra.iter().cloned());
     let mdia = bx(
         b"mdia",
         &[
@@ -800,6 +814,61 @@ async fn mp4_text_whose_boxes_were_not_all_read_is_refused() {
         subtitle_reference(&whole, &probed, &CancellationToken::new()).await,
         Ok(InFile::Mp4(want))
     );
+}
+
+/// Reads of one cache block fail: a block that timed out in the middle.
+struct Hole {
+    inner: Mem,
+    from: u64,
+}
+
+impl RangeReader for Hole {
+    fn len(&self) -> BoxFuture<'_, Result<u64, ProbeError>> {
+        self.inner.len()
+    }
+
+    fn read_at(&self, offset: u64, len: u64) -> BoxFuture<'_, Result<Bytes, ProbeError>> {
+        if offset < self.from + 64 * 1024 && offset + len > self.from {
+            return Box::pin(async { Err(ProbeError::Http("timed out".into())) });
+        }
+        self.inner.read_at(offset, len)
+    }
+}
+
+/// Code review r3: a readable edit list does not prove the
+/// track's boxes were all read. Here the `ctts` header (presentation
+/// offsets of 3 s) sits alone in a cache block that times out, behind a
+/// readable `elst`, `stts` and `stsz`: the track is refused, not timed by
+/// its decode times.
+#[tokio::test]
+async fn mp4_text_with_a_readable_edit_list_and_an_unread_box_is_refused() {
+    let rate = 0x1_0000;
+    let edits = [(600 * 61, 0, rate)];
+    let ctts = full(b"ctts", &[0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0xB, 0xB8]);
+    let block = 64 * 1024;
+    let build = |pad: usize| {
+        let before = bx(b"free", &vec![0; pad]);
+        let after = bx(b"free", &vec![0; block]);
+        mp4_text_with(
+            &alternating(),
+            1_000,
+            &edits,
+            &[before, ctts.clone(), after],
+            61,
+        )
+    };
+    let at = |data: &[u8]| data.windows(4).rposition(|w| w == b"ctts").unwrap() - 4;
+    let pad = (block - at(&build(0)) % block) % block;
+    let data = build(pad);
+    let from = at(&data);
+    assert_eq!(from % block, 0, "ctts starts a cache block");
+    let reader = Hole {
+        inner: mem(&data),
+        from: from as u64,
+    };
+    let probed = run(&reader).await;
+    let found = subtitle_reference(&reader, &probed, &CancellationToken::new()).await;
+    assert_eq!(found, Err(ReferenceReason::Mp4EditListUnsupported));
 }
 
 fn hvcc(profile: u8, level: u8, bit_depth: u8, avg_fps_x256: u16) -> Vec<u8> {

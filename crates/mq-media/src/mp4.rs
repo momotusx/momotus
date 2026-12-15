@@ -584,7 +584,8 @@ pub(crate) async fn text_starts(
 }
 
 /// One `tx3g` track's line starts on the movie timeline. `whole`: every
-/// box of the track was read, so a missing edit list is truly absent.
+/// box of the track was read; without it a missing box proves nothing, and
+/// a box found proves nothing about the ones that were not.
 async fn tx3g(
     src: &mut Src<'_>,
     l: &[Leaf],
@@ -592,8 +593,9 @@ async fn tx3g(
     movie_scale: u32,
 ) -> Result<Vec<u32>, ReferenceReason> {
     let unsupported = ReferenceReason::Mp4EditListUnsupported;
-    // Presentation offsets: a decode time is not when the line shows.
-    if l.iter().any(|x| &x.kind == b"ctts") {
+    // Presentation offsets: a decode time is not when the line shows. An
+    // unread box may hold them, whatever edit list was read.
+    if !whole || l.iter().any(|x| &x.kind == b"ctts") {
         return Err(unsupported);
     }
     let scale = read_leaf(src, l, b"mdhd", 64)
@@ -611,12 +613,11 @@ async fn tx3g(
         .as_deref()
         .and_then(|b| sample_sizes(b, times.len()))
         .ok_or(unsupported.clone())?;
-    // An edit list that is there but was not read is not "no edits", nor
-    // is one the track's unread boxes may hold.
+    // An edit list that is there but was not read is not "no edits".
     let present = l.iter().any(|x| &x.kind == b"elst");
     let edit = match (elst.as_deref(), present) {
         (Some(b), _) => Edit::read(b, movie_scale, scale),
-        (None, false) if whole => Edit::read(&[0; 8], movie_scale, scale),
+        (None, false) => Edit::read(&[0; 8], movie_scale, scale),
         (None, _) => None,
     }
     .ok_or(unsupported.clone())?;
