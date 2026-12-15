@@ -2185,7 +2185,9 @@ async fn observe(
                 if pending.take().is_some() || !p.applies() {
                     (committed, _commit) = (None, None);
                 }
-                live |= std::mem::take(&mut untapped) && !stopped;
+                if !stopped {
+                    live |= std::mem::take(&mut untapped);
+                }
             }
             heard_track = Some(track);
             if live && stopped {
@@ -2199,7 +2201,9 @@ async fn observe(
                 (live, untapped) = (false, true);
             }
         }
-        if p.source == PartialSource::Audio && live {
+        // The app sends speech only while the line listens: the line keeps
+        // listening through a track that cannot tap, for the next one.
+        if p.source == PartialSource::Audio && (live || untapped) {
             if _listening.is_none() {
                 clock.ms = 0;
                 _listening = Some(Listen::hold(playback, &line.track));
@@ -2269,6 +2273,9 @@ async fn observe(
                 live = false;
             }
         }
+        if untapped && clock.ms >= AUDIO_PLAYING_MS {
+            untapped = false;
+        }
         if live && p.source == PartialSource::Audio {
             let spent = clock.ms >= AUDIO_PLAYING_MS;
             if committed.is_some() && spent {
@@ -2279,24 +2286,23 @@ async fn observe(
                 verdict_line(playback, "unsure", None, &p.kind(), Some(&p.reason()));
                 live = false;
             } else if committed.is_none() && clock.ms >= AUDIO_UNHEARD_MS && p.observed_ms() == 0 {
-                verdict_line(
-                    playback,
-                    "unsure",
-                    None,
-                    &p.kind(),
-                    Some("audio unavailable"),
-                );
+                let why = if heard_muted(playback) {
+                    "audio unavailable (muted)"
+                } else {
+                    "audio unavailable"
+                };
+                verdict_line(playback, "unsure", None, &p.kind(), Some(why));
                 live = false;
             }
         }
-        if !live {
+        if !live && !untapped {
             _listening = None;
         }
         // What the source grew is read before a waiting fix may show: a
         // contradiction in at the gap's moment cancels the fix.
         tokio::select! {
             biased;
-            head = next_head(&mut heads), if live && p.source == PartialSource::Audio => {
+            head = next_head(&mut heads), if (live || untapped) && p.source == PartialSource::Audio => {
                 match head {
                     Some(Some(head)) => clock.played(head),
                     Some(None) => {}
@@ -2365,6 +2371,13 @@ fn heard_state(playback: &Weak<Playback>) -> Option<(u64, bool)> {
         audio.track.load(Ordering::Relaxed),
         audio.stopped.load(Ordering::Relaxed),
     ))
+}
+
+/// Whether the audio heard so far was all zeros (a muted player).
+fn heard_muted(playback: &Weak<Playback>) -> bool {
+    playback
+        .upgrade()
+        .is_some_and(|p| lock(&p.timing.audio.timeline).muted())
 }
 
 /// The audio track the timeline is on, by the app's name for it.
@@ -4407,6 +4420,19 @@ mod tests {
             });
         }
 
+        /// What an app does: speech goes out only while the line listens.
+        fn app_tone(&self, generation: u64, track: &str, seconds: std::ops::Range<u64>) {
+            if self.on() == Some(true) {
+                self.tone(generation, track, seconds);
+            }
+        }
+
+        fn app_unavailable(&self, generation: u64, track: &str) {
+            if self.on() == Some(true) {
+                self.unavailable(generation, track);
+            }
+        }
+
         /// Lets the line run until `done` holds, for at most 5 s.
         async fn until(&self, done: impl Fn(&Self) -> bool) {
             for _ in 0..500 {
@@ -4429,7 +4455,8 @@ mod tests {
 
     /// Code review r2 (W2): `unavailable` stops only its own track and
     /// only from its own `gen`: a stale one changes nothing, and a later
-    /// track that taps makes the line listen again.
+    /// track that taps starts the source again (the line never stopped
+    /// listening: `the_line_keeps_listening_through_tracks_that_cannot_tap`).
     #[tokio::test]
     async fn unavailable_stops_its_own_track_and_a_tapped_track_listens_again() {
         let l = listening();
@@ -4444,15 +4471,131 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(200)).await;
             assert_eq!(l.on(), Some(true), "a stale unavailable");
             l.unavailable(2, "en");
-            l.until(|l| l.on() == Some(false)).await;
-            assert_eq!(l.on(), Some(false), "its own track stops");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert_eq!(
+                heard_state(&weak).map(|s| s.1),
+                Some(true),
+                "its own track stops"
+            );
+            assert_eq!(
+                l.on(),
+                Some(true),
+                "the app is still asked, for the next track"
+            );
             l.tone(3, "de", 0..3);
-            l.until(|l| l.on() == Some(true)).await;
-            assert_eq!(l.on(), Some(true), "a track that taps listens again");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert_eq!(
+                heard_state(&weak).map(|s| s.1),
+                Some(false),
+                "a track that taps starts it again"
+            );
+            assert_eq!(*lock(&l.heard), [true]);
         };
         tokio::select! {
             _ = observe(&weak, &line, partial, &mut moves) => panic!("the line stopped following"),
             () = play => {}
+        }
+    }
+
+    /// Code review r3, as an app plays it: speech ops go
+    /// out only while the core says `listen`. A track that cannot tap, or
+    /// two in a row, keeps `listen` on, so the next track's chunks arrive
+    /// and the line times that track.
+    #[tokio::test]
+    async fn the_line_keeps_listening_through_tracks_that_cannot_tap() {
+        let l = listening();
+        let weak = Arc::downgrade(&l.playback);
+        let line = audio_line();
+        let partial = l.playback.timing.audio.tx.subscribe();
+        let (_chain, mut moves) = tokio::sync::watch::channel(Reference::Pending);
+        let rest = || tokio::time::sleep(Duration::from_millis(200));
+        let play = async {
+            l.until(|l| l.on() == Some(true)).await;
+            l.app_unavailable(1, "ac3");
+            rest().await;
+            l.app_unavailable(2, "dts");
+            rest().await;
+            assert_eq!(*lock(&l.heard), [true], "listen stays on");
+            l.app_tone(3, "aac", 0..5);
+            rest().await;
+            assert_eq!(*lock(&l.heard), [true], "and the tapped track is heard");
+            assert!(l.playback.timing.audio.tx.borrow().observed_ms() > 0);
+        };
+        tokio::select! {
+            _ = observe(&weak, &line, partial, &mut moves) => panic!("the line stopped following"),
+            () = play => {}
+        }
+    }
+
+    /// The log lines a `body` writes through `tracing`, on this thread.
+    async fn logged(body: impl Future<Output = ()>) -> String {
+        #[derive(Clone, Default)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                lock(&self.0).extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Log {
+            type Writer = Log;
+            fn make_writer(&'a self) -> Log {
+                self.clone()
+            }
+        }
+        let log = Log::default();
+        let _set = tracing::subscriber::set_default(
+            tracing_subscriber::fmt().with_writer(log.clone()).finish(),
+        );
+        body.await;
+        String::from_utf8_lossy(&lock(&log.0)).into_owned()
+    }
+
+    /// Code review r3: ten playing minutes of all-zero
+    /// chunks (a muted player) log `audio unavailable (muted)`; ten with no
+    /// chunk at all stay `audio unavailable`.
+    #[tokio::test]
+    async fn a_muted_tap_says_muted() {
+        for (muted, want) in [
+            (true, "audio unavailable (muted)"),
+            (false, "audio unavailable"),
+        ] {
+            let l = listening();
+            let weak = Arc::downgrade(&l.playback);
+            let line = audio_line();
+            let partial = l.playback.timing.audio.tx.subscribe();
+            let (_chain, mut moves) = tokio::sync::watch::channel(Reference::Pending);
+            let play = async {
+                if muted {
+                    for k in 0..5 {
+                        l.playback.timing.audio.apply(&speech::Op::Chunk {
+                            generation: 1,
+                            track: "en".into(),
+                            at_ms: k * 1_000,
+                            pcm: vec![0; 16_000],
+                        });
+                    }
+                }
+                l.until(|l| l.on() == Some(true)).await;
+                play_for(&l.playback, 11).await;
+                l.until(|l| l.on() == Some(false)).await;
+            };
+            let log = logged(async {
+                tokio::select! {
+                    _ = observe(&weak, &line, partial, &mut moves) => panic!("the line stopped following"),
+                    () = play => {}
+                }
+            })
+            .await;
+            let said: Vec<&str> = log
+                .lines()
+                .filter(|l| l.contains("audio unavailable"))
+                .collect();
+            assert_eq!(said.len(), 1, "{log}");
+            assert!(said[0].ends_with(want), "{want}: {log}");
         }
     }
 
