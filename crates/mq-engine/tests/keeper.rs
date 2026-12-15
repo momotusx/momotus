@@ -1488,11 +1488,18 @@ async fn a_slow_fsync_never_stalls_the_adapter() {
     let reader = w.engine.open_reader(w.t, "default", w.movie).await.unwrap();
     let mut range = reader.range(0, None).await.unwrap();
     let mut buf = vec![0u8; 64 * 1024];
-    let started = Instant::now();
-    while !fsync.0.reached() {
-        within(30, range.read(&mut buf)).await.unwrap();
-        assert!(started.elapsed() < Duration::from_secs(30), "no round");
-    }
+    // A read may itself wait behind the held fsync (the keeper frees room
+    // only after a durable bitfield), so the hold is looked at during a
+    // read too, not only between two.
+    within(30, async {
+        while !fsync.0.reached() {
+            tokio::select! {
+                r = range.read(&mut buf) => { r.unwrap(); }
+                () = tokio::time::sleep(Duration::from_millis(20)) => {}
+            }
+        }
+    })
+    .await;
     let held = Instant::now();
     let mut slowest = Duration::ZERO;
     while held.elapsed() < Duration::from_secs(1) {
