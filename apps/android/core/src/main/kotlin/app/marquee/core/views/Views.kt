@@ -614,12 +614,12 @@ class PlaybackView(
     /**
      * A new epoch of the played audio ([gen]) on audio track [track], before its first chunk (`speech`,
      * plans/2026-12-11-subtitle-timing-v2.md decision 11): sent at once on each change while the snapshot's `listen` is
-     * true.
+     * true. Dropped while the view has no subscription: the core takes the gap as unobserved.
      */
     fun speechReset(
         gen: Long,
         track: String,
-    ) = post(
+    ) = postNow(
         command("speech") {
             put("gen", gen)
             put("track", track)
@@ -633,7 +633,7 @@ class PlaybackView(
         track: String,
         atMs: Long,
         pcm: String,
-    ) = post(
+    ) = postNow(
         command("speech") {
             put("gen", gen)
             put("track", track)
@@ -648,7 +648,7 @@ class PlaybackView(
         gen: Long,
         track: String,
         why: String,
-    ) = post(
+    ) = postNow(
         command("speech") {
             put("gen", gen)
             put("track", track)

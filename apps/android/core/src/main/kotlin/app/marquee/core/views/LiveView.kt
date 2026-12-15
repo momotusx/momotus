@@ -151,6 +151,16 @@ abstract class LiveView<S, U>(
         sub?.post(command)
     }
 
+    /**
+     * Sends a command only while the subscription is open; with none it is dropped, not queued. For a command that is
+     * stale at once and arrives without end (the played audio), which would otherwise pile up through a long
+     * resubscribe and flood the core when it came back.
+     */
+    protected fun postNow(command: JsonObject) {
+        val sub = synchronized(lock) { subscription }
+        sub?.post(command)
+    }
+
     protected abstract fun applySnapshot(snapshot: S)
 
     protected abstract fun applyUpdates(updates: List<U>)
