@@ -226,8 +226,9 @@ class EmailCode(
     ) {
         CoreLog.w("email sign-in: ${code ?: "no answer"}")
         // One snapshot: a reader on another thread never sees the words without the rest (a failure whose flow had
-        // not ended yet, the words over the old code).
+        // not ended yet, the words over the old code, or a screen still busy, whose Try again would do nothing).
         Snapshot.withMutableSnapshot {
+            busy = false
             val line = AccountRules.emailFieldError(code)
             if (line != null) {
                 if (stage == Stage.Code) this.code = ""
