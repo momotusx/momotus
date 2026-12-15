@@ -1,6 +1,6 @@
 {
   "id": "app.momotus.webos",
-  "version": "0.15.3",
+  "version": "0.15.4",
   "vendor": "Momotus",
   "type": "web",
   "main": "index.html",
