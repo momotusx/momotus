@@ -15,6 +15,26 @@ enum SpeechTap {
     static let chunk = rate
     /// Where a buffer may start away from where the previous one ended, in seconds, and still continue the epoch.
     static let jump = 0.02
+
+    /// Whether the played audio is tapped at all: the core's audio source is in shadow (`AUDIO_LIVE` is off, it
+    /// applies nothing), and a tap changes what the viewer hears (a multichannel mix folded to stereo, the leveler
+    /// rebuilt on each listen change, a route change mid-play) for no timing in return. Switch it on with the core's.
+    static let live = false
+
+    /// What the app does with the played audio at a moment (decision 15).
+    enum Action: Equatable {
+        /// Nothing: the core does not listen and no tap is installed.
+        case leave
+        /// The core listens and no tap is installed: it is told `no tap`.
+        case noTap
+        /// The tap code runs: it adds or removes the copy by the core's listening.
+        case tap
+    }
+
+    static func action(listening: Bool, live: Bool = SpeechTap.live) -> Action {
+        guard live else { return listening ? .noTap : .leave }
+        return .tap
+    }
 }
 
 // MARK: - The ring
