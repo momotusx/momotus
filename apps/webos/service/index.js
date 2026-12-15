@@ -629,7 +629,9 @@ function onSocket(ws, req) {
     }
     if (sockets.size === 0) releaseLater();
   });
-  ws.on('error', () => ws.terminate());
+  // ws has already started the close with the error's code (1009 for an oversized frame) and drains the
+  // socket; destroying it here would reset the connection, and the page would see 1006 instead.
+  ws.on('error', () => {});
 }
 
 function serve() {
