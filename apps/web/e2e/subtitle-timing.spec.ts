@@ -39,15 +39,17 @@ const clock = (ms: number) => {
   const p = (n: number, w = 2) => String(n).padStart(w, "0");
   return `${p(Math.floor(ms / 3_600_000))}:${p(Math.floor(ms / 60_000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
 };
-// Every third line of the film's own, shifted. A timing found once the film plays waits for a gap in what is drawn: no
-// cue from a second before the playhead to three after, under the old and the new timing (plans/2026-12-11-subtitle-
-// timing-v2.md decision 5), and the core only reads the film's track after two progress reports, 10 s in. With every
-// line, the 1.95 s shift leaves at most 2.85 s between cues under both timings, so no gap ever opens; real files have
-// stretches without dialogue.
-const LATE_SRT = lines()
-  .filter((_, i) => i % 3 === 0)
-  .map((t, i) => `${i + 1}\n${clock(t + LATE_MS)} --> ${clock(t + LATE_MS + 1200)}\nEnglish ${i + 1}\n`)
-  .join("\n");
+const srt = (starts: number[]) =>
+  starts.map((t, i) => `${i + 1}\n${clock(t + LATE_MS)} --> ${clock(t + LATE_MS + 1200)}\nEnglish ${i + 1}\n`).join("\n");
+// Every third line of the film's own, shifted: stretches without dialogue, as real files have. The timing found once the
+// film plays (10 s in, after two progress reports) goes out in the first gap: no cue from a second before the playhead
+// to three after, under the old and the new timing (plans/2026-12-11-subtitle-timing-v2.md decision 5).
+const SPARSE_SRT = srt(lines().filter((_, i) => i % 3 === 0));
+// Every line of the film's own, shifted: the 1.95 s shift leaves at most 2.85 s between cues under both timings, so the
+// 4 s gap never opens. After 30 s of play the timing goes out at the first moment no cue is drawn.
+const DENSE_SRT = srt(lines());
+/** The file the addon offers the film's stream: each scenario picks its own before it loads the page. */
+let offered: "sparse" | "dense" = "sparse";
 
 let core: { proc: ChildProcess; data: string } | null = null;
 let addon: Server | null = null;
@@ -70,14 +72,14 @@ function timingAddon(): Promise<Server> {
             name: "Timing\n240p",
             url: `${base}/film.webm`,
             behaviorHints: { filename: "Big.Buck.Bunny.2008.240p.WEB.VP9.webm", videoSize: statSync(FILM).size },
-            subtitles: [{ id: "late", lang: "eng", url: `${base}/late.srt` }],
+            subtitles: [{ id: `late-${offered}`, lang: "eng", url: `${base}/${offered}.srt` }],
           },
         ],
       });
     }
-    if (url === "/late.srt") {
+    if (url === "/sparse.srt" || url === "/dense.srt") {
       res.writeHead(200, { "content-type": "application/x-subrip" });
-      return res.end(LATE_SRT);
+      return res.end(url === "/dense.srt" ? DENSE_SRT : SPARSE_SRT);
     }
     if (url === "/film.webm") {
       const size = statSync(FILM).size;
@@ -221,4 +223,35 @@ test("a Reset before the timing comes leaves the track to the core, so the timin
   await expect(opts.locator(".sub-auto")).toContainText("Timing adjusted to this video");
   await expect(reset).toHaveCount(0);
   await context.close();
+});
+
+test("dense dialogue never has the 4 s gap: the timing still goes out after 30 s of play, between two cues", async ({ browser }) => {
+  // Found about 10 s in, then 30 s of play: a slow machine takes longer than the usual 45 s.
+  test.setTimeout(180_000);
+  offered = "dense";
+  let addonTrack: Json = null;
+  const { context } = await patchedContext(browser, TIMING_PORT, { viewport: { width: 1440, height: 900 } }, (view, snapshot) => {
+    if (view === "playback") addonTrack = snapshot?.subtitles?.find((t: Json) => t.lang === "eng") ?? addonTrack;
+    return snapshot;
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(`/play/movie/${BBB_ID}/${BBB_ID}?form=desktop`);
+    await expect(page.locator('[data-f="player:toggle"]')).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(() => {
+      const v = document.querySelector("video");
+      if (v) v.muted = true;
+    });
+    await startIfPaused(page);
+
+    // Found at about 10 s, shown once the 30 s of play are over: not before, and within the next gap between cues.
+    await expect.poll(() => addonTrack?.timing, { timeout: 120_000 }).toEqual({ ratio: 1, offsetMs: -LATE_MS });
+    expect(addonTrack.delayMs).toBe(-LATE_MS);
+    // Well past where it was found (the sparse file's timing shows at about 10 s).
+    const at = await page.evaluate(() => document.querySelector("video")?.currentTime ?? 0);
+    expect(at).toBeGreaterThan(25);
+  } finally {
+    offered = "sparse";
+    await context.close();
+  }
 });
