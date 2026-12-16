@@ -181,7 +181,7 @@ async fn read(
                     }
                     return;
                 }
-                tokio::task::yield_now().await;
+                mq_rt::yield_now().await;
             }
             said = say.changed() => if said.is_err() { return },
             heard = playhead.changed(), if feed.is_some() => {
@@ -273,7 +273,7 @@ impl Feed {
         if blocks.complete() {
             return None;
         }
-        let observed = self.tx.borrow().observed_ms();
+        let observed = blocks.observed_ms();
         let why = if blocks.clusters() == 0 && self.playing_ms >= UNAVAILABLE_AFTER_MS {
             "streamed unavailable"
         } else if self.playing_ms >= PLAYING_MAX_MS || observed >= OBSERVED_MAX_MS {
@@ -512,6 +512,30 @@ mod tests {
         feed.playing_ms += 5_000;
         assert_eq!(feed.spent(&blocks, &weak), None);
         assert_eq!(asked.load(Ordering::Relaxed), 2, "played on");
+    }
+
+    /// Code review r4 (G3): the limits read the parser's own observed time
+    /// (kept as a running sum), not a walk of the spans last published, which
+    /// is also a minute behind it.
+    #[test]
+    fn the_observed_limit_follows_the_parser_not_the_last_publish() {
+        let playback = crate::bare_playback();
+        let weak = Arc::downgrade(&playback);
+        let (tx, _rx) = watch::channel(Partial::new(PartialSource::Streamed));
+        let mut feed = Feed {
+            tx,
+            tracks: Arc::new((Vec::new(), Vec::new())),
+            mark: None,
+            playing_ms: 0,
+            last: None,
+            asked: None,
+        };
+        let bytes = film_of(1_900, 1_000);
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes[..bytes.len() - 100]);
+        assert!(!blocks.complete());
+        assert!(blocks.observed_ms() >= OBSERVED_MAX_MS);
+        assert_eq!(feed.spent(&blocks, &weak), Some("streamed limit"));
     }
 
     /// Code review r1: the reader lets go of its parser and channel once
