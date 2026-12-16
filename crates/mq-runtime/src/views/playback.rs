@@ -20,7 +20,7 @@ use mq_protocol::{ResourcePath, Source, decode_subtitles};
 use mq_relparse::fit;
 use mq_rt::JoinHandle;
 use mq_rt::StdInstant as Instant;
-use mq_server::{Format, Lease, SubtitleSlot, SubtitleTrouble, Upstream, Verdict};
+use mq_server::{Format, Lease, OpenWhy, SubtitleSlot, SubtitleTrouble, Upstream, Verdict};
 use mq_streams::{DeviceCaps, ParsedStream};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -836,6 +836,10 @@ struct State {
     /// gives the engine its exact rate (`report_duration`).
     #[cfg(feature = "torrent")]
     rate_of: Option<(mq_engine::TorrentHandle, usize, u64)>,
+    /// Where the torrent attempt that just failed died, as the report's word
+    /// (`stage_word`, `noDetails`); taken by the report of that attempt.
+    #[cfg(feature = "torrent")]
+    open_stage: Option<&'static str>,
     /// The playing torrent's claim, and the one a reopen holds through its
     /// back-off: the swarm stays loaded, peers and all, until the reopen's
     /// own lease claims it again (review r1).
@@ -1025,6 +1029,8 @@ impl State {
             torrents: Vec::new(),
             #[cfg(feature = "torrent")]
             rate_of: None,
+            #[cfg(feature = "torrent")]
+            open_stage: None,
             #[cfg(feature = "torrent")]
             claim: None,
             #[cfg(feature = "torrent")]
@@ -3012,6 +3018,16 @@ async fn until(at: Option<mq_rt::Instant>) {
     }
 }
 
+/// An attempt's failure as a closed word: a player passes any `kind` it
+/// likes, and a host or a file name in it must never reach a report.
+fn failure_word(kind: &str) -> &str {
+    if mq_reports::FAILURES.contains(&kind) {
+        kind
+    } else {
+        "other"
+    }
+}
+
 /// The report's view of a failed source: its kind, service, the player's
 /// failure class and status, and the release's format.
 fn report_attempt(
@@ -3032,7 +3048,7 @@ fn report_attempt(
     mq_reports::Attempt {
         source: Some(source.into()),
         store: stream.service.clone(),
-        failure: kind.map(str::to_owned),
+        failure: kind.map(|k| failure_word(k).to_owned()),
         status,
         resolution: serde_json::to_value(release.resolution).ok().and_then(word),
         codec: serde_json::to_value(release.codec).ok().and_then(word),
@@ -3094,6 +3110,12 @@ fn captured(s: &mut State) -> (mq_reports::Session, u64) {
 #[cfg(feature = "torrent")]
 const SWARM_SAMPLE: Duration = Duration::from_secs(2);
 
+/// How often a playing torrent's swarm is read for its session: its bytes
+/// and its marks come from the one read, so a rate is never over a stretch
+/// longer than its marks say.
+#[cfg(feature = "torrent")]
+const SWARM_EVERY: Duration = Duration::from_secs(2);
+
 /// A drop of a source that is opened again, as `report_drop`, with its
 /// swarm at the drop when it is a torrent: the engine's stats read outside
 /// the view's lock, within `SWARM_SAMPLE`. A weak link and a dying swarm
@@ -3123,16 +3145,7 @@ fn report_swarm_drop(
         mq_rt::spawn(async move {
             let stats = async { core.torrent_engine().await.ok()?.stats(torrent).await.ok() };
             let stats = mq_rt::timeout(SWARM_SAMPLE, stats).await.ok().flatten();
-            let mut report = report;
-            if let (Some(stats), Some(session)) = (&stats, report.session.as_mut()) {
-                session.upstream =
-                    Some(super::play_session::rate_words(stats.down_bytes_per_s).to_owned());
-            }
-            let words = swarm_words(stats.map(|s| (s.peers, s.down_bytes_per_s)));
-            report.message = Some(match report.message.take() {
-                Some(said) => format!("{said}, {words}"),
-                None => words,
-            });
+            let report = with_swarm(report, stats.as_ref());
             crate::reports::push_captured(report, generation);
         });
         return;
@@ -3141,14 +3154,74 @@ fn report_swarm_drop(
     crate::reports::push_captured(report, generation);
 }
 
+/// The swarm at a failed start: a fresh read within `SWARM_SAMPLE`, else
+/// the start's own last one. A failover never waits on a diagnostic.
+#[cfg(feature = "torrent")]
+async fn last_stats<T>(read: impl Future<Output = Option<T>>, seen: Option<T>) -> Option<T> {
+    mq_rt::timeout(SWARM_SAMPLE, read)
+        .await
+        .ok()
+        .flatten()
+        .or(seen)
+}
+
+/// A drop's report with its swarm at the drop in the message. The session
+/// is left as the play gathered it: its `upstream` is the measure of the
+/// playback (none for a file whole on disk), and the engine's rate right
+/// now is neither.
+#[cfg(feature = "torrent")]
+fn with_swarm(
+    mut report: mq_reports::Report,
+    stats: Option<&mq_engine::TorrentStats>,
+) -> mq_reports::Report {
+    let words = swarm_words(stats.map(swarm_sample));
+    report.message = Some(match report.message.take() {
+        Some(said) => format!("{said}, {words}"),
+        None => words,
+    });
+    report
+}
+
+/// A torrent's peers, download rate (bytes a second) and whether our own
+/// pause or space stop holds it, as a report reads them.
+#[cfg(feature = "torrent")]
+fn swarm_sample(stats: &mq_engine::TorrentStats) -> (usize, u64, bool) {
+    (
+        stats.peers,
+        stats.down_bytes_per_s,
+        stats.paused || stats.stopped_for_space,
+    )
+}
+
+/// Where a torrent start with its details known died, as the attempt's
+/// word, from the start's own history: held by us (`short` is the engine's
+/// own space check), an unchoke and then too little, a peer that connected
+/// and never unchoked us (`peered`: seen at any read of the start, or now),
+/// or no peer at all.
+#[cfg(feature = "torrent")]
+fn stage_word(stats: &mq_engine::TorrentStats, peered: bool, short: bool) -> &'static str {
+    if short || stats.paused || stats.stopped_for_space {
+        "held"
+    } else if stats.unchoked_ms.is_some() {
+        "stalled"
+    } else if peered || stats.peers > 0 {
+        "noUnchoke"
+    } else {
+        "noPeers"
+    }
+}
+
 /// A swarm's peers and download rate (bytes a second) as closed words with
 /// no digits, so the queue's merge (digits folded) keeps the buckets apart
 /// and the scrubber has nothing to take.
 #[cfg_attr(not(feature = "torrent"), allow(dead_code))]
-fn swarm_words(stats: Option<(usize, u64)>) -> String {
-    let Some((peers, bytes_per_s)) = stats else {
+fn swarm_words(stats: Option<(usize, u64, bool)>) -> String {
+    let Some((peers, bytes_per_s, held)) = stats else {
         return "swarm unknown".into();
     };
+    if held {
+        return "swarm held".into();
+    }
     let peers = match peers {
         0 => "no peers",
         1..=4 => "few peers",
@@ -3286,13 +3359,30 @@ fn failed_report(s: &mut State, empty: EmptyKind) -> (mq_reports::Report, u64) {
 }
 
 /// A source that never reached the player, for the report: its open failed
-/// (`open`, or `disk` for a full disk), or the budget ran out while it was
-/// still opening (`timeout`). Without it a play whose every source failed
-/// to open sends a report that names none.
-fn report_unopened(s: &mut State, stream: &ParsedStream, kind: &str) {
+/// (`open` with the origin's `status`, a word of `open_kind`, or `disk` for a
+/// full disk), or the budget ran out while it was still opening (`timeout`).
+/// Without it a play whose every source failed to open sends a report that
+/// names none.
+fn report_unopened(s: &mut State, stream: &ParsedStream, kind: &str, status: Option<u16>) {
     if s.report_attempts.len() < 5 {
         s.report_attempts
-            .push(report_attempt(stream, Some(kind), None));
+            .push(report_attempt(stream, Some(kind), status));
+    }
+}
+
+/// The report's failure word and status for a source the server could not
+/// open: the origin's status under `open`, else a closed word. Never a
+/// URL, a host or a body.
+fn open_kind(why: Option<OpenWhy>) -> (&'static str, Option<u16>) {
+    match why {
+        Some(OpenWhy::Status(code)) => ("open", Some(code)),
+        Some(OpenWhy::Unreachable) => ("unreachable", None),
+        Some(OpenWhy::Silent) => ("silent", None),
+        Some(OpenWhy::Private) => ("private", None),
+        Some(OpenWhy::Playlist) => ("playlist", None),
+        Some(OpenWhy::Format) => ("format", None),
+        Some(OpenWhy::Protected) => ("protected", None),
+        None => ("open", None),
     }
 }
 
@@ -3673,6 +3763,13 @@ async fn resolve_next(
         // The debrid link this attempt resolved, for a reopen whose own limit
         // ends it before its probe does (review r6).
         let tried_link = Mutex::new(None::<String>);
+        // Why the server could not open this source, for its report.
+        let open_why = Mutex::new(None::<OpenWhy>);
+        // No stage of an earlier attempt is this one's.
+        #[cfg(feature = "torrent")]
+        {
+            lock(&state).open_stage = None;
+        }
         // The HTTP source's received bytes, for the session's `upstream`.
         let counter = Mutex::new(None::<Arc<AtomicU64>>);
         let work = async {
@@ -3728,6 +3825,11 @@ async fn resolve_next(
                         // A format or a copy protection the player cannot
                         // play is the version's, never the source's reach.
                         Err(e) => {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            let e = {
+                                *lock(&open_why) = Some(e.why);
+                                e.words
+                            };
                             let words = [mq_server::FORMAT_NOT_HERE, mq_server::COPY_PROTECTED];
                             if words.contains(&e.as_str()) {
                                 not_here(&state);
@@ -3776,7 +3878,7 @@ async fn resolve_next(
                 () = until(end) => {
                     let mut s = lock(&state);
                     if current(&s, run) {
-                        report_unopened(&mut s, &stream, "timeout");
+                        report_unopened(&mut s, &stream, "timeout", None);
                         out_of_budget(&mut s);
                         snapshot.set(s.snapshot.clone());
                     }
@@ -3895,6 +3997,22 @@ async fn resolve_next(
                 if matches!(upstream, Upstream::Http { .. }) {
                     let attempt = lock(&state).snapshot.attempt;
                     spawn_http_sample(&core, &state, attempt);
+                }
+                #[cfg(feature = "torrent")]
+                if matches!(upstream, Upstream::Torrent { .. }) {
+                    let watch = {
+                        let s = lock(&state);
+                        (s.rate_of).map(|(torrent, file, len)| SwarmWatch {
+                            attempt: s.snapshot.attempt,
+                            run,
+                            torrent,
+                            file,
+                            len,
+                        })
+                    };
+                    if let Some(watch) = watch {
+                        spawn_swarm_watch(&core, &state, watch);
+                    }
                 }
                 // The torrent file it plays, for "On this device".
                 let played = match &upstream {
@@ -4129,7 +4247,16 @@ async fn resolve_next(
                     if disk {
                         failed_to_start(&mut s);
                     }
-                    report_unopened(&mut s, &stream, if disk { "disk" } else { "open" });
+                    #[cfg(feature = "torrent")]
+                    let stage = s.open_stage.take();
+                    #[cfg(not(feature = "torrent"))]
+                    let stage = None;
+                    let (kind, status) = match stage {
+                        _ if disk => ("disk", None),
+                        Some(stage) => (stage, None),
+                        None => open_kind(lock(&open_why).take()),
+                    };
+                    report_unopened(&mut s, &stream, kind, status);
                     s.snapshot.attempts.push(attempt(&stream, &error));
                     s.play.source_left("failed");
                     note_failure(&mut s);
@@ -4550,6 +4677,7 @@ async fn open_torrent(
     use mq_engine::FileHint;
     let state = run.0;
     let hash = torrent_id(info_hash);
+    lock(state).open_stage = None;
     // A swarm that played, opened again after a drop: a start that fails
     // now is the moment's (the link's, the network's), so nothing is
     // remembered against the swarm and its torrent stays in the engine,
@@ -4559,6 +4687,9 @@ async fn open_torrent(
         let mut s = lock(state);
         if s.failed_hashes.contains(&hash) {
             failed_to_start(&mut s);
+            if current(&s, run.2) {
+                s.open_stage = Some("same");
+            }
             return Err(SAME_TORRENT.into());
         }
     }
@@ -4655,6 +4786,9 @@ async fn open_torrent(
             let now = {
                 let mut s = lock(state);
                 failed_to_start(&mut s);
+                if current(&s, run.2) {
+                    s.open_stage = Some("noDetails");
+                }
                 if reopening {
                     return "No peer sent the torrent's details in time".to_owned();
                 }
@@ -4739,6 +4873,11 @@ async fn open_torrent(
             .await
             .unwrap_or(false)
     };
+    // Whether a peer was connected at any read of this start.
+    let peered = std::sync::atomic::AtomicBool::new(false);
+    // The start's last read of the swarm, for the report when a fresh one
+    // is not to be waited for.
+    let seen = Mutex::new(None);
     let started = async {
         let file = engine.select_file(torrent, profile, &hint).await?;
         let len = engine.files(torrent)?.get(file).map_or(0, |f| f.len);
@@ -4780,6 +4919,10 @@ async fn open_torrent(
         // piece verifies only whole, long after its first blocks.
         let progress = || async {
             let s = engine.stats(torrent).await.ok()?;
+            if s.peers > 0 || s.unchoked_ms.is_some() {
+                peered.store(true, Ordering::Relaxed);
+            }
+            *lock(&seen) = Some(s.clone());
             publish_start(run, sample(&s));
             ahead_now();
             Some(Progress {
@@ -4800,13 +4943,9 @@ async fn open_torrent(
     // A start our own space stop held is not the swarm's failure: nothing
     // is remembered against it (review r3 P2).
     let short = engine.short_of_space(torrent);
+    let swarm_failed = (started.as_ref()).is_ok_and(|(_, _, started)| not_started(started));
     // Another source of a swarm that did not start is skipped in this view.
-    if !short
-        && !reopening
-        && started
-            .as_ref()
-            .is_ok_and(|(_, _, started)| not_started(started))
-    {
+    if !short && !reopening && swarm_failed {
         lock(state).failed_hashes.push(hash);
     }
     let failed = match started {
@@ -4888,6 +5027,24 @@ async fn open_torrent(
         }
         Ok((_, _, Started::Ready(Err(e)))) | Err(e) => unsaid(e),
     };
+    // The swarm as it was when the start died, read before the torrent
+    // goes: only for a report that gathers, and never waited on past
+    // `SWARM_SAMPLE` (the start's own last read stands in).
+    let gathering = lock(state).play.live();
+    let last = lock(&seen).take();
+    let stats = if swarm_failed && gathering {
+        last_stats(async { engine.stats(torrent).await.ok() }, last).await
+    } else {
+        None
+    };
+    if let Some(stats) = stats {
+        let mut s = lock(state);
+        if current(&s, run.2) {
+            s.open_stage = Some(stage_word(&stats, peered.load(Ordering::Relaxed), short));
+            let (peers, _, held) = swarm_sample(&stats);
+            s.play.swarm(peers, held || short);
+        }
+    }
     // The next candidate plays instead: stop downloading this one, unless
     // another playback still claims it (the engine then keeps it). What it
     // held before this start stays.
@@ -5764,6 +5921,84 @@ fn spawn_sample(
             min,
             mq_library::hlc::now_ms(),
         );
+    });
+}
+
+/// The torrent a swarm watch was started for, and the play it belongs to.
+#[cfg(feature = "torrent")]
+#[derive(Clone, Copy)]
+struct SwarmWatch {
+    attempt: u64,
+    run: u64,
+    torrent: mq_engine::TorrentHandle,
+    file: usize,
+    len: u64,
+}
+
+/// The watch still owns the play: the view lives, no failover or resolve
+/// has begun since (the run moved), the source is the one it was started
+/// for and is still the playing torrent, and the session still gathers
+/// (reports off ends it).
+#[cfg(feature = "torrent")]
+fn watch_owns(s: &State, w: &SwarmWatch) -> bool {
+    current(s, w.run)
+        && s.snapshot.attempt == w.attempt
+        && s.rate_of.is_some_and(|(t, ..)| t == w.torrent)
+        && s.play.live()
+}
+
+/// A sample into the session, if the watch still owns the play under the
+/// lock that writes: a sample that was in flight across a failover writes
+/// nothing into the next source's session.
+#[cfg(feature = "torrent")]
+fn record_swarm(state: &Mutex<State>, w: &SwarmWatch, stats: &mq_engine::TorrentStats) -> bool {
+    let mut s = lock(state);
+    if !watch_owns(&s, w) {
+        return false;
+    }
+    let (peers, _, held) = swarm_sample(stats);
+    s.play.received(stats.received_bytes);
+    s.play.swarm(peers, held);
+    true
+}
+
+/// While a torrent plays: its received bytes and its swarm go into the
+/// session, as a link's bytes do. Ends with the play it was started for,
+/// and when the file is whole on disk (a torrent that needs no peer says
+/// nothing of its swarm).
+#[cfg(feature = "torrent")]
+fn spawn_swarm_watch(core: &Core, state: &Arc<Mutex<State>>, w: SwarmWatch) {
+    let (core, state) = (core.clone(), Arc::downgrade(state));
+    mq_rt::spawn(async move {
+        loop {
+            let Some(state) = state.upgrade() else {
+                return;
+            };
+            if !watch_owns(&lock(&state), &w) {
+                return;
+            }
+            let sample = async {
+                let engine = core.torrent_engine().await.ok()?;
+                let stats = engine.stats(w.torrent).await.ok()?;
+                let whole = engine.held_ahead(w.torrent, w.file, 0).await >= w.len;
+                Some((stats, whole))
+            };
+            if let Some((stats, whole)) = mq_rt::timeout(SWARM_SAMPLE, sample).await.ok().flatten()
+            {
+                if whole {
+                    let mut s = lock(&state);
+                    if watch_owns(&s, &w) {
+                        s.play.counting(None);
+                    }
+                    return;
+                }
+                if !record_swarm(&state, &w, &stats) {
+                    return;
+                }
+            }
+            drop(state);
+            mq_rt::sleep(SWARM_EVERY).await;
+        }
     });
 }
 
@@ -7665,22 +7900,82 @@ mod tests {
         );
     }
 
+    /// A final read of the swarm that does not answer within the sample is
+    /// given up for the start's own last one, and a prompt one wins.
+    #[cfg(feature = "torrent")]
+    #[tokio::test(start_paused = true)]
+    async fn a_swarm_read_that_hangs_gives_way_to_the_last_one() {
+        let began = mq_rt::Instant::now();
+        let hung = last_stats(std::future::pending::<Option<u8>>(), Some(7)).await;
+        assert_eq!(hung, Some(7));
+        assert!(began.elapsed() <= SWARM_SAMPLE + Duration::from_millis(50));
+        assert_eq!(last_stats(async { Some(9u8) }, Some(7)).await, Some(9));
+        assert_eq!(last_stats(async { None }, Some(7u8)).await, Some(7));
+        assert_eq!(
+            last_stats(std::future::pending::<Option<u8>>(), None).await,
+            None
+        );
+    }
+
+    /// A drop's report names the swarm at the drop and leaves the session's
+    /// `upstream` as the play gathered it: not the engine's rate now, and
+    /// none for a file whole on disk.
+    #[cfg(feature = "torrent")]
+    #[test]
+    fn a_drops_swarm_leaves_the_sessions_upstream_alone() {
+        let busy = mq_engine::TorrentStats {
+            peers: 12,
+            down_bytes_per_s: 800_000,
+            ..Default::default()
+        };
+        let drop = |upstream: Option<&str>, stats| {
+            let mut report = drop_report(Some("stall"), None, None, 60_000, None, "");
+            report.session = Some(Box::new(mq_reports::Session {
+                upstream: upstream.map(str::to_owned),
+                ..Default::default()
+            }));
+            with_swarm(report, stats)
+        };
+        let unknown = drop(Some("unknown"), Some(&busy));
+        assert_eq!(
+            unknown.session.as_ref().unwrap().upstream.as_deref(),
+            Some("unknown")
+        );
+        assert!(
+            unknown
+                .message
+                .as_deref()
+                .unwrap()
+                .ends_with("swarm fast with some peers"),
+            "{:?}",
+            unknown.message
+        );
+        let whole = drop(None, Some(&busy));
+        assert_eq!(whole.session.as_ref().unwrap().upstream, None);
+        assert!(drop(None, None).message.unwrap().ends_with("swarm unknown"));
+    }
+
     /// A drop's swarm in closed words with no digits
     /// (plans/firetv-midplay-failure-2026-12-12.md 4.4).
     #[test]
     fn a_drops_swarm_is_said_in_closed_words() {
         assert_eq!(swarm_words(None), "swarm unknown");
-        assert_eq!(swarm_words(Some((0, 0))), "swarm idle with no peers");
-        assert_eq!(swarm_words(Some((3, 200_000))), "swarm slow with few peers");
+        assert_eq!(swarm_words(Some((0, 0, false))), "swarm idle with no peers");
         assert_eq!(
-            swarm_words(Some((12, 800_000))),
+            swarm_words(Some((3, 200_000, false))),
+            "swarm slow with few peers"
+        );
+        assert_eq!(
+            swarm_words(Some((12, 800_000, false))),
             "swarm fast with some peers"
         );
         assert_eq!(
-            swarm_words(Some((40, 12_499))),
+            swarm_words(Some((40, 12_499, false))),
             "swarm idle with many peers"
         );
-        for words in [swarm_words(Some((7, 5_000_000))), swarm_words(None)] {
+        // Our own pause or space stop is no silent swarm.
+        assert_eq!(swarm_words(Some((0, 0, true))), "swarm held");
+        for words in [swarm_words(Some((7, 5_000_000, true))), swarm_words(None)] {
             assert!(!words.contains(|c: char| c.is_ascii_digit() || c == ':' || c == '='));
         }
     }
@@ -7784,7 +8079,7 @@ mod tests {
             r#"{{"infoHash":"{}","fileIdx":0}}"#,
             "e".repeat(40)
         ));
-        report_unopened(&mut s, &torrent, "timeout");
+        report_unopened(&mut s, &torrent, "timeout", None);
         let (cut, _) = failed_report(&mut s, EmptyKind::NotStarted);
         assert_eq!(kind(&cut).as_deref(), Some("notStarted"));
         assert_eq!(cut.attempts.len(), 1);
@@ -9213,7 +9508,146 @@ mod tests {
         let s = lock(&view.state);
         assert_eq!(s.report_attempts.len(), 1, "{:?}", s.snapshot.attempts);
         assert_eq!(s.report_attempts[0].source.as_deref(), Some("http"));
-        assert_eq!(s.report_attempts[0].failure.as_deref(), Some("open"));
+        assert_eq!(s.report_attempts[0].failure.as_deref(), Some("private"));
+        assert_eq!(s.report_attempts[0].status, None);
+    }
+
+    /// A player's own `kind` is a free string at the bridge: only a listed
+    /// word reaches an attempt's failure, anything else is `other`, and every
+    /// word the runtime writes itself is listed.
+    #[test]
+    fn an_attempts_failure_is_a_closed_word() {
+        let link = stream(r#"{"url":"http://127.0.0.1:1/a.mkv"}"#);
+        let said = |kind: &str| report_attempt(&link, Some(kind), None).failure;
+        for hostile in ["private.example", "holiday.mkv", "", "HTTP", "a b"] {
+            assert_eq!(said(hostile).as_deref(), Some("other"), "{hostile}");
+        }
+        assert_eq!(report_attempt(&link, None, None).failure, None);
+        let own = [
+            "http",
+            "network",
+            "timeout",
+            "unreadable",
+            "decode",
+            "picture",
+            "audio",
+            "stall",
+            "ended",
+            "other",
+            "disk",
+            "noDetails",
+            "noPeers",
+            "noUnchoke",
+            "stalled",
+            "held",
+            "same",
+        ];
+        let opened = [
+            None,
+            Some(OpenWhy::Status(403)),
+            Some(OpenWhy::Unreachable),
+            Some(OpenWhy::Silent),
+            Some(OpenWhy::Private),
+            Some(OpenWhy::Playlist),
+            Some(OpenWhy::Format),
+            Some(OpenWhy::Protected),
+        ]
+        .map(|why| open_kind(why).0);
+        for word in own.into_iter().chain(opened) {
+            assert_eq!(said(word).as_deref(), Some(word), "{word}");
+        }
+    }
+
+    /// The report of a link that did not open says why: the origin's status,
+    /// or a closed word for a connection that never came to be. No address,
+    /// host or body goes with it.
+    #[tokio::test]
+    async fn a_link_that_did_not_open_says_why_in_the_report() {
+        let core = Core::temporary("default").unwrap();
+        // A last source that never answers keeps the play, and so its
+        // report's attempts, from ending.
+        let held = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        core.set_debrid_origin(&format!("http://{}", held.local_addr().unwrap()));
+        core.set_debrid_keys(&[(StoreId::RealDebrid, "rd".into())]);
+        mq_rt::spawn(async move {
+            let mut kept = Vec::new();
+            while let Ok((socket, _)) = held.accept().await {
+                kept.push(socket);
+            }
+        });
+        // A local origin answering 403, and a port nothing listens on; their
+        // addon is local too, so the server may reach them.
+        let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let denied_port = origin.local_addr().unwrap().port();
+        mq_rt::spawn(async move {
+            while let Ok((mut socket, _)) = origin.accept().await {
+                let mut buf = [0u8; 4096];
+                let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut buf).await;
+                let _ = tokio::io::AsyncWriteExt::write_all(
+                    &mut socket,
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
+            }
+        });
+        // A playlist this player does not play: it asks for no formats.
+        let playlist = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let playlist_port = playlist.local_addr().unwrap().port();
+        mq_rt::spawn(async move {
+            while let Ok((mut socket, _)) = playlist.accept().await {
+                let mut buf = [0u8; 4096];
+                let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut buf).await;
+                let body = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg.ts\n#EXT-X-ENDLIST\n";
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, reply.as_bytes()).await;
+            }
+        });
+        let dead = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dead_port = dead.local_addr().unwrap().port();
+        drop(dead);
+        let local = |port: u16| {
+            let mut link = stream(&format!(r#"{{"url":"http://127.0.0.1:{port}/v.mkv"}}"#));
+            link.addon_url = url::Url::parse("http://127.0.0.1:9/manifest.json").ok();
+            link
+        };
+        let slow = stream(&format!(
+            r#"{{"infoHash":"{}","fileIdx":0}}"#,
+            "e".repeat(40)
+        ));
+        let view = PlaybackView::open_for(
+            &core,
+            vec![
+                local(denied_port),
+                local(dead_port),
+                local(playlist_port),
+                slow,
+            ],
+            PlayTarget::default(),
+            &[],
+        );
+        let started = mq_rt::Instant::now();
+        while lock(&view.state).report_attempts.len() < 3 && started.elapsed().as_secs() < 30 {
+            mq_rt::sleep(Duration::from_millis(50)).await;
+        }
+        let s = lock(&view.state);
+        let seen: Vec<_> = s
+            .report_attempts
+            .iter()
+            .map(|a| (a.failure.as_deref(), a.status))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (Some("open"), Some(403)),
+                (Some("unreachable"), None),
+                (Some("format"), None),
+            ],
+            "{:?}",
+            s.snapshot.attempts
+        );
     }
 
     /// Review 2026-10-23 P2-2, in any build: a link opening slowly gets
@@ -10042,13 +10476,11 @@ mod tests {
         assert_eq!(errors, ["No peer sent the torrent's details in time"]);
     }
 
-    /// Review P2-3: a torrent whose details are known but that sends nothing
-    /// by the deadline (`Late`) is skipped from another source too.
+    /// A torrent whose details are known to `engine` and that no peer
+    /// has: the hash.
     #[cfg(feature = "torrent")]
-    #[tokio::test]
-    async fn a_torrent_late_at_its_deadline_is_skipped_from_another_source() {
-        let (engine, dir) = own_engine().await;
-        let src = dir.path().join("src");
+    async fn known_unseeded(engine: &mq_engine::Engine, dir: &std::path::Path) -> String {
+        let src = dir.join("src");
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join("movie.mkv"), vec![7u8; 1 << 20]).unwrap();
         let spawner = mq_engine::librqbit::spawn_utils::BlockingSpawner::new(2);
@@ -10061,11 +10493,20 @@ mod tests {
             .await
             .unwrap();
         let hash = created.info_hash().as_string();
-        // Its details known, no peer to send it.
         engine
             .add_torrent_bytes(created.as_bytes().unwrap().to_vec(), &[])
             .await
             .unwrap();
+        hash
+    }
+
+    /// Review P2-3: a torrent whose details are known but that sends nothing
+    /// by the deadline (`Late`) is skipped from another source too.
+    #[cfg(feature = "torrent")]
+    #[tokio::test]
+    async fn a_torrent_late_at_its_deadline_is_skipped_from_another_source() {
+        let (engine, dir) = own_engine().await;
+        let hash = known_unseeded(&engine, dir.path()).await;
         let core = Core::temporary("default").unwrap();
         core.set_torrent_engine(engine);
         let known = stream(&format!(r#"{{"infoHash":"{hash}","fileIdx":0}}"#));
@@ -10092,6 +10533,190 @@ mod tests {
         );
     }
 
+    /// A sample in flight when the source fails over lands after the next
+    /// source's `try`: the watch no longer owns the play, so it writes
+    /// nothing into the new session, and a watch of a closed view or of a
+    /// session that stopped gathering owns nothing either.
+    #[cfg(feature = "torrent")]
+    #[tokio::test]
+    async fn a_swarm_sample_that_lands_after_a_failover_writes_nothing() {
+        let s = super::engine_support::swarm(true).await;
+        let t = (s.leecher)
+            .add_magnet(&s.info_hash, &[], &[s.seeder_addr])
+            .await
+            .unwrap();
+        let stats = s.leecher.stats(t).await.unwrap();
+        let mut st = State::new(Vec::new(), None);
+        st.play = PlaySession::on();
+        st.run = 5;
+        st.snapshot.attempt = 2;
+        st.rate_of = Some((t, 0, 1));
+        let state = Mutex::new(st);
+        let w = SwarmWatch {
+            attempt: 2,
+            run: 5,
+            torrent: t,
+            file: 0,
+            len: 1,
+        };
+        let swarm_events = |state: &Mutex<State>| {
+            let session = lock(state).play.report(None).0;
+            let swarm = session.timeline.iter().filter(|e| e.e == "swarm");
+            (swarm.count(), session.upstream)
+        };
+        assert!(record_swarm(&state, &w, &stats));
+        assert_eq!(swarm_events(&state), (1, Some("unknown".into())));
+        // The source fails over: the run moves on, the source is released,
+        // and the next source is tried; the old sample then lands.
+        {
+            let mut g = lock(&state);
+            g.run += 1;
+            release_all(&mut g);
+            g.play.tried(1, "http", None);
+        }
+        assert!(!record_swarm(&state, &w, &stats));
+        assert_eq!(
+            swarm_events(&state),
+            (1, None),
+            "no swarm event after the new source's try, and no bytes"
+        );
+        assert_eq!(
+            lock(&state)
+                .play
+                .report(None)
+                .0
+                .timeline
+                .last()
+                .map(|e| e.e.as_str()),
+            Some("try")
+        );
+        // Each of the ways to lose it.
+        let mut g = lock(&state);
+        g.run = 5;
+        g.rate_of = Some((t, 0, 1));
+        assert!(watch_owns(&g, &w));
+        g.closed = true;
+        assert!(!watch_owns(&g, &w));
+        g.closed = false;
+        g.snapshot.attempt = 3;
+        assert!(!watch_owns(&g, &w), "another source adopted");
+        g.snapshot.attempt = 2;
+        g.play = PlaySession::off();
+        assert!(!watch_owns(&g, &w), "reports are off");
+    }
+
+    /// A torrent whole on disk needs no peer: its report says nothing of a
+    /// swarm and has no `upstream`, so a decode failure is not blamed on one.
+    #[cfg(feature = "torrent")]
+    #[tokio::test]
+    async fn a_torrent_whole_on_disk_says_nothing_of_a_swarm() {
+        let s = super::engine_support::swarm(true).await;
+        let t = (s.leecher)
+            .add_magnet(&s.info_hash, &[], &[s.seeder_addr])
+            .await
+            .unwrap();
+        let movie = (s.leecher.files(t).unwrap().iter())
+            .position(|f| f.path.ends_with("movie.mkv"))
+            .unwrap();
+        let len = s.movie.len() as u64;
+        // Whole before the view opens.
+        let engine = s.leecher.clone();
+        let download = engine.download(t, movie).await.unwrap();
+        let begun = mq_rt::Instant::now();
+        while engine.held_ahead(t, movie, 0).await < len && begun.elapsed().as_secs() < 30 {
+            mq_rt::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(engine.held_ahead(t, movie, 0).await >= len, "not whole");
+        let core = Core::temporary("default").unwrap();
+        core.set_torrent_engine(s.leecher.clone());
+        let torrent = stream(&format!(
+            r#"{{"infoHash":"{}","fileIdx":{movie}}}"#,
+            s.info_hash
+        ));
+        let view = PlaybackView::open(&core, vec![torrent], PlayTarget::default());
+        lock(&view.state).play = PlaySession::on();
+        let begun = mq_rt::Instant::now();
+        while view.snapshot().phase != PlaybackPhase::Ready && begun.elapsed().as_secs() < 30 {
+            mq_rt::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(view.snapshot().phase, PlaybackPhase::Ready);
+        // Past two reads of the watch.
+        mq_rt::sleep(SWARM_EVERY * 2 + Duration::from_millis(500)).await;
+        let session = lock(&view.state).play.report(None).0;
+        let swarm = session.timeline.iter().filter(|e| e.e == "swarm").count();
+        assert_eq!((swarm, session.upstream.clone()), (0, None), "{session:?}");
+        drop(download);
+    }
+
+    /// The report's failure words of a play's first `n` unopened sources, read
+    /// while a last source (a service that never answers) keeps the play, and
+    /// so its report's attempts, from ending.
+    #[cfg(feature = "torrent")]
+    async fn failures_of_first(
+        core: &Core,
+        first: Vec<ParsedStream>,
+        n: usize,
+    ) -> (PlaybackView, Vec<Option<String>>) {
+        let held = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        core.set_debrid_origin(&format!("http://{}", held.local_addr().unwrap()));
+        core.set_debrid_keys(&[(StoreId::RealDebrid, "rd".into())]);
+        mq_rt::spawn(async move {
+            let mut kept = Vec::new();
+            while let Ok((socket, _)) = held.accept().await {
+                kept.push(socket);
+            }
+        });
+        let last = stream(&format!(
+            r#"{{"infoHash":"{}","fileIdx":0}}"#,
+            "e".repeat(40)
+        ));
+        let mut sources = first;
+        sources.push(last);
+        let view = PlaybackView::open(core, sources, PlayTarget::default());
+        // Before the resolve runs (this test's one thread).
+        lock(&view.state).play = PlaySession::on();
+        let begun = mq_rt::Instant::now();
+        while lock(&view.state).report_attempts.len() < n && begun.elapsed().as_secs() < 80 {
+            mq_rt::sleep(Duration::from_millis(100)).await;
+        }
+        let failures = (lock(&view.state).report_attempts.iter())
+            .map(|a| a.failure.clone())
+            .collect();
+        (view, failures)
+    }
+
+    /// A torrent start that failed says where it died in the report: a magnet
+    /// whose details never came, or details and no peer (with the swarm's
+    /// own word in the timeline). Nothing but a closed word.
+    #[cfg(feature = "torrent")]
+    #[tokio::test]
+    async fn a_torrent_that_did_not_start_says_where_in_the_report() {
+        tokio::time::pause();
+        let ((engine, _dir), silent) = (own_engine().await, silent_tracker());
+        let core = Core::temporary("default").unwrap();
+        core.set_torrent_engine(engine);
+        let (_view, failures) = failures_of_first(&core, vec![dead_torrent(&silent)], 1).await;
+        assert_eq!(failures, [Some("noDetails".to_owned())]);
+
+        let (engine, dir) = own_engine().await;
+        let hash = known_unseeded(&engine, dir.path()).await;
+        let core = Core::temporary("default").unwrap();
+        core.set_torrent_engine(engine);
+        let known = stream(&format!(r#"{{"infoHash":"{hash}","fileIdx":0}}"#));
+        // The same torrent again, skipped, says so in a word of its own.
+        let (view, failures) = failures_of_first(&core, vec![known.clone(), known], 2).await;
+        assert_eq!(
+            failures,
+            [Some("noPeers".to_owned()), Some("same".to_owned())]
+        );
+        let session = lock(&view.state).play.report(None).0;
+        let swarm: Vec<_> = (session.timeline.iter())
+            .filter(|e| e.e == "swarm")
+            .map(|e| e.w.as_deref())
+            .collect();
+        assert_eq!(swarm, [Some("noPeers")]);
+    }
+
     /// Review P2-3: a start that ends late or stalled marks its swarm as not
     /// started in this view; a Ready, a wrong file or an error does not.
     #[test]
@@ -10102,6 +10727,80 @@ mod tests {
         assert!(!not_started(&Started::<()>::Wrong(
             "another episode".into()
         )));
+    }
+
+    /// A start that failed with its details known says where it died, in the
+    /// engine's own terms: held by us, peers but no unchoke, an unchoke and
+    /// then too little, no peer at all.
+    #[cfg(feature = "torrent")]
+    #[test]
+    fn a_start_that_died_says_where() {
+        let stats = |peers, unchoked_ms, paused, stopped_for_space| mq_engine::TorrentStats {
+            peers,
+            unchoked_ms,
+            paused,
+            stopped_for_space,
+            ..Default::default()
+        };
+        let said = |s, short| stage_word(&s, false, short);
+        assert_eq!(said(stats(0, None, false, false), false), "noPeers");
+        assert_eq!(said(stats(4, None, false, false), false), "noUnchoke");
+        assert_eq!(said(stats(4, Some(900), false, false), false), "stalled");
+        assert_eq!(said(stats(0, Some(900), false, false), false), "stalled");
+        assert_eq!(said(stats(0, None, true, false), false), "held");
+        assert_eq!(said(stats(4, None, false, true), false), "held");
+        assert_eq!(said(stats(4, None, false, false), true), "held");
+        // A peer that connected during the start and left again, with no
+        // unchoke, is no "no peers".
+        let left = stats(0, None, false, false);
+        assert_eq!(stage_word(&left, true, false), "noUnchoke");
+        assert_eq!(stage_word(&left, false, false), "noPeers");
+        // Our own stop wins over what the start saw only while it holds.
+        assert_eq!(stage_word(&left, true, true), "held");
+        // The swarm sample a report carries: peers, rate, and our own stop.
+        assert_eq!(swarm_sample(&stats(3, None, false, false)), (3, 0, false));
+        assert_eq!(swarm_sample(&stats(3, None, true, false)), (3, 0, true));
+        assert_eq!(swarm_sample(&stats(3, None, false, true)), (3, 0, true));
+    }
+
+    /// A torrent that plays reports its swarm as a link does its bytes: the
+    /// session has `upstream` and a peers word, so a stall or a drop of a
+    /// silent swarm is told from our own stop.
+    #[cfg(feature = "torrent")]
+    #[tokio::test]
+    async fn a_torrent_play_reports_its_swarm() {
+        // A file past the window: not whole on disk at its start.
+        let s = super::engine_support::swarm_big(64 << 20, 1 << 20).await;
+        let t = (s.leecher)
+            .add_magnet(&s.info_hash, &[], &[s.seeder_addr])
+            .await
+            .unwrap();
+        let movie = (s.leecher.files(t).unwrap().iter())
+            .position(|f| f.path.ends_with("movie.mkv"))
+            .unwrap();
+        let core = Core::temporary("default").unwrap();
+        core.set_torrent_engine(s.leecher.clone());
+        let torrent = stream(&format!(
+            r#"{{"infoHash":"{}","fileIdx":{movie}}}"#,
+            s.info_hash
+        ));
+        let view = PlaybackView::open(&core, vec![torrent], PlayTarget::default());
+        // Before the resolve runs (this test's one thread).
+        lock(&view.state).play = PlaySession::on();
+        let begun = mq_rt::Instant::now();
+        let mut swarm = Vec::new();
+        while swarm.is_empty() && begun.elapsed().as_secs() < 30 {
+            mq_rt::sleep(Duration::from_millis(50)).await;
+            let session = lock(&view.state).play.report(None).0;
+            swarm = (session.timeline.iter())
+                .filter(|e| e.e == "swarm")
+                .map(|e| e.w.clone())
+                .collect();
+        }
+        assert_eq!(view.snapshot().phase, PlaybackPhase::Ready);
+        assert_eq!(swarm, [Some("fewPeers".to_owned())]);
+        let session = lock(&view.state).play.report(None).0;
+        assert!(session.upstream.is_some(), "{session:?}");
     }
 
     /// Review P3-10: one torrent is one hash however the addon spells it.

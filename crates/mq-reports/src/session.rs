@@ -141,6 +141,8 @@ pub const WORDS: &[&str] = &[
     "idle",
     "slow",
     "fast",
+    // a torrent held by our own pause or space stop
+    "held",
     // player states
     "idleState",
     "buffering",
@@ -148,6 +150,11 @@ pub const WORDS: &[&str] = &[
     "ended",
     "playing",
     "paused",
+    // the stream's bit depth and the decoder's kind
+    "tenBit",
+    "eightBit",
+    "hardware",
+    "software",
     // heights and codecs
     "sd",
     "h720",
@@ -167,6 +174,41 @@ pub const WORDS: &[&str] = &[
     "opus",
     "flac",
     "mp3",
+];
+
+/// Every failure word an attempt may carry: what a player says failed
+/// (`failOver`'s kind), what the stream server says of a link that did not
+/// open, and where a torrent's start died. A source or a player never
+/// writes the word itself: the runtime maps anything else to `other`, the
+/// relay drops it.
+pub const FAILURES: &[&str] = &[
+    // a player's own kinds
+    "http",
+    "network",
+    "timeout",
+    "unreadable",
+    "decode",
+    "picture",
+    "audio",
+    "stall",
+    "ended",
+    "other",
+    // a link that did not open
+    "open",
+    "unreachable",
+    "silent",
+    "private",
+    "playlist",
+    "format",
+    "protected",
+    "disk",
+    // a torrent whose start died
+    "noDetails",
+    "noPeers",
+    "noUnchoke",
+    "stalled",
+    "held",
+    "same",
 ];
 
 /// The stores an attempt or a chain link may name: the debrid services the

@@ -395,6 +395,32 @@ async fn an_attempts_open_kind_is_kept_and_a_url_is_not() {
     assert!(!stored.contains("host.example"), "{stored}");
 }
 
+/// An attempt's failure is a listed word: a short name with a dot passes the
+/// shape check but a player's own word is not on the list, so it is dropped
+/// and the report stays.
+#[tokio::test]
+async fn an_attempts_failure_outside_the_list_is_dropped() {
+    let (base, db) = relay(true, "203.0.113.9").await;
+    let attempt = |failure: &str| serde_json::json!({ "source": "http", "failure": failure });
+    let raw = serde_json::json!({
+        "v": 1,
+        "device": device(),
+        "reports": [{ "kind": "playback", "at": 1, "attempts": [
+            attempt("noUnchoke"), attempt("private.example"), attempt("holiday.mkv"),
+        ] }],
+    });
+    assert_eq!(post(&base, serde_json::to_vec(&raw).unwrap()).await.0, 200);
+    let stored: serde_json::Value = serde_json::from_str(&rows(&db)[0]).unwrap();
+    let attempts = stored["report"]["attempts"].as_array().unwrap();
+    let failures: Vec<_> = attempts.iter().map(|a| a["failure"].as_str()).collect();
+    assert_eq!(failures, [Some("noUnchoke"), None, None]);
+    let all = rows(&db).join("\n");
+    assert!(
+        !all.contains("private.example") && !all.contains("holiday"),
+        "{all}"
+    );
+}
+
 /// A relay keeps the swarm and decode words the core and the app write now
 /// (it takes `mq-reports`' own list) and drops one it does not know, as an
 /// older relay drops these.
