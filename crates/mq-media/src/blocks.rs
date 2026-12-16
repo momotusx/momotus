@@ -61,6 +61,13 @@ const CLUSTER_BLOCKS_MAX: usize = 1 << 14;
 /// fragments only, since contiguous clusters merge. Past it the file is too
 /// fragmented to follow in bounded memory and the play is refused.
 const RECORDS_MAX: usize = 1 << 14;
+/// Evidence kept for the whole play: completed subtitle starts, offsets
+/// known ahead of the chain and runs read. A 3 h film with 10 subtitle
+/// tracks of 20000 lines each (heavy typesetting; dialogue tracks hold
+/// about 2000) keeps 200000 starts, and its Cues and element ends add
+/// about 5000, so 524288 leaves a margin of 2.5x for the largest real
+/// files; at 8 bytes a start the whole budget is a few MB.
+const EVIDENCE_MAX: usize = 1 << 19;
 
 /// What served bytes have shown of a Matroska file so far.
 #[derive(Default)]
@@ -113,11 +120,19 @@ struct Run {
     /// Where the run's bytes began: from here to `next` all came.
     start: u64,
     base: u64,
+    /// The bytes held are `buf[off..]`: dropping the front moves `off`, and
+    /// the gap is closed once it passes what is held, so a front dropped
+    /// a few bytes at a time (a failed offset after another) costs each
+    /// byte one move.
     buf: Vec<u8>,
+    off: usize,
     next: u64,
     at: At,
     /// The run walked here from offset 0: its first cluster is the file's.
     from_head: bool,
+    /// Bytes moved to close a gap at the front of `buf`.
+    #[cfg(test)]
+    moved: u64,
 }
 
 enum At {
@@ -160,9 +175,12 @@ impl Run {
             start: pos,
             base: pos,
             buf: Vec::new(),
+            off: 0,
             next: pos,
             at: if pos == 0 { At::Level1(0) } else { At::Lost },
             from_head: pos == 0,
+            #[cfg(test)]
+            moved: 0,
         }
     }
 
@@ -185,16 +203,34 @@ impl Run {
         if at <= self.base {
             return;
         }
-        let drop =
-            usize::try_from(at - self.base).map_or(self.buf.len(), |d| d.min(self.buf.len()));
-        self.buf.drain(..drop);
+        let live = self.live().len();
+        let drop = usize::try_from(at - self.base).map_or(live, |d| d.min(live));
+        self.off += drop;
         self.base = at;
+        if self.off > self.buf.len() - self.off {
+            #[cfg(test)]
+            {
+                self.moved += (self.buf.len() - self.off) as u64;
+            }
+            self.buf.drain(..self.off);
+            self.off = 0;
+        }
+    }
+
+    /// The bytes held, from `base`.
+    fn live(&self) -> &[u8] {
+        &self.buf[self.off..]
+    }
+
+    fn clear(&mut self) {
+        self.buf.clear();
+        self.off = 0;
     }
 
     /// The bytes held from `at`, when `at` is held.
     fn from(&self, at: u64) -> Option<&[u8]> {
         let skip = usize::try_from(at.checked_sub(self.base)?).ok()?;
-        self.buf.get(skip..)
+        self.live().get(skip..)
     }
 
     /// The element header at `at`: `Err` when the bytes there are no
@@ -335,6 +371,22 @@ impl Blocks {
         for k in behind {
             self.known.remove(&k);
         }
+        self.link(at);
+    }
+
+    /// Joins the clusters the chain has passed: every byte from one's end
+    /// to the next one's start was read as elements that hold no cluster of
+    /// their own (a Void, Chapters), so the next one follows it, and the
+    /// span between their times is covered. Their boundary records go.
+    fn link(&mut self, upto: u64) {
+        while let Some((&end, &before)) = self.ends.range(..upto).next() {
+            let Some((&start, &next)) = self.heads.range(end..upto).next() else {
+                break;
+            };
+            self.ends.remove(&end);
+            self.heads.remove(&start);
+            self.cover(before, next);
+        }
     }
 
     /// Bytes from `start` to `end` were read before: behind the chain, or
@@ -396,7 +448,7 @@ impl Blocks {
         let want = run.at.want(run.base);
         run.keep_from(want.min(run.next));
         if want > run.next {
-            run.buf.clear();
+            run.clear();
             run.base = want;
         }
     }
@@ -408,9 +460,10 @@ impl Blocks {
         // Only what comes before a known offset is scanned: that offset
         // is tried first, and a failed one moves `base` past it, so each
         // held byte is scanned once however many offsets Cues gives.
-        let until = known.map_or(run.buf.len(), |k| (k - run.base) as usize);
-        let scanned = (0..until.min(run.buf.len().saturating_sub(SYNC_NEED - 1)))
-            .find(|&i| self.cluster_at(&run.buf[i..], run.base + i as u64))
+        let held = run.live();
+        let until = known.map_or(held.len(), |k| (k - run.base) as usize);
+        let scanned = (0..until.min(held.len().saturating_sub(SYNC_NEED - 1)))
+            .find(|&i| self.cluster_at(&held[i..], run.base + i as u64))
             .map(|i| run.base + i as u64);
         match known.into_iter().chain(scanned).min() {
             Some(at) => {
@@ -715,6 +768,9 @@ impl Blocks {
         }
         if self.chained.is_none_or(|c| end >= c) {
             self.known.insert(end);
+        }
+        if self.known.len() + self.read.len() + self.lines() > EVIDENCE_MAX {
+            self.refuse();
         }
     }
 
@@ -1248,10 +1304,81 @@ mod tests {
         let sum: u64 = few.observed().iter().map(|&(a, b)| u64::from(b - a)).sum();
         assert_eq!(few.observed_ms(), sum);
 
-        let many = fed_in_chunks(&fragmented(RECORDS_MAX as u32));
+        // Every other cluster served, each on its own: no chain, each one a
+        // hole of its own.
+        let all = fragmented(2 * RECORDS_MAX as u32);
+        let (bytes, offsets) = open_ended(1);
+        let mut many = Blocks::new();
+        many.feed(0, &bytes[..offsets[0] as usize]);
+        let size = (all.len() - offsets[0] as usize) / (2 * RECORDS_MAX);
+        for c in (0..2 * RECORDS_MAX).step_by(2) {
+            let at = offsets[0] as usize + c * size;
+            many.feed(at as u64, &all[at..at + size]);
+        }
         assert!(many.over_budget());
         assert!(many.runs.is_empty(), "the parser state is released");
         assert!(many.observed().is_empty() && many.starts().is_empty());
+    }
+
+    /// Code review r4 (G8): a Void after every cluster does not fragment
+    /// the record: the chain has read every byte between two clusters, so
+    /// they are consecutive and their boundary records go.
+    #[test]
+    fn void_between_clusters_does_not_grow_the_records() {
+        let n = 20_000;
+        let blocks = fed_in_chunks(&fragmented(n));
+        assert!(!blocks.over_budget());
+        assert_eq!(blocks.clusters(), n as usize);
+        assert_eq!(blocks.observed(), vec![(0, (n - 1) * 10_000 + 1)]);
+        let records =
+            blocks.heads.len() + blocks.ends.len() + blocks.covered.len() + blocks.read.len();
+        assert!(records <= 8, "{records} records after {n} clusters");
+    }
+
+    /// Code review r4 (G1): completed subtitle starts are retained
+    /// evidence too: past the budget the play is refused. Adjacent
+    /// clusters of 16000 distinct block times each, so no cluster budget
+    /// and no record budget is reached.
+    #[test]
+    fn completed_starts_are_bounded_by_the_evidence_budget() {
+        let (bytes, offsets) = open_ended(1);
+        let mut out = bytes[..offsets[0] as usize].to_vec();
+        let per = 16_000i32;
+        let clusters = EVIDENCE_MAX as i32 / per + 2;
+        for c in 0..clusters {
+            let mut kids = uint_el(TIMESTAMP, u64::try_from(c * 20_000).unwrap());
+            for t in 0..per {
+                kids.extend(el(SIMPLE_BLOCK, &block(2, (t - per / 2) as i16, 0)));
+            }
+            out.extend(el(CLUSTER, &kids));
+        }
+        let half = fed_in_chunks(&out[..out.len() / 2]);
+        assert!(!half.over_budget(), "{} lines", half.lines());
+        let all = fed_in_chunks(&out);
+        assert!(all.over_budget());
+        assert!(all.runs.is_empty() && all.starts().is_empty());
+    }
+
+    /// Code review r4 (G1): offsets known ahead of the chain (a resumed
+    /// play never reaches it) are retained evidence too.
+    #[test]
+    fn known_offsets_are_bounded_by_the_evidence_budget() {
+        let (bytes, offsets) = open_ended(1);
+        let head = bytes[..offsets[0] as usize].to_vec();
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &head);
+        // Tiny adjacent clusters from well past the head: each end read is
+        // a known offset and none is behind a chain.
+        let one = el(CLUSTER, &uint_el(TIMESTAMP, 0));
+        let at = head.len() as u64 + 1_000;
+        let chunk: Vec<u8> = (0..1 << 12).flat_map(|_| one.iter().copied()).collect();
+        let mut pos = at;
+        while !blocks.over_budget() && pos < at + (64 << 20) {
+            blocks.feed(pos, &chunk);
+            pos += chunk.len() as u64;
+        }
+        assert!(blocks.over_budget(), "{} known", blocks.known.len());
+        assert!(blocks.known.len() <= EVIDENCE_MAX + 4_096 || blocks.known.is_empty());
     }
 
     /// A head whose Cues point every 8 bytes into `garbage` bytes of zeros
@@ -1294,13 +1421,21 @@ mod tests {
     /// the bytes held once, not once per point.
     #[test]
     fn cue_points_leading_to_garbage_do_not_rescan_the_held_bytes() {
-        let garbage = 32 << 10;
+        let garbage = 256 << 10;
         let (head, at) = bogus_cues(garbage);
         let mut blocks = Blocks::new();
         blocks.feed(0, &head);
         let begun = std::time::Instant::now();
         blocks.feed(at, &vec![0u8; garbage]);
         let spent = begun.elapsed();
+        // Code review r4: closing the gap at the front of the buffer after
+        // each failed offset moved the rest each time. Counted, not timed.
+        let moved: u64 = blocks.runs.iter().map(|r| r.moved).sum();
+        assert!(
+            moved <= 4 * garbage as u64,
+            "{} bogus offsets moved {moved} bytes over {garbage} held",
+            garbage / 8
+        );
         assert!(
             spent < std::time::Duration::from_secs(1),
             "{} bogus offsets over {garbage} bytes took {spent:?}",
