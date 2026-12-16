@@ -315,7 +315,8 @@ jobs:
       - run: rustup toolchain install 1.98.0 --profile minimal -c rust-src -t wasm32-unknown-unknown -t armv7-unknown-linux-gnueabi
       - name: qemu-user and the TV's ABI (armel glibc), libclang, aria2 (the live check's seeder)
         run: |
-          sudo apt-get update -q
+          # A third-party source on the runner image failing to update (a 403) must not stop the job.
+          sudo apt-get update -q || echo "apt-get update: a source failed; installing from the others"
           sudo apt-get install -yq --no-install-recommends qemu-user-static libc6-armel-cross libclang-18-dev aria2
           test -e /proc/sys/fs/binfmt_misc/qemu-arm
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
