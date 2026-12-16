@@ -643,12 +643,15 @@ class PlaybackView(
         },
     )
 
-    /** The played audio cannot be heard: [why] is `passthrough` (not decoded) or `no tap`. Sent once. */
+    /**
+     * The played audio cannot be heard: [why] is `passthrough` (not decoded) or `no tap`. Sent once, and so queued
+     * like any command while the view has no subscription: it is small, and never said again for its track.
+     */
     fun speechUnavailable(
         gen: Long,
         track: String,
         why: String,
-    ) = postNow(
+    ) = post(
         command("speech") {
             put("gen", gen)
             put("track", track)
