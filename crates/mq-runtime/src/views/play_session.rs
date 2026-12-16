@@ -15,7 +15,7 @@ const WINDOW: Duration = Duration::from_secs(30);
 const MARK_EVERY: Duration = Duration::from_secs(10);
 /// A source's swarm word changes are noted at most this often, and this many
 /// times.
-const SWARM_EVERY: Duration = Duration::from_secs(60);
+const SWARM_SPACING: Duration = Duration::from_secs(60);
 const SWARM_MAX: u8 = 6;
 
 #[derive(Debug)]
@@ -362,16 +362,20 @@ impl PlaySession {
     /// The playing torrent's swarm now: its peers as a word, or `held` when
     /// our own pause or space stop has it, so a silent swarm is told from our
     /// own stop. A source's first word is noted at once; a change after it at
-    /// most once a `SWARM_EVERY` and `SWARM_MAX` times, so a swarm at a bucket
-    /// edge cannot push the rest of the timeline out of it.
+    /// most once a `SWARM_SPACING` and `SWARM_MAX` times (a change to
+    /// `noPeers` is also noted past the cap), so a swarm at a bucket edge
+    /// cannot push the rest of the timeline out of it.
     #[cfg_attr(not(feature = "torrent"), allow(dead_code))]
     pub(crate) fn swarm(&mut self, peers: usize, held: bool) {
         let word = swarm_word(peers, held);
         if self.swarm == Some(word) {
             return;
         }
-        let spaced = self.swarm_at.is_none_or(|at| at.elapsed() >= SWARM_EVERY);
-        if self.swarm.is_some() && !(spaced && self.swarm_noted < SWARM_MAX) {
+        let spaced = self.swarm_at.is_none_or(|at| at.elapsed() >= SWARM_SPACING);
+        // Past the cap the one word that matters most still gets through,
+        // as often as the spacing lets it: an empty swarm.
+        let room = self.swarm_noted < SWARM_MAX || word == "noPeers";
+        if self.swarm.is_some() && !(spaced && room) {
             return;
         }
         self.swarm = Some(word);
@@ -623,7 +627,7 @@ mod tests {
         ] {
             s.swarm(peers, held);
             // A minute on.
-            s.swarm_at = s.swarm_at.map(|at| at - SWARM_EVERY);
+            s.swarm_at = s.swarm_at.map(|at| at - SWARM_SPACING);
         }
         let said = words(&s);
         assert_eq!(
@@ -652,7 +656,7 @@ mod tests {
         let swarm = |s: &PlaySession| s.timeline.iter().filter(|e| e.e == "swarm").count();
         assert_eq!(swarm(&s), 1, "100 samples in one second");
         for i in 0..100 {
-            s.swarm_at = s.swarm_at.map(|at| at - SWARM_EVERY);
+            s.swarm_at = s.swarm_at.map(|at| at - SWARM_SPACING);
             s.swarm(if i % 2 == 0 { 4 } else { 5 }, false);
         }
         assert_eq!(
@@ -662,6 +666,24 @@ mod tests {
         );
         let events: Vec<_> = s.timeline.iter().map(|e| e.e.as_str()).collect();
         assert_eq!(&events[..2], ["try", "adopt"]);
+        // An empty swarm after the cap is still noted, once a minute at most.
+        s.swarm(0, false);
+        assert_eq!(swarm(&s), usize::from(SWARM_MAX), "not within a minute");
+        s.swarm_at = s.swarm_at.map(|at| at - SWARM_SPACING);
+        s.swarm(0, false);
+        assert_eq!(
+            swarm(&s),
+            usize::from(SWARM_MAX) + 1,
+            "noPeers past the cap"
+        );
+        assert_eq!(
+            s.timeline.back().and_then(|e| e.w.as_deref()),
+            Some("noPeers")
+        );
+        // Another change is still held by the cap.
+        s.swarm_at = s.swarm_at.map(|at| at - SWARM_SPACING);
+        s.swarm(3, false);
+        assert_eq!(swarm(&s), usize::from(SWARM_MAX) + 1);
     }
 
     /// A torrent's first sample is its baseline, and its rate is measured on

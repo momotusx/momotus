@@ -3174,17 +3174,6 @@ fn stage_at(state: &Mutex<State>, run: u64, stage: &'static str) {
     }
 }
 
-/// The swarm at a failed start: a fresh read within `SWARM_SAMPLE`, else
-/// the start's own last one. A failover never waits on a diagnostic.
-#[cfg(feature = "torrent")]
-async fn last_stats<T>(read: impl Future<Output = Option<T>>, seen: Option<T>) -> Option<T> {
-    mq_rt::timeout(SWARM_SAMPLE, read)
-        .await
-        .ok()
-        .flatten()
-        .or(seen)
-}
-
 /// A drop's report with its swarm at the drop in the message. The session
 /// is left as the play gathered it: its `upstream` is the measure of the
 /// playback (none for a file whole on disk), and the engine's rate right
@@ -5067,16 +5056,12 @@ async fn open_torrent(
             unsaid(e)
         }
     };
-    // The swarm as it was when the start died, read before the torrent
-    // goes: only for a report that gathers, and never waited on past
-    // `SWARM_SAMPLE` (the start's own last read stands in).
+    // The swarm as the start last saw it (its own last read, at most one
+    // poll old), only for a report that gathers. Nothing is awaited here: a
+    // failover never waits on a diagnostic.
     let gathering = lock(state).play.live();
     let last = lock(&seen).take();
-    let stats = if swarm_failed && gathering {
-        last_stats(async { engine.stats(torrent).await.ok() }, last).await
-    } else {
-        None
-    };
+    let stats = (swarm_failed && gathering).then_some(last).flatten();
     if let Some(stats) = stats {
         let mut s = lock(state);
         if current(&s, run.2) {
@@ -7937,23 +7922,6 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&cleaned).unwrap(),
             serde_json::to_value(&session).unwrap()
-        );
-    }
-
-    /// A final read of the swarm that does not answer within the sample is
-    /// given up for the start's own last one, and a prompt one wins.
-    #[cfg(feature = "torrent")]
-    #[tokio::test(start_paused = true)]
-    async fn a_swarm_read_that_hangs_gives_way_to_the_last_one() {
-        let began = mq_rt::Instant::now();
-        let hung = last_stats(std::future::pending::<Option<u8>>(), Some(7)).await;
-        assert_eq!(hung, Some(7));
-        assert!(began.elapsed() <= SWARM_SAMPLE + Duration::from_millis(50));
-        assert_eq!(last_stats(async { Some(9u8) }, Some(7)).await, Some(9));
-        assert_eq!(last_stats(async { None }, Some(7u8)).await, Some(7));
-        assert_eq!(
-            last_stats(std::future::pending::<Option<u8>>(), None).await,
-            None
         );
     }
 
