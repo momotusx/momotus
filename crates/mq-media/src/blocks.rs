@@ -1464,30 +1464,43 @@ mod tests {
         (head, at)
     }
 
-    /// Code review r3: Cue points that lead to garbage cost
-    /// the bytes held once, not once per point.
-    #[test]
-    fn cue_points_leading_to_garbage_do_not_rescan_the_held_bytes() {
-        let garbage = 256 << 10;
+    /// `garbage` zero bytes behind a head whose Cue points lead into them
+    /// every 8 bytes: what the parser held, and how long reading them took.
+    fn read_bogus_cues(garbage: usize) -> (Blocks, std::time::Duration) {
         let (head, at) = bogus_cues(garbage);
         let mut blocks = Blocks::new();
         blocks.feed(0, &head);
         let begun = std::time::Instant::now();
         blocks.feed(at, &vec![0u8; garbage]);
-        let spent = begun.elapsed();
+        (blocks, begun.elapsed())
+    }
+
+    /// Code review r3: Cue points that lead to garbage cost
+    /// the bytes held once, not once per point.
+    #[test]
+    fn cue_points_leading_to_garbage_do_not_rescan_the_held_bytes() {
+        let (small, big) = (256 << 10, 1 << 20);
+        let (_, quick) = read_bogus_cues(small);
+        let (blocks, spent) = read_bogus_cues(big);
         // Code review r4: closing the gap at the front of the buffer after
         // each failed offset moved the rest each time. Counted, not timed.
         let moved: u64 = blocks.runs.iter().map(|r| r.moved).sum();
         assert!(
-            moved <= 4 * garbage as u64,
-            "{} bogus offsets moved {moved} bytes over {garbage} held",
-            garbage / 8
+            moved <= 4 * big as u64,
+            "{} bogus offsets moved {moved} bytes over {big} held",
+            big / 8
         );
+        // Review r5 (R5-5): the counter lives in the code that a revert to
+        // `drain` each time would replace, so the time guards it too. Four
+        // times the bytes must take about four times as long (a revert:
+        // sixteen; 2.9 s against 0.27 s on the Intel gate Mac), however
+        // busy the machine is.
         assert!(
-            spent < std::time::Duration::from_secs(1),
-            "{} bogus offsets over {garbage} bytes took {spent:?}",
-            garbage / 8
+            spent < 8 * quick + std::time::Duration::from_millis(100),
+            "{} bogus offsets over {big} bytes took {spent:?}, {small} took {quick:?}",
+            big / 8
         );
+        assert!(spent < std::time::Duration::from_secs(5), "took {spent:?}");
     }
 
     /// Code review r3: once Tracks is read and lists no
