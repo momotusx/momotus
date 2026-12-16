@@ -667,6 +667,7 @@ mod tests {
         let events: Vec<_> = s.timeline.iter().map(|e| e.e.as_str()).collect();
         assert_eq!(&events[..2], ["try", "adopt"]);
         // An empty swarm after the cap is still noted, once a minute at most.
+        s.swarm_at = Some(mq_rt::Instant::now());
         s.swarm(0, false);
         assert_eq!(swarm(&s), usize::from(SWARM_MAX), "not within a minute");
         s.swarm_at = s.swarm_at.map(|at| at - SWARM_SPACING);
