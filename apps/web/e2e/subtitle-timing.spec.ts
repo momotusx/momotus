@@ -39,7 +39,13 @@ const clock = (ms: number) => {
   const p = (n: number, w = 2) => String(n).padStart(w, "0");
   return `${p(Math.floor(ms / 3_600_000))}:${p(Math.floor(ms / 60_000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
 };
+// Every third line of the film's own, shifted. A timing found once the film plays waits for a gap in what is drawn: no
+// cue from a second before the playhead to three after, under the old and the new timing (plans/2026-12-11-subtitle-
+// timing-v2.md decision 5), and the core only reads the film's track after two progress reports, 10 s in. With every
+// line, the 1.95 s shift leaves at most 2.85 s between cues under both timings, so no gap ever opens; real files have
+// stretches without dialogue.
 const LATE_SRT = lines()
+  .filter((_, i) => i % 3 === 0)
   .map((t, i) => `${i + 1}\n${clock(t + LATE_MS)} --> ${clock(t + LATE_MS + 1200)}\nEnglish ${i + 1}\n`)
   .join("\n");
 
