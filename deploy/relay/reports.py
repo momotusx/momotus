@@ -264,8 +264,9 @@ def render(groups: list[dict], server: dict, seen: set[str], previous: dict[str,
 
 
 def failed_page(page: Path) -> bool:
-    """A page a failed SSH call wrote: its first lines say so."""
-    return any(line.startswith("- SSH: FAILED") for line in page.read_text().splitlines()[:4])
+    """A page a failed SSH call wrote, or an empty one an interrupted run left: a good run replaces it."""
+    text = page.read_text()
+    return not text.strip() or any(line.startswith("- SSH: FAILED") for line in text.splitlines()[:4])
 
 
 def reserve(out: Path, now: dt.datetime) -> Path:
@@ -405,6 +406,11 @@ def self_test() -> None:
         # A good run after it on the same day replaces the failed page.
         assert nightly(lambda since: grown, out, later + dt.timedelta(days=1, hours=2)) == 0
         assert "FAILED" not in (out / "2026-11-10.md").read_text()
+        assert not list(out.glob("2026-11-10-*.md"))
+        # An empty page (a run killed during its fetch) is replaced, not left blank beside a later page.
+        (out / "2026-11-10.md").write_text("")
+        assert nightly(lambda since: grown, out, later + dt.timedelta(days=1, hours=3)) == 0
+        assert "Error reports" in (out / "2026-11-10.md").read_text()
         assert not list(out.glob("2026-11-10-*.md"))
         # A second run on the same day writes its own page and keeps the first.
         first = (out / "2026-11-08.md").read_text()
