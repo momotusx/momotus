@@ -172,7 +172,7 @@ fun bitDepthWord(format: Format): String? =
 
 /**
  * A video decoder's kind: what the platform says of it when it says (`platform`, API 29 and later), else by its
- * name: platform and FFmpeg decoders are software, others hardware (as DeviceCaps).
+ * name: platform, FFmpeg and `.sw` decoders are software, others hardware (as DeviceCaps).
  */
 fun decoderWord(
     name: String,
@@ -180,7 +180,13 @@ fun decoderWord(
 ): String {
     if (platform != null) return platform
     val n = name.lowercase()
-    val software = n.startsWith("omx.google.") || n.startsWith("c2.android.") || n.startsWith("omx.ffmpeg.")
+    val software =
+        n.startsWith("omx.google.") ||
+            n.startsWith("c2.android.") ||
+            n.startsWith("omx.ffmpeg.") ||
+            // Vendor software decoders, such as Samsung's `OMX.SEC.avc.sw.dec`.
+            ".sw." in n ||
+            n.endsWith(".sw")
     return if (software) "software" else "hardware"
 }
 

@@ -97,6 +97,10 @@ class PlayerTelemetryTest {
         assertEquals("software", decoderWord("c2.android.avc.decoder"))
         assertEquals("software", decoderWord("OMX.google.h264.decoder"))
         assertEquals("software", decoderWord("OMX.ffmpeg.h264.decoder"))
+        assertEquals("software", decoderWord("OMX.SEC.avc.sw.dec"))
+        assertEquals("software", decoderWord("c2.sec.avc.sw.decoder"))
+        assertEquals("software", decoderWord("c2.vendor.avc.sw"))
+        assertEquals("hardware", decoderWord("OMX.SEC.avc.dec"), "no `.sw` in it")
         assertEquals("software", decoderWord("c2.vendor.avc.decoder", platform = "software"), "the platform wins")
         val said =
             listOf(10, 8).map { bitDepthWord(video(it)) } +

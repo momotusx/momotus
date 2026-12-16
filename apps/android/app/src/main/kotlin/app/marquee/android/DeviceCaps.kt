@@ -253,7 +253,11 @@ object DeviceCaps {
             info.isHardwareAccelerated && !info.isSoftwareOnly
         } else {
             val name = info.name.lowercase()
-            !name.startsWith("omx.google.") && !name.startsWith("c2.android.") && !name.startsWith("omx.ffmpeg.")
+            !name.startsWith("omx.google.") &&
+                !name.startsWith("c2.android.") &&
+                !name.startsWith("omx.ffmpeg.") &&
+                ".sw." !in name &&
+                !name.endsWith(".sw")
         }
 
     @SuppressLint("InlinedApi")
