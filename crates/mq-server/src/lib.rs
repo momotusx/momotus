@@ -492,6 +492,69 @@ impl Format {
     }
 }
 
+/// Why an open failed, in a closed set a report can carry: never a URL, a
+/// host or a body, only a status number or a kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenWhy {
+    /// The origin answered with this error status.
+    Status(u16),
+    Unreachable,
+    Silent,
+    Private,
+    /// A manifest that cannot be read.
+    Playlist,
+    /// A manifest in a format this device cannot play.
+    Format,
+    /// A manifest behind DRM or another copy protection.
+    Protected,
+}
+
+/// A failed open: the words the attempt list shows, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenError {
+    pub words: String,
+    pub why: OpenWhy,
+}
+
+impl OpenError {
+    fn unreachable() -> Self {
+        Self::of(UNREACHABLE, OpenWhy::Unreachable)
+    }
+
+    fn silent() -> Self {
+        Self::of(SILENT, OpenWhy::Silent)
+    }
+
+    fn private() -> Self {
+        Self::of(PRIVATE, OpenWhy::Private)
+    }
+
+    fn playlist() -> Self {
+        Self::of(UNREADABLE_PLAYLIST, OpenWhy::Playlist)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn format() -> Self {
+        Self::of(FORMAT_NOT_HERE, OpenWhy::Format)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn protected() -> Self {
+        Self::of(COPY_PROTECTED, OpenWhy::Protected)
+    }
+
+    fn status(status: StatusCode) -> Self {
+        Self::of(refused(status), OpenWhy::Status(status.as_u16()))
+    }
+
+    fn of(words: impl Into<String>, why: OpenWhy) -> Self {
+        Self {
+            words: words.into(),
+            why,
+        }
+    }
+}
+
 /// The attempt list's words for a manifest that cannot be played.
 const UNREADABLE_PLAYLIST: &str = "The stream's playlist could not be read";
 /// A manifest this player cannot play (HLS without `m3u8` in its caps, DASH
@@ -662,6 +725,7 @@ impl StreamServer {
     ) -> Result<Lease, String> {
         self.open_kept(upstream, filename, deadline, plays, true, None)
             .await
+            .map_err(|e| e.words)
     }
 
     /// `open_for`; `keep` says whether the playback's bytes may stay in the
@@ -678,7 +742,7 @@ impl StreamServer {
         plays: &[Format],
         keep: bool,
         received: Option<Arc<AtomicU64>>,
-    ) -> Result<Lease, String> {
+    ) -> Result<Lease, OpenError> {
         let playback = self.playback(upstream, filename, keep, received);
         // The token goes in the map only at the end, but a playlist's dry run
         // writes it into the children's URLs, so the size limit sees them.
@@ -721,9 +785,9 @@ impl StreamServer {
             Err(_) => {
                 playback.release();
                 if playlist.load(Ordering::Relaxed) {
-                    Err(UNREADABLE_PLAYLIST.into())
+                    Err(OpenError::playlist())
                 } else {
-                    Err(SILENT.into())
+                    Err(OpenError::silent())
                 }
             }
         }
@@ -743,7 +807,7 @@ impl StreamServer {
         end: Instant,
         playlist: &AtomicBool,
         plays: &[Format],
-    ) -> Result<Option<Arc<Hls>>, String> {
+    ) -> Result<Option<Arc<Hls>>, OpenError> {
         let listed = source.url().to_owned();
         let (declared, prefix) = match source.meta(0).await {
             Ok(meta) => {
@@ -758,7 +822,7 @@ impl StreamServer {
                 let mut prefix = BytesMut::new();
                 while (prefix.len() as u64) < want {
                     let more = source.read(prefix.len() as u64, want).await;
-                    let more = more.map_err(|_| UNREACHABLE.to_owned())?;
+                    let more = more.map_err(|_| OpenError::unreachable())?;
                     if more.is_empty() {
                         break;
                     }
@@ -769,10 +833,10 @@ impl StreamServer {
             Err(ahead::Refusal::Passthrough) => {
                 let opts = source.options();
                 let upstream = source.http().stream(&listed, None, &opts).await;
-                let mut upstream = upstream.map_err(|e| error_words(&e))?;
+                let mut upstream = upstream.map_err(|e| open_error(&e))?;
                 if !(200..300).contains(&upstream.status) {
                     let status = StatusCode::from_u16(upstream.status);
-                    return Err(status.map_or(UNREACHABLE.to_owned(), refused));
+                    return Err(status.map_or_else(|_| OpenError::unreachable(), OpenError::status));
                 }
                 let content_type = header_text(&upstream.headers);
                 let urls = [listed.as_str(), upstream.final_url.as_str()];
@@ -792,11 +856,11 @@ impl StreamServer {
                 prefix.truncate(manifest::SNIFF);
                 (declared, prefix.freeze())
             }
-            Err(ahead::Refusal::Status(status, _)) => return Err(refused(status)),
-            Err(ahead::Refusal::Blocked) => return Err(PRIVATE.into()),
+            Err(ahead::Refusal::Status(status, _)) => return Err(OpenError::status(status)),
+            Err(ahead::Refusal::Blocked) => return Err(OpenError::private()),
             Err(ahead::Refusal::Failed(reason)) => {
                 tracing::info!("stream source unreachable: {reason}");
-                return Err(UNREACHABLE.into());
+                return Err(OpenError::unreachable());
             }
         };
         let kind = match (manifest::sniff(&prefix), declared) {
@@ -805,7 +869,7 @@ impl StreamServer {
             (Sniffed::File, None) => return Ok(None),
             // Declared but not that format, a DASH patch, a DOCTYPE: a
             // declared body is never served raw.
-            _ => return Err(UNREADABLE_PLAYLIST.into()),
+            _ => return Err(OpenError::playlist()),
         };
         playlist.store(true, Ordering::Relaxed);
         // DASH goes to a player that plays HLS and not DASH as HLS.
@@ -814,9 +878,9 @@ impl StreamServer {
         } else if kind == Format::Dash && plays.contains(&Format::Hls) {
             Format::Hls
         } else {
-            return Err(FORMAT_NOT_HERE.into());
+            return Err(OpenError::format());
         };
-        let url = Url::parse(&listed).map_err(|_| UNREADABLE_PLAYLIST.to_owned())?;
+        let url = Url::parse(&listed).map_err(|_| OpenError::playlist())?;
         let core = format!("http://{}/", self.shared.addr());
         let hls = Arc::new(Hls {
             url,
@@ -838,14 +902,14 @@ impl StreamServer {
             .map_err(|e| match e {
                 // The source answered with a playlist: too slow is the
                 // playlist's.
-                HttpError::Timeout(_) => UNREADABLE_PLAYLIST.to_owned(),
-                e => error_words(&e),
+                HttpError::Timeout(_) => OpenError::playlist(),
+                e => open_error(&e),
             })?;
         // A dry run: the ids it registers stay valid for the real requests.
         let rewritten = rewrite(&hls, body, base, None, released, end).await;
         if let Err(reason) = rewritten {
             tracing::info!("stream playlist refused: {reason}");
-            return Err(refusal_words(reason).to_owned());
+            return Err(refusal(reason));
         }
         Ok(Some(hls))
     }
@@ -2279,14 +2343,14 @@ async fn rewrite(
     }
 }
 
-/// The attempt list's words for a playlist the dry run refused: the format
-/// and copy protection words as they are, any other reason as unreadable.
+/// A playlist the dry run refused: the format and copy protection reasons
+/// as they are, any other as unreadable.
 #[cfg(not(target_arch = "wasm32"))]
-fn refusal_words(reason: &str) -> &str {
-    if [FORMAT_NOT_HERE, COPY_PROTECTED].contains(&reason) {
-        reason
-    } else {
-        UNREADABLE_PLAYLIST
+fn refusal(reason: &str) -> OpenError {
+    match reason {
+        FORMAT_NOT_HERE => OpenError::format(),
+        COPY_PROTECTED => OpenError::protected(),
+        _ => OpenError::playlist(),
     }
 }
 
@@ -2318,18 +2382,17 @@ async fn serve_small(hls: &Hls, url: &Url, released: &CancellationToken) -> Resp
     }
 }
 
-/// The attempt list's words for a failed fetch at open.
-fn error_words(e: &HttpError) -> String {
+/// A failed fetch at open: the attempt list's words, and why.
+fn open_error(e: &HttpError) -> OpenError {
     match e {
-        HttpError::Status { status, .. } => {
-            StatusCode::from_u16(*status).map_or(UNREACHABLE.to_owned(), refused)
-        }
-        HttpError::BlockedPrivate(_) => PRIVATE.into(),
-        HttpError::Timeout(_) => SILENT.into(),
-        HttpError::TooLarge { .. } => UNREADABLE_PLAYLIST.into(),
+        HttpError::Status { status, .. } => StatusCode::from_u16(*status)
+            .map_or_else(|_| OpenError::unreachable(), OpenError::status),
+        HttpError::BlockedPrivate(_) => OpenError::private(),
+        HttpError::Timeout(_) => OpenError::silent(),
+        HttpError::TooLarge { .. } => OpenError::playlist(),
         _ => {
             tracing::info!("stream source unreachable: {}", e.kind());
-            UNREACHABLE.into()
+            OpenError::unreachable()
         }
     }
 }

@@ -355,3 +355,73 @@ async fn a_session_is_stored_and_a_version_one_batch_still_goes_in() {
     old["v"] = 1.into();
     assert_eq!(post(&base, serde_json::to_vec(&old).unwrap()).await.0, 200);
 }
+
+/// An attempt's `failure` is a bare word: the open kinds the core reports
+/// (`unreachable`, `silent`, `private`, `playlist`, and `open` with a status)
+/// are kept, a URL in the same field is dropped.
+#[tokio::test]
+async fn an_attempts_open_kind_is_kept_and_a_url_is_not() {
+    let (base, db) = relay(true, "203.0.113.9").await;
+    let attempt = |failure: &str, status: Option<u16>| serde_json::json!({ "source": "http", "failure": failure, "status": status });
+    let send = |attempts: Vec<serde_json::Value>| {
+        let raw = serde_json::json!({
+            "v": 1,
+            "device": device(),
+            "reports": [{ "kind": "playback", "at": 1, "attempts": attempts }],
+        });
+        serde_json::to_vec(&raw).unwrap()
+    };
+    let words = ["unreachable", "silent", "private", "playlist"];
+    let mut attempts: Vec<_> = words.iter().map(|w| attempt(w, None)).collect();
+    attempts.push(attempt("open", Some(403)));
+    assert_eq!(post(&base, send(attempts)).await.0, 200);
+    let stored: serde_json::Value = serde_json::from_str(&rows(&db)[0]).unwrap();
+    let attempts = stored["report"]["attempts"].as_array().unwrap();
+    let failures: Vec<_> = attempts.iter().map(|a| a["failure"].as_str()).collect();
+    assert_eq!(
+        failures,
+        [
+            Some("unreachable"),
+            Some("silent"),
+            Some("private"),
+            Some("playlist"),
+            Some("open")
+        ]
+    );
+    assert_eq!(attempts[4]["status"], 403);
+    let url = attempt("https://host.example/a.mkv", None);
+    assert_eq!(post(&base, send(vec![url])).await.0, 200);
+    let stored = rows(&db).join("\n");
+    assert!(!stored.contains("host.example"), "{stored}");
+}
+
+/// A relay keeps the swarm and decode words the core and the app write now
+/// (it takes `mq-reports`' own list) and drops one it does not know, as an
+/// older relay drops these.
+#[tokio::test]
+async fn a_swarm_and_a_decode_word_are_kept_and_an_unknown_one_is_not() {
+    let (base, db) = relay(true, "203.0.113.9").await;
+    let event = |e: &str, w: &str| Event {
+        t: 3,
+        e: e.into(),
+        w: Some(w.into()),
+        ..Event::default()
+    };
+    let mut r = Report::new(Kind::Playback, 1);
+    r.session = Some(Box::new(Session {
+        timeline: vec![
+            event("swarm", "held"),
+            event("appFormat", "tenBit"),
+            event("appFormat", "hardware"),
+            event("appFormat", "madeUpWord"),
+        ],
+        ..Session::default()
+    }));
+    let body = serde_json::to_vec(&Batch::build(device(), &[r]).0).unwrap();
+    assert_eq!(post(&base, body).await.0, 200);
+    let stored = rows(&db).join("\n");
+    for word in ["held", "tenBit", "hardware"] {
+        assert!(stored.contains(&format!("\"w\":\"{word}\"")), "{word}");
+    }
+    assert!(!stored.contains("madeUpWord"), "{stored}");
+}

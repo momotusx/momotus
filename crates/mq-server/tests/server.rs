@@ -1,5 +1,5 @@
 use mq_http::{ClientConfig, HttpClient, RequestOptions, Url};
-use mq_server::{Lease, StreamServer, SubtitleTrouble, Upstream};
+use mq_server::{Lease, OpenWhy, StreamServer, SubtitleTrouble, Upstream};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -3705,13 +3705,25 @@ async fn dash_plays_as_hls_for_a_player_without_dash() {
     }
     // A player with neither format gets the format words, a DRM set the
     // copy-protected ones.
+    // The report's reason for each is its own, never `playlist`.
     let open = |path: &str, plays: &'static [mq_server::Format]| {
-        server.open_for(signed(path), "v.mpd", Duration::from_secs(5), plays)
+        server.open_kept(
+            signed(path),
+            "v.mpd",
+            Duration::from_secs(5),
+            plays,
+            true,
+            None,
+        )
     };
-    let refused = open("/v/main.mpd", &[]).await;
-    assert_eq!(refused.unwrap_err(), mq_server::FORMAT_NOT_HERE);
-    let refused = open("/v/locked.mpd", &[mq_server::Format::Hls]).await;
-    assert_eq!(refused.unwrap_err(), mq_server::COPY_PROTECTED);
+    let refused = open("/v/main.mpd", &[]).await.unwrap_err();
+    assert_eq!(refused.words, mq_server::FORMAT_NOT_HERE);
+    assert_eq!(refused.why, OpenWhy::Format);
+    let refused = open("/v/locked.mpd", &[mq_server::Format::Hls])
+        .await
+        .unwrap_err();
+    assert_eq!(refused.words, mq_server::COPY_PROTECTED);
+    assert_eq!(refused.why, OpenWhy::Protected);
 }
 
 /// An `EXT-X-MAP` of an HLS source goes through the init role too: its
@@ -3936,4 +3948,43 @@ async fn the_received_counter_counts_what_the_origin_sent() {
     // more than the file.
     let got = count.load(Ordering::Relaxed);
     assert!((1 << 20..=3 << 20).contains(&got), "{got}");
+}
+
+/// A failed open says why in a closed kind a report can carry, next to the
+/// words the attempt list shows: the origin's status for an error answer,
+/// and a kind for a connection that never came to be.
+#[tokio::test]
+async fn a_failed_open_says_why() {
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http).await.unwrap();
+    let open = |url: String| {
+        server.open_kept(
+            local_upstream(url),
+            "v.mkv",
+            Duration::from_secs(5),
+            &[],
+            true,
+            None,
+        )
+    };
+    let behaviour = Behaviour {
+        token: true,
+        ..Behaviour::default()
+    };
+    let (denied, _) = range_origin(file(1 << 10), behaviour).await;
+    let error = open(denied).await.unwrap_err();
+    assert_eq!(error.why, OpenWhy::Status(403));
+    assert_eq!(error.words, "The source refused access");
+    // A port nothing listens on.
+    let port = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let error = open(format!("http://127.0.0.1:{port}/v.mkv"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.why, OpenWhy::Unreachable);
+    assert_eq!(error.words, "The source could not be reached");
 }
