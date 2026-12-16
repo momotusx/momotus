@@ -95,15 +95,20 @@ test.afterAll(() => {
   addon?.close();
 });
 
-/** Before the page's own code: every node that connects to a context's destination also feeds an analyser, which is
- * dropped when that node lets go of the destination. What the speakers get is then read from the live analysers. */
+/** Before the page's own code: every connection between nodes is recorded, and every node that connects to a context's
+ * destination also feeds an analyser, which is dropped when that node lets go of the destination. What the speakers get
+ * is then read from the live analysers, and the element's source is on their path when live connections lead from it to
+ * the destination (through the leveler, which sits between them). */
 const watchDestination = () => {
   const connect = AudioNode.prototype.connect as (this: AudioNode, ...a: unknown[]) => unknown;
   const disconnect = AudioNode.prototype.disconnect as (this: AudioNode, ...a: unknown[]) => unknown;
   const taps: { node: AudioNode; analyser: AnalyserNode; live: boolean }[] = [];
-  (window as unknown as { __taps: typeof taps }).__taps = taps;
+  const edges: { from: AudioNode; to: AudioNode; live: boolean }[] = [];
+  (window as unknown as { __taps: typeof taps; __edges: typeof edges }).__taps = taps;
+  (window as unknown as { __taps: typeof taps; __edges: typeof edges }).__edges = edges;
   AudioNode.prototype.connect = function (this: AudioNode, ...a: unknown[]) {
     const out = connect.apply(this, a);
+    if (a[0] instanceof AudioNode) edges.push({ from: this, to: a[0], live: true });
     if (a[0] === this.context.destination) {
       const analyser = this.context.createAnalyser();
       analyser.fftSize = 2048;
@@ -114,6 +119,7 @@ const watchDestination = () => {
   } as typeof AudioNode.prototype.connect;
   AudioNode.prototype.disconnect = function (this: AudioNode, ...a: unknown[]) {
     if (a.length === 0 || a[0] === this.context.destination) for (const t of taps) if (t.node === this) t.live = false;
+    for (const e of edges) if (e.from === this && (a.length === 0 || e.to === a[0])) e.live = false;
     return disconnect.apply(this, a);
   } as typeof AudioNode.prototype.disconnect;
 };
@@ -121,15 +127,26 @@ const watchDestination = () => {
 /** The element's source on the speakers' path, and the loudest tone they get now (Hz, dB). */
 const heard = (page: Page) =>
   page.evaluate(() => {
-    const taps = (window as unknown as { __taps?: { node: AudioNode; analyser: AnalyserNode; live: boolean }[] }).__taps ?? [];
-    const live = taps.filter((t) => t.live);
+    const w = window as unknown as {
+      __taps?: { node: AudioNode; analyser: AnalyserNode; live: boolean }[];
+      __edges?: { from: AudioNode; to: AudioNode; live: boolean }[];
+    };
+    const live = (w.__taps ?? []).filter((t) => t.live);
     let best = { hz: 0, db: -Infinity };
     for (const { analyser } of live) {
       const bins = new Float32Array(analyser.frequencyBinCount);
       analyser.getFloatFrequencyData(bins);
       for (let i = 1; i < bins.length; i++) if (bins[i]! > best.db) best = { hz: Math.round((i * analyser.context.sampleRate) / analyser.fftSize), db: bins[i]! };
     }
-    return { sourceOnPath: live.some((t) => t.node instanceof MediaElementAudioSourceNode), hz: best.hz, db: Math.round(best.db) };
+    // Walk the live connections back from the nodes on the destination to the element's source.
+    const seen = new Set<AudioNode>();
+    const back = (node: AudioNode): boolean => {
+      if (node instanceof MediaElementAudioSourceNode) return true;
+      if (seen.has(node)) return false;
+      seen.add(node);
+      return (w.__edges ?? []).some((e) => e.live && e.to === node && back(e.from));
+    };
+    return { sourceOnPath: live.some((t) => back(t.node)), hz: best.hz, db: Math.round(best.db) };
   });
 
 const speech = (commands: { command: Json }[]) => commands.map((c) => c.command).filter((c) => c?.type === "speech");
