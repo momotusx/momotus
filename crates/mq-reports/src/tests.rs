@@ -373,6 +373,27 @@ fn a_full_playback_report_fits_and_drops_its_oldest_events_first() {
     assert_eq!(timeline.last().unwrap().t, 199, "the newest events stay");
 }
 
+/// The words a play's evidence adds: a torrent held by our own stop, the
+/// stream's bit depth and the decoder's kind. An unlisted word is dropped.
+#[test]
+fn the_swarm_and_decode_words_are_listed() {
+    for w in ["held", "tenBit", "eightBit", "hardware", "software"] {
+        assert!(WORDS.contains(&w), "{w}");
+    }
+    let mut s = Session {
+        timeline: ["held", "tenBit", "hardware", "made-up"]
+            .map(|w| Event {
+                w: Some(w.into()),
+                ..session_event(1, "appFormat")
+            })
+            .to_vec(),
+        ..Session::default()
+    };
+    s.clean();
+    let kept: Vec<_> = s.timeline.iter().map(|e| e.w.as_deref()).collect();
+    assert_eq!(kept, [Some("held"), Some("tenBit"), Some("hardware"), None]);
+}
+
 proptest! {
     /// Whatever a session is handed, every string it keeps is a listed word.
     #[test]
@@ -408,4 +429,29 @@ proptest! {
             prop_assert!(WORDS.contains(&s.as_str()) || EVENTS.contains(&s.as_str()), "{s}");
         }
     }
+}
+
+/// An attempt's failure is a closed word: a host or a file name a player
+/// passed as its kind is dropped (the attempt and the report stay).
+#[test]
+fn an_attempts_failure_is_a_listed_word() {
+    let attempt = |failure: &str| Attempt {
+        source: Some("http".into()),
+        failure: Some(failure.into()),
+        ..Attempt::default()
+    };
+    let mut r = Report::new(Kind::Playback, 1);
+    r.attempts = vec![
+        attempt("noUnchoke"),
+        attempt("private.example"),
+        attempt("holiday.mkv"),
+        attempt("other"),
+    ];
+    r.clean(App::Android);
+    let failures: Vec<_> = r.attempts.iter().map(|a| a.failure.as_deref()).collect();
+    assert_eq!(failures, [Some("noUnchoke"), None, None, Some("other")]);
+    assert!(
+        FAILURES.iter().all(|w| value_ok(w)),
+        "a listed word passes the shape check"
+    );
 }

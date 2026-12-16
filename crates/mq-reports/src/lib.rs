@@ -11,7 +11,9 @@ mod scrub;
 mod session;
 
 pub use scrub::{TOKEN_FLOOR, scrub};
-pub use session::{EVENTS, Event, Link, MAX_CHAIN, MAX_EVENTS, MAX_T, STORES, Session, WORDS};
+pub use session::{
+    EVENTS, Event, FAILURES, Link, MAX_CHAIN, MAX_EVENTS, MAX_T, STORES, Session, WORDS,
+};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -222,7 +224,6 @@ impl Report {
             for field in [
                 &mut a.source,
                 &mut a.store,
-                &mut a.failure,
                 &mut a.resolution,
                 &mut a.codec,
                 &mut a.hdr,
@@ -232,6 +233,8 @@ impl Report {
             }
             // A stream's `service` is an addon's free word: only a known store.
             a.store = a.store.take().filter(|s| STORES.contains(&s.as_str()));
+            // A failure is one of a closed list, never a player's own word.
+            a.failure = a.failure.take().filter(|f| FAILURES.contains(&f.as_str()));
         }
         self.count = self.count.max(1);
         // Measured with a group of its final width, set below.

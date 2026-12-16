@@ -13,6 +13,10 @@ use std::time::Duration;
 /// The window `upstream` is measured over, and how often it is marked.
 const WINDOW: Duration = Duration::from_secs(30);
 const MARK_EVERY: Duration = Duration::from_secs(10);
+/// A source's swarm word changes are noted at most this often, and this many
+/// times.
+const SWARM_EVERY: Duration = Duration::from_secs(60);
+const SWARM_MAX: u8 = 6;
 
 #[derive(Debug)]
 pub(crate) struct PlaySession {
@@ -41,10 +45,19 @@ pub(crate) struct PlaySession {
     played_total: u64,
     source_played: u64,
     duration_ms: Option<u64>,
-    /// The HTTP source's received bytes (the server's counter) and marks of
+    /// The source's received bytes (a link's, the server's counter; a
+    /// torrent's, read from the engine) and marks of
     /// it over the last `WINDOW`, for `upstream`.
     bytes: Option<Arc<AtomicU64>>,
     marks: VecDeque<(mq_rt::Instant, u64)>,
+    /// The word of the torrent's swarm last noted.
+    swarm: Option<&'static str>,
+    /// When it was noted, and how many swarm words this source has had.
+    swarm_at: Option<mq_rt::Instant>,
+    swarm_noted: u8,
+    /// The torrent's received bytes at its first sample: what came in during
+    /// the start is not the playback's rate.
+    base: Option<u64>,
     /// The app's last `env`, in words.
     buffer: Option<&'static str>,
     memory: Option<&'static str>,
@@ -109,6 +122,10 @@ impl Default for PlaySession {
             duration_ms: None,
             bytes: None,
             marks: VecDeque::new(),
+            swarm: None,
+            swarm_at: None,
+            swarm_noted: 0,
+            base: None,
             buffer: None,
             memory: None,
             trim: None,
@@ -128,9 +145,18 @@ impl PlaySession {
         }
     }
 
+    /// One that gathers nothing, as with reports off.
+    #[cfg(all(test, feature = "torrent"))]
+    pub(crate) fn off() -> Self {
+        Self {
+            generation: 0,
+            ..Self::default()
+        }
+    }
+
     /// Whether to gather now: reports on, no Incognito, and the switch has
     /// not turned since the view opened.
-    fn live(&self) -> bool {
+    pub(crate) fn live(&self) -> bool {
         self.generation != 0 && (self.current)() == self.generation
     }
 
@@ -161,6 +187,9 @@ impl PlaySession {
         // bytes and its duration.
         self.stall(false);
         self.counting(None);
+        self.swarm = None;
+        self.swarm_at = None;
+        self.swarm_noted = 0;
         self.duration_ms = None;
         self.note("try", u16::try_from(idx).ok(), Some(class), None);
         self.link = None;
@@ -330,10 +359,42 @@ impl PlaySession {
         }
     }
 
-    /// The playing HTTP source's received-bytes counter (none for others).
+    /// The playing torrent's swarm now: its peers as a word, or `held` when
+    /// our own pause or space stop has it, so a silent swarm is told from our
+    /// own stop. A source's first word is noted at once; a change after it at
+    /// most once a `SWARM_EVERY` and `SWARM_MAX` times, so a swarm at a bucket
+    /// edge cannot push the rest of the timeline out of it.
+    #[cfg_attr(not(feature = "torrent"), allow(dead_code))]
+    pub(crate) fn swarm(&mut self, peers: usize, held: bool) {
+        let word = swarm_word(peers, held);
+        if self.swarm == Some(word) {
+            return;
+        }
+        let spaced = self.swarm_at.is_none_or(|at| at.elapsed() >= SWARM_EVERY);
+        if self.swarm.is_some() && !(spaced && self.swarm_noted < SWARM_MAX) {
+            return;
+        }
+        self.swarm = Some(word);
+        self.swarm_at = Some(mq_rt::Instant::now());
+        self.swarm_noted += 1;
+        self.note("swarm", None, Some(word), None);
+    }
+
+    /// The playing link's received-bytes counter (none for others).
     pub(crate) fn counting(&mut self, bytes: Option<Arc<AtomicU64>>) {
         self.bytes = bytes;
+        self.base = None;
         self.marks.clear();
+    }
+
+    /// A torrent's received bytes now, as the engine counts them since its
+    /// file was chosen. The first is the baseline: the start's own download
+    /// is not the playback's rate. Taken with the sample that read it, on the
+    /// one clock.
+    #[cfg_attr(not(feature = "torrent"), allow(dead_code))]
+    pub(crate) fn received(&mut self, total: u64) {
+        let base = *self.base.get_or_insert(total);
+        self.push_mark(mq_rt::Instant::now(), total.saturating_sub(base));
     }
 
     /// A mark of the counter, at most every `MARK_EVERY`.
@@ -347,7 +408,13 @@ impl PlaySession {
         {
             return;
         }
-        self.marks.push_back((now, bytes.load(Ordering::Relaxed)));
+        self.push_mark(now, bytes.load(Ordering::Relaxed));
+    }
+
+    /// A mark, and the marks older than the window dropped (the oldest kept
+    /// inside it stays).
+    fn push_mark(&mut self, now: mq_rt::Instant, value: u64) {
+        self.marks.push_back((now, value));
         while self.marks.len() > 1
             && self
                 .marks
@@ -358,13 +425,19 @@ impl PlaySession {
         }
     }
 
-    /// The HTTP source's rate over the last window, bytes a second: from
-    /// the oldest mark inside it, else (marks stop while it stalls) since
-    /// the newest mark; none with under `MARK_EVERY` to measure.
-    fn http_rate(&self) -> Option<u64> {
-        let total = self.bytes.as_ref()?.load(Ordering::Relaxed);
+    /// The source's rate over the last window, bytes a second: from the
+    /// oldest mark inside it, else (marks stop while it stalls) since the
+    /// newest mark; none with under `MARK_EVERY` to measure. A link's total
+    /// is its live counter; a torrent's is its newest mark, measured to
+    /// that mark's own time.
+    fn rate(&self) -> Option<u64> {
+        let (total, end) = match (&self.bytes, self.base, self.marks.back()) {
+            (Some(bytes), ..) => (bytes.load(Ordering::Relaxed), mq_rt::Instant::now()),
+            (None, Some(_), Some(&(at, total))) => (total, at),
+            _ => return None,
+        };
         let window = (WINDOW + MARK_EVERY).as_millis() as u64;
-        let age = |at: &mq_rt::Instant| at.elapsed().as_millis() as u64;
+        let age = |at: &mq_rt::Instant| end.saturating_duration_since(*at).as_millis() as u64;
         let (at, then) = (self.marks.iter())
             .find(|(at, _)| age(at) <= window)
             .or(self.marks.back())?;
@@ -390,10 +463,8 @@ impl PlaySession {
             reopens: self.reopens,
             recovered: self.recovered,
             moves: self.moves,
-            upstream: self
-                .bytes
-                .as_ref()
-                .map(|_| self.http_rate().map_or("unknown", rate_words).to_owned()),
+            upstream: (self.bytes.is_some() || self.base.is_some())
+                .then(|| self.rate().map_or("unknown", rate_words).to_owned()),
             needs: needs.map(|rate| rate_words(rate).to_owned()),
             buffer: self.buffer.map(str::to_owned),
             memory: self.memory.map(str::to_owned),
@@ -403,6 +474,17 @@ impl PlaySession {
             timeline: self.timeline.iter().cloned().collect(),
         };
         (session, self.generation)
+    }
+}
+
+#[cfg_attr(not(feature = "torrent"), allow(dead_code))]
+fn swarm_word(peers: usize, held: bool) -> &'static str {
+    match (held, peers) {
+        (true, _) => "held",
+        (_, 0) => "noPeers",
+        (_, 1..=4) => "fewPeers",
+        (_, 5..=19) => "somePeers",
+        _ => "manyPeers",
     }
 }
 
@@ -500,8 +582,12 @@ mod tests {
             "recovered",
             "unrecovered",
             "move",
+            "swarm",
         ] {
             assert!(mq_reports::EVENTS.contains(&e), "{e}");
+        }
+        for (peers, held) in [(0, false), (2, false), (9, false), (30, false), (2, true)] {
+            assert!(mq_reports::WORDS.contains(&swarm_word(peers, held)));
         }
         for w in [
             "http",
@@ -514,6 +600,85 @@ mod tests {
         ] {
             assert!(mq_reports::WORDS.contains(&w), "{w}");
         }
+    }
+
+    /// A torrent's swarm goes in the timeline as a peers word, or `held` when
+    /// our own stop has it, once for each change, and again for a new source.
+    #[test]
+    fn a_swarm_is_noted_when_its_word_changes() {
+        let mut s = PlaySession::on();
+        let words = |s: &PlaySession| {
+            (s.timeline.iter())
+                .filter(|e| e.e == "swarm")
+                .map(|e| e.w.clone().unwrap())
+                .collect::<Vec<_>>()
+        };
+        for (peers, held) in [
+            (0, false),
+            (0, false),
+            (3, false),
+            (9, false),
+            (40, false),
+            (3, true),
+        ] {
+            s.swarm(peers, held);
+            // A minute on.
+            s.swarm_at = s.swarm_at.map(|at| at - SWARM_EVERY);
+        }
+        let said = words(&s);
+        assert_eq!(
+            said,
+            ["noPeers", "fewPeers", "somePeers", "manyPeers", "held"]
+        );
+        for w in &said {
+            assert!(mq_reports::WORDS.contains(&w.as_str()), "{w}");
+        }
+        s.tried(1, "torrent", None);
+        s.swarm(3, true);
+        assert_eq!(words(&s).len(), 6, "a new source says its swarm again");
+    }
+
+    /// A swarm at a bucket edge cannot push the rest of the timeline out: the
+    /// source's first word at once, a change at most once a minute and six
+    /// times in all.
+    #[test]
+    fn a_flapping_swarm_does_not_flood_the_timeline() {
+        let mut s = PlaySession::on();
+        s.tried(0, "torrent", None);
+        s.note("adopt", None, Some("torrent"), None);
+        for i in 0..100 {
+            s.swarm(if i % 2 == 0 { 4 } else { 5 }, false);
+        }
+        let swarm = |s: &PlaySession| s.timeline.iter().filter(|e| e.e == "swarm").count();
+        assert_eq!(swarm(&s), 1, "100 samples in one second");
+        for i in 0..100 {
+            s.swarm_at = s.swarm_at.map(|at| at - SWARM_EVERY);
+            s.swarm(if i % 2 == 0 { 4 } else { 5 }, false);
+        }
+        assert_eq!(
+            swarm(&s),
+            usize::from(SWARM_MAX),
+            "a minute apart, at most six"
+        );
+        let events: Vec<_> = s.timeline.iter().map(|e| e.e.as_str()).collect();
+        assert_eq!(&events[..2], ["try", "adopt"]);
+    }
+
+    /// A torrent's first sample is its baseline, and its rate is measured on
+    /// the marks it took, not on a counter read at another time.
+    #[test]
+    fn a_torrents_first_sample_is_the_baseline() {
+        let mut s = PlaySession::on();
+        // The start downloaded 10 MB before the first sample.
+        s.received(10_000_000);
+        assert_eq!(s.report(None).0.upstream.as_deref(), Some("unknown"));
+        // 20 s on: 5 MB since, 250 kB/s, 2 Mbit/s.
+        s.marks[0].0 -= Duration::from_secs(20);
+        s.received(15_000_000);
+        assert_eq!(s.report(None).0.upstream.as_deref(), Some("m1to3"));
+        // Nothing sampled: no upstream, as a torrent whole on disk says.
+        s.counting(None);
+        assert_eq!(s.report(None).0.upstream, None);
     }
 
     #[test]
