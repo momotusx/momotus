@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.16.0](https://github.com/momotusx/momotus/compare/v0.15.4...v0.16.0) (2026-12-16)
+
+
+### Features
+
+* **android:** a decode report names the bit depth and the decoder kind ([482a3b9](https://github.com/momotusx/momotus/commit/482a3b9c6c25cf671220976bdaf8ef6d77216c89))
+* **core:** a link that did not open says why in the report ([75a2b15](https://github.com/momotusx/momotus/commit/75a2b15adf951cd9f061bf1b983dc5e4ba8dd2d7))
+* **core:** a torrent report says where its start died and how its swarm did ([8910e86](https://github.com/momotusx/momotus/commit/8910e86d4daf1b67bf2a046372b851fb65f5d988))
+
+
+### Bug Fixes
+
+* **android:** a vendor software decoder reads as software ([bbea9d8](https://github.com/momotusx/momotus/commit/bbea9d8f03a0fab5c592cf0b195562dbaf2cb751))
+* **android:** the device says whether it decodes ten bit H.264 ([054814c](https://github.com/momotusx/momotus/commit/054814ceef1272c2f15a482b727bc6ba5a90a358))
+* **core:** a failed start never waits on a diagnostic, and an empty swarm is still noted ([9c0eba3](https://github.com/momotusx/momotus/commit/9c0eba392f1935847de46ebf7b33f64495952c8f))
+* **core:** a stutter's stall report gives the whole episode ([8377fab](https://github.com/momotusx/momotus/commit/8377fabbcf2341dc4d2c2d4e8f5a02d547b792db))
+* **core:** a torrent start that ends at once says which step ([17af4af](https://github.com/momotusx/momotus/commit/17af4af3e40a3ed0b60fb7c7448b9372aac4422e))
+* **relay:** a second report run on one day keeps the first page ([a4d4b2c](https://github.com/momotusx/momotus/commit/a4d4b2ce096865cd9db715908332f355aa625aec))
+* **relay:** an empty nightly page is replaced like a failed one ([c867ac2](https://github.com/momotusx/momotus/commit/c867ac2f88842a90b7aa57cc1065904dc6884ff8))
+
 ## [0.15.4](https://github.com/momotusx/momotus/compare/v0.15.3...v0.15.4) (2026-12-15)
 
 
