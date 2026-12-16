@@ -2016,11 +2016,17 @@ fn time(playback: &Arc<Playback>, timed: &AtomicBool, track: String, vtt: &str) 
     if starts.is_empty() || timed.swap(true, Ordering::Relaxed) {
         return;
     }
+    let chosen_ms = playback
+        .timing
+        .playhead
+        .borrow()
+        .map_or(0, |h| h.estimate().unwrap_or(h.pos_ms as i64));
     let line = Line {
         track,
         starts,
         spans: align::cue_spans(vtt),
         spoken: audio::speech_cues(vtt),
+        chosen_ms,
     };
     let reference = playback.timing.reference.subscribe();
     let released = playback.released.clone();
@@ -2040,6 +2046,8 @@ struct Line {
     spans: Vec<(u32, u32)>,
     /// Its spoken cues, which the audio scorer lays over the speech.
     spoken: Vec<(u32, u32)>,
+    /// Where the player was when the line was chosen (0 before any report).
+    chosen_ms: i64,
 }
 
 /// Follows the playback's reference for `line` until it is decided: a
@@ -2530,11 +2538,17 @@ const GAP_STEP: Duration = Duration::from_millis(250);
 /// under either timing from a second before it to three after.
 const GAP_BEFORE_MS: i64 = 1_000;
 const GAP_AFTER_MS: i64 = 3_000;
+/// After this much play without such a gap (dense dialogue may never give
+/// one) the change goes out at the first moment no line is drawn at all.
+const GAP_PATIENCE: Duration = Duration::from_secs(30);
 
 /// Reports `after` for `line` (`None`: back to no automatic timing) once
 /// the player is in a gap where no line is drawn under `before` or `after`,
-/// so a line on screen never jumps (decision 5). It waits for such a gap as
-/// long as the play lasts.
+/// so a line on screen never jumps (decision 5). A fix for a line none of
+/// whose cues was drawn since it was chosen has nothing to jump: it is
+/// reported at once. Otherwise it waits for the gap, and after [`GAP_PATIENCE`] of play
+/// for the first moment no cue is drawn under either timing, never inside
+/// one.
 async fn publish(
     playback: &Weak<Playback>,
     line: &Line,
@@ -2550,9 +2564,6 @@ async fn publish(
     }) else {
         return;
     };
-    if let Some(stage) = stage {
-        stage(&line.track);
-    }
     let drawn = |timing: Option<Timing>| match &display {
         Some(display) => display(&line.track, timing),
         None => timing.unwrap_or(Timing {
@@ -2560,29 +2571,64 @@ async fn publish(
             offset_ms: 0,
         }),
     };
+    // A withdraw changes a line that was shown, and always waits.
+    if before.is_none() && undrawn(&line.spans, line.chosen_ms, *playhead.borrow(), drawn(None)) {
+        report(playback, &line.track, after);
+        return;
+    }
+    if let Some(stage) = stage {
+        stage(&line.track);
+    }
+    let (mut played, mut last, mut ticking) = (Duration::ZERO, mq_rt::Instant::now(), false);
     loop {
+        let now = mq_rt::Instant::now();
+        if ticking {
+            played += now.saturating_duration_since(last);
+        }
+        last = now;
         let head = *playhead.borrow_and_update();
-        if head.is_some_and(|h| in_gap(&line.spans, h, [drawn(before), drawn(after)])) {
+        let patient = played >= GAP_PATIENCE;
+        let maps = [drawn(before), drawn(after)];
+        let open = |h| {
+            in_gap(&line.spans, h, maps, (GAP_BEFORE_MS, GAP_AFTER_MS))
+                || (patient && in_gap(&line.spans, h, maps, (0, 0)))
+        };
+        if head.is_some_and(open) {
             break;
         }
         // A gap opens by time alone only while there is an estimate;
         // paused or stale, only a report can open one.
-        let estimating = head.is_some_and(|h| h.estimate().is_some());
+        ticking = head.is_some_and(|h| h.estimate().is_some());
         tokio::select! {
             changed = playhead.changed() => if changed.is_err() { return },
-            () = mq_rt::sleep(GAP_STEP), if estimating => {}
+            () = mq_rt::sleep(GAP_STEP), if ticking => {}
         }
     }
     report(playback, &line.track, after);
 }
 
-/// No cue is drawn under either map near where the player is estimated
-/// to be now.
-fn in_gap(spans: &[(u32, u32)], head: Playhead, maps: [Timing; 2]) -> bool {
+/// No cue of the line is drawn under `map` from where the player was when
+/// the line was chosen up to where it is now, or it has not reported yet.
+/// A seek back over lines already drawn counts the same: nothing is on
+/// screen where the player is then either.
+fn undrawn(spans: &[(u32, u32)], chosen_ms: i64, head: Option<Playhead>, map: Timing) -> bool {
+    let Some(head) = head else {
+        return true;
+    };
+    let now = head.estimate().unwrap_or(head.pos_ms as i64);
+    let at = |t: u32| (f64::from(t) * map.ratio) as i64 + i64::from(map.offset_ms);
+    !spans
+        .iter()
+        .any(|&(a, b)| at(b) > chosen_ms && at(a) <= now)
+}
+
+/// No cue is drawn under either map from `margin.0` before to `margin.1`
+/// after where the player is estimated to be now.
+fn in_gap(spans: &[(u32, u32)], head: Playhead, maps: [Timing; 2], margin: (i64, i64)) -> bool {
     let Some(now) = head.estimate() else {
         return false;
     };
-    let (from, to) = (now - GAP_BEFORE_MS, now + GAP_AFTER_MS);
+    let (from, to) = (now - margin.0, now + margin.1);
     maps.into_iter().all(|Timing { ratio, offset_ms }| {
         let at = |t: u32| (f64::from(t) * ratio) as i64 + i64::from(offset_ms);
         !spans.iter().any(|&(a, b)| at(a) < to && at(b) > from)
@@ -4147,6 +4193,7 @@ mod tests {
             starts,
             spans: Vec::new(),
             spoken: Vec::new(),
+            chosen_ms: 0,
         };
         let playback = bare_playback();
         let weak = Arc::downgrade(&playback);
@@ -4161,12 +4208,148 @@ mod tests {
             assert!(!playback.timing.watching(), "a line the viewer left");
             *lock(&playback.timing.shown) = None;
             assert!(playback.timing.watching(), "committed and shown");
+            // The player plays on (a withdraw of a line that was shown
+            // waits for a gap, which needs a playhead).
+            playback
+                .timing
+                .playhead
+                .send_replace(Some(Playhead::next(None, 5_000, true, None)));
             let later = [(0, 6 * MIN), (12 * MIN, 18 * MIN), (30 * MIN, 36 * MIN)];
             feed.send_replace(streamed_partial(&reference, &later));
         };
         let (followed, ()) = tokio::join!(observe(&weak, &line, partial, &mut moves), grow);
         assert!(matches!(followed, Followed::Done));
         assert!(!playback.timing.watching(), "withdrawn");
+    }
+
+    /// A dense dialogue file: a line every 2 to 6 s, 1.2 s long, the film's
+    /// own lines shifted 1.95 s late (the web e2e's fixture). Under the
+    /// file's own times and under the fix, the widest stretch with no cue
+    /// is 2.85 s, so the strict 4 s gap never opens.
+    fn dense() -> (Vec<u32>, Line) {
+        let (mut t, mut x, mut reference) = (2_000u32, 7u32, Vec::new());
+        while t < 1_790_000 {
+            reference.push(t);
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            t += 2_000 + (x >> 8) % 4_000;
+        }
+        let starts: Vec<u32> = reference.iter().map(|&t| t + 1_950).collect();
+        let spans = starts.iter().map(|&t| (t, t + 1_200)).collect();
+        let line = Line {
+            track: "late".into(),
+            starts,
+            spans,
+            spoken: Vec::new(),
+            chosen_ms: 0,
+        };
+        (reference, line)
+    }
+
+    /// The timings reported, each with the film position it came at.
+    type Fixes = Vec<(i64, Option<Timing>)>;
+
+    /// Follows `line` against `reference` while the player plays on from
+    /// `from_ms` at one film second per second, a progress report every
+    /// 5 s; the timings come back with the film position they came at.
+    /// Virtual time: no wall clock is spent.
+    async fn played_from(reference: Vec<u32>, line: Line, from_ms: i64, seconds: u64) -> Fixes {
+        let playback = bare_playback();
+        let heard: Arc<Mutex<Fixes>> = Arc::default();
+        let (log, clock) = (heard.clone(), tokio::time::Instant::now());
+        *lock(&playback.timing.report) = Some(Arc::new(move |_: &str, timing| {
+            lock(&log).push((from_ms + clock.elapsed().as_millis() as i64, timing));
+        }));
+        let head = |pos: i64| {
+            playback
+                .timing
+                .playhead
+                .send_modify(|p| *p = Some(Playhead::next(*p, pos as u64, true, None)));
+        };
+        head(from_ms);
+        let (_keep, watch) = tokio::sync::watch::channel(Reference::Ready(Arc::new(
+            Anchor::new(reference).with_source("hash"),
+        )));
+        let weak = Arc::downgrade(&playback);
+        let play = async {
+            for second in 1..=seconds {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if second % 5 == 0 {
+                    head(from_ms + second as i64 * 1_000);
+                }
+            }
+        };
+        tokio::select! {
+            () = follow(&weak, watch, &line) => {}
+            () = play => {}
+        }
+        lock(&heard).clone()
+    }
+
+    /// Whether a cue of `spans` is drawn at `at` under a shift of `offset`.
+    fn drawn_at(spans: &[(u32, u32)], at: i64, offset: i64) -> bool {
+        spans
+            .iter()
+            .any(|&(a, b)| i64::from(a) + offset <= at && at < i64::from(b) + offset)
+    }
+
+    /// Review r5 (R5-1): dense dialogue never has the strict 4 s gap, and v1
+    /// applied the fix at once, so after 30 s of play without one the fix
+    /// goes out at the first moment no cue is drawn, under the file's own
+    /// times or the fix, never inside a cue.
+    #[tokio::test(start_paused = true)]
+    async fn dense_dialogue_gets_its_fix_after_thirty_seconds_between_cues() {
+        let (reference, line) = dense();
+        let spans = line.spans.clone();
+        let heard = played_from(reference, line, 10_000, 90).await;
+        let [(at, Some(timing))] = heard[..] else {
+            panic!("one fix: {heard:?}");
+        };
+        assert_eq!((timing.ratio, timing.offset_ms), (1.0, -1_950));
+        assert!(at >= 10_000 + 30_000, "not before 30 s of play: {at}");
+        assert!(
+            at <= 10_000 + 30_000 + 4_000,
+            "at the next moment between cues: {at}"
+        );
+        assert!(
+            !drawn_at(&spans, at, 0),
+            "not inside a cue as it is drawn now: {at}"
+        );
+        assert!(
+            !drawn_at(&spans, at, -1_950),
+            "nor inside one as it will be: {at}"
+        );
+    }
+
+    /// Review r5 (R5-1): a line none of whose cues was drawn since it was
+    /// chosen has nothing on screen to jump: a fix before its first cue, or
+    /// for a subtitle picked in a stretch with no cue, applies at once.
+    #[tokio::test(start_paused = true)]
+    async fn a_line_with_no_cue_drawn_yet_gets_its_fix_at_once() {
+        // The first cue is drawn from 3.95 s; the fix comes at 1 s.
+        let (reference, line) = dense();
+        let heard = played_from(reference, line, 1_000, 1).await;
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        assert!(heard[0].0 <= 1_000 + 300, "at once: {heard:?}");
+        // Picked at 60 s, in a stretch with no cue under the file's own
+        // times: chosen there, nothing is drawn after it.
+        let (reference, mut line) = dense();
+        let quiet = (50_000..70_000)
+            .step_by(100)
+            .find(|&at| !(at..at + 2_500).any(|t| drawn_at(&line.spans, t, 0)))
+            .expect("a stretch of 2.5 s with no cue");
+        line.chosen_ms = quiet;
+        let heard = played_from(reference, line, quiet, 1).await;
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        assert!(heard[0].0 <= quiet + 300, "at once: {heard:?}");
+    }
+
+    /// Review r5 (R5-1): a line already on screen still waits: nothing is
+    /// published for 29 s of play in dense dialogue.
+    #[tokio::test(start_paused = true)]
+    async fn a_line_on_screen_still_waits_for_a_gap() {
+        let (reference, line) = dense();
+        let heard = played_from(reference, line, 10_000, 29).await;
+        assert!(heard.is_empty(), "{heard:?}");
     }
 
     /// A scorer run in flight while `apply` takes the op `during`: what
@@ -4268,6 +4451,7 @@ mod tests {
             starts: Vec::new(),
             spans: Vec::new(),
             spoken: onsets.iter().map(|&t| (t + 3_000, t + 5_000)).collect(),
+            chosen_ms: 0,
         };
         let playback = bare_playback();
         let weak = Arc::downgrade(&playback);
@@ -4464,6 +4648,7 @@ mod tests {
             starts: Vec::new(),
             spans: Vec::new(),
             spoken: Vec::new(),
+            chosen_ms: 0,
         }
     }
 
