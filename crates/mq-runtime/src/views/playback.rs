@@ -1087,6 +1087,14 @@ impl State {
         self.held() >= STALL_MOVE && self.stutter.len() > 1
     }
 
+    /// What a stall that has lasted `own` reports: the whole episode, the
+    /// steady stalls held beside it plus this one (a stutter's last stall
+    /// waits only what the held ones left of `STALL_MOVE`, and the viewer
+    /// sat through all of them), at least `STALL_REPORT`.
+    fn episode(&mut self, own: Duration) -> Duration {
+        (self.held() + own).max(STALL_REPORT)
+    }
+
     /// The source playing now: the candidate the last start took.
     fn playing(&self) -> Option<&ParsedStream> {
         self.next
@@ -2519,13 +2527,14 @@ async fn watch_stall(m: Mover, stall: Stalled) {
                     s.snapshot.choose_another = true;
                     // The viewer sits at a frozen frame with a button: one
                     // report for this stall (plans/player-reports-picker.md R7).
+                    let lasted = s.episode(stall.wait);
                     report_drop(
                         captured(&mut s),
                         Some("stall"),
                         playing.as_ref(),
                         None,
                         s.played_ms,
-                        Some(stall.wait.max(STALL_REPORT)),
+                        Some(lasted),
                         "",
                     );
                     m.snapshot.set(s.snapshot.clone());
@@ -2549,6 +2558,7 @@ async fn watch_stall(m: Mover, stall: Stalled) {
             let mut s = lock(&state);
             if s.stall == stall.generation && !s.snapshot.choose_another {
                 s.snapshot.choose_another = true;
+                let lasted = s.episode(stall.wait);
                 report_drop(
                     captured(&mut s),
                     Some("stall"),
@@ -2714,11 +2724,11 @@ fn move_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) {
         s.play.source_left("stalled");
         // The stall that moved the version on is over for the stutter count
         // too; it is reported here, once.
-        let lasted = s
+        let own = s
             .stall_from
             .take()
-            .map_or(stall.wait, |(_, began)| began.elapsed())
-            .max(STALL_REPORT);
+            .map_or(stall.wait, |(_, began)| began.elapsed());
+        let lasted = s.episode(own);
         report_drop(
             captured(&mut s),
             Some("stall"),
@@ -8215,6 +8225,40 @@ mod tests {
         assert_eq!(s.stutter, vec![(1_000, Duration::from_secs(1))]);
         s.played_ms += 1;
         assert!(!s.stall_ends(now) && s.stutter.is_empty());
+    }
+
+    /// A stutter's last stall reports the whole episode: the held stalls and
+    /// its own wait, so one episode is one duration bucket (it used to say
+    /// only the wait left, 8 to 15 s for a viewer who sat 30 s). A steady
+    /// stall still reports `STALL_MOVE`.
+    #[test]
+    fn a_stutters_stall_reports_the_whole_episode() {
+        let words = |d| drop_words(0, Some(d));
+        let now = Instant::now();
+        let mut s = State::new(Vec::new(), None);
+        for i in 0..2 {
+            s.played_ms = i * 1_000;
+            assert_eq!(
+                s.stall_begins(now),
+                STALL_MOVE - Duration::from_secs(i * 10)
+            );
+            s.stall_ends(now + Duration::from_secs(10));
+        }
+        // The stall watched now waits the 10 s the held ones left.
+        s.played_ms = 2_000;
+        let wait = s.stall_begins(now);
+        assert_eq!(wait, Duration::from_secs(10));
+        assert!(
+            words(wait.max(STALL_REPORT)).ends_with("8 to 15 s"),
+            "the old report"
+        );
+        assert!(words(s.episode(wait)).ends_with("30 s or more"));
+        // One steady stall: nothing held, the wait is the whole episode.
+        let mut steady = State::new(Vec::new(), None);
+        let wait = steady.stall_begins(now);
+        assert_eq!(steady.episode(wait), STALL_MOVE);
+        // Never under the least a stall reports.
+        assert_eq!(steady.episode(Duration::ZERO), STALL_REPORT);
     }
 
     /// A play record keeps the addon's poster for Continue Watching, never
