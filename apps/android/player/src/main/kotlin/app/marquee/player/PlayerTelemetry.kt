@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.ParserException
 import androidx.media3.common.Player
@@ -39,6 +40,34 @@ class PlayerTelemetry(
 
     private val ring = ArrayDeque<Event>()
     private var sentAt: Long? = null
+
+    /** For the attempt in [formattedAttempt]: the last `appFormat` word of each kind, and how many were said. */
+    private val formatted = HashMap<String, String>()
+    private val formattedCount = HashMap<String, Int>()
+    private var formattedAttempt: Long? = null
+
+    /**
+     * One `appFormat` event, only when [word] differs from the last of its [kind] in this attempt, and at most
+     * [MAX_FORMAT_WORDS] of a kind: an adaptive stream switches its height again and again, and would push the
+     * failures out of the ring.
+     */
+    fun addFormat(
+        attempt: Long?,
+        kind: String,
+        word: String,
+    ) {
+        if (attempt == null) return
+        if (attempt != formattedAttempt) {
+            formatted.clear()
+            formattedCount.clear()
+            formattedAttempt = attempt
+        }
+        val said = formattedCount.getOrDefault(kind, 0)
+        if (said >= MAX_FORMAT_WORDS || formatted[kind] == word) return
+        formatted[kind] = word
+        formattedCount[kind] = said + 1
+        add(attempt, "appFormat", w = word)
+    }
 
     /** One event from the source of [attempt] (none when the item carries no attempt). */
     fun add(
@@ -87,6 +116,7 @@ class PlayerTelemetry(
 
     companion object {
         const val MAX_EVENTS = 24
+        const val MAX_FORMAT_WORDS = 4
         const val EVERY_MS = 30_000L
         const val MAX_AGE_MS = 600_000L
         private const val MAX_N = 999
@@ -131,6 +161,28 @@ fun heightWord(height: Int): String =
         height < 2160 -> "h1440"
         else -> "h2160"
     }
+
+/** The picture's bit depth as the core's word, or null when the format does not say (or says another). */
+fun bitDepthWord(format: Format): String? =
+    when (format.colorInfo?.lumaBitdepth) {
+        8 -> "eightBit"
+        10 -> "tenBit"
+        else -> null
+    }
+
+/**
+ * A video decoder's kind: what the platform says of it when it says (`platform`, API 29 and later), else by its
+ * name: platform and FFmpeg decoders are software, others hardware (as DeviceCaps).
+ */
+fun decoderWord(
+    name: String,
+    platform: String? = null,
+): String {
+    if (platform != null) return platform
+    val n = name.lowercase()
+    val software = n.startsWith("omx.google.") || n.startsWith("c2.android.") || n.startsWith("omx.ffmpeg.")
+    return if (software) "software" else "hardware"
+}
 
 /** A format's codec as the core's word, or `other`. */
 fun codecWord(mime: String?): String =

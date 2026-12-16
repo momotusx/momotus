@@ -1,5 +1,7 @@
 package app.marquee.player
 
+import androidx.media3.common.ColorInfo
+import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import kotlinx.serialization.json.jsonArray
@@ -50,6 +52,10 @@ class PlayerTelemetryTest {
             "complete",
             "playing",
             "paused",
+            "tenBit",
+            "eightBit",
+            "hardware",
+            "software",
         )
 
     @Test
@@ -71,6 +77,31 @@ class PlayerTelemetryTest {
         for (code in listOf(1000, 2001, 3003, 4003, 5001, 6000)) {
             assertTrue(errorWord(code).first in words + "decode" + "audio")
         }
+    }
+
+    /** The decode evidence: a bit depth word only when the format says one, a decoder kind by its name. */
+    @Test
+    fun a_format_says_its_bit_depth_and_a_decoder_its_kind() {
+        fun video(depth: Int?) =
+            Format
+                .Builder()
+                .setSampleMimeType(MimeTypes.VIDEO_H264)
+                .apply { if (depth != null) setColorInfo(ColorInfo.Builder().setLumaBitdepth(depth).build()) }
+                .build()
+        assertEquals("tenBit", bitDepthWord(video(10)))
+        assertEquals("eightBit", bitDepthWord(video(8)))
+        assertNull(bitDepthWord(video(null)), "no colour info: unknown")
+        assertNull(bitDepthWord(video(12)), "a depth that is neither is not guessed")
+        assertEquals("hardware", decoderWord("c2.qti.avc.decoder"))
+        assertEquals("hardware", decoderWord("OMX.MTK.VIDEO.DECODER.AVC"))
+        assertEquals("software", decoderWord("c2.android.avc.decoder"))
+        assertEquals("software", decoderWord("OMX.google.h264.decoder"))
+        assertEquals("software", decoderWord("OMX.ffmpeg.h264.decoder"))
+        assertEquals("software", decoderWord("c2.vendor.avc.decoder", platform = "software"), "the platform wins")
+        val said =
+            listOf(10, 8).map { bitDepthWord(video(it)) } +
+                listOf("c2.qti.avc.decoder", "c2.android.avc.decoder").map(::decoderWord)
+        for (w in said) assertTrue(w in words, w)
     }
 
     @Test
@@ -109,6 +140,33 @@ class PlayerTelemetryTest {
                 .jsonPrimitive.content,
         )
         assertEquals("low", full["env"]!!.jsonObject["trim"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun a_format_word_is_said_only_when_it_changes_and_a_kind_is_capped() {
+        val t = PlayerTelemetry { 0L }
+        // A callback that repeats its words says nothing the second time.
+        repeat(5) {
+            t.addFormat(1, "height", "h1080")
+            t.addFormat(1, "videoCodec", "hevc")
+        }
+        // An adaptive stream flipping its height: the kind stops at its cap, the failure after it is kept.
+        repeat(30) { t.addFormat(1, "height", if (it % 2 == 0) "h720" else "h1080") }
+        t.add(1, "appError", n = 1, w = "decode")
+        val events = t.take(1, null)!!["events"]!!.jsonArray
+        val words = events.map { it.jsonObject["w"]!!.jsonPrimitive.content }
+        assertEquals(1, words.count { it == "hevc" })
+        assertEquals(PlayerTelemetry.MAX_FORMAT_WORDS, words.count { it.startsWith("h") && it != "hevc" })
+        assertEquals("decode", words.last())
+    }
+
+    @Test
+    fun a_new_attempt_says_its_format_again() {
+        val t = PlayerTelemetry { 0L }
+        t.addFormat(1, "height", "h1080")
+        t.addFormat(1, "height", "h1080")
+        t.addFormat(2, "height", "h1080")
+        assertEquals(1, t.take(2, null)!!["events"]!!.jsonArray.size)
     }
 
     @Test

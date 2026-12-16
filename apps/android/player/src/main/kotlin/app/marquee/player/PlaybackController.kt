@@ -1,5 +1,7 @@
 package app.marquee.player
 
+import android.media.MediaCodecList
+import android.os.Build
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
@@ -490,17 +492,26 @@ class PlaybackController(
                 format: Format,
                 evaluation: DecoderReuseEvaluation?,
             ) {
-                // Two events: an event has one word, and the height and the codec are both words.
+                // One event a changed word: the height, the codec and the bit depth are each one.
                 val attempt = attemptOf(at)
-                telemetry.add(attempt, "appFormat", w = heightWord(format.height))
-                telemetry.add(attempt, "appFormat", w = codecWord(format.sampleMimeType))
+                telemetry.addFormat(attempt, "height", heightWord(format.height))
+                telemetry.addFormat(attempt, "videoCodec", codecWord(format.sampleMimeType))
+                // Nothing when the stream does not say (a ten-bit H.264 file may not).
+                bitDepthWord(format)?.let { telemetry.addFormat(attempt, "bitDepth", it) }
             }
+
+            override fun onVideoDecoderInitialized(
+                at: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long,
+            ) = telemetry.addFormat(attemptOf(at), "decoder", decoderWord(decoderName, platformKind(decoderName)))
 
             override fun onAudioInputFormatChanged(
                 at: AnalyticsListener.EventTime,
                 format: Format,
                 evaluation: DecoderReuseEvaluation?,
-            ) = telemetry.add(attemptOf(at), "appFormat", w = codecWord(format.sampleMimeType))
+            ) = telemetry.addFormat(attemptOf(at), "audioCodec", codecWord(format.sampleMimeType))
 
             override fun onAudioSinkError(
                 at: AnalyticsListener.EventTime,
@@ -1795,4 +1806,19 @@ private class ShownLine {
     var url: String? by mutableStateOf(null)
     var cues: TimedCues? by mutableStateOf(null)
     var fetching: Job? = null
+}
+
+/** What the platform says of a decoder (API 29 and later): `software`, `hardware`, or null when it does not say. */
+private fun platformKind(name: String): String? {
+    if (Build.VERSION.SDK_INT < 29) return null
+    val info =
+        runCatching {
+            MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.firstOrNull { it.name == name }
+        }.getOrNull()
+    return when {
+        info == null -> null
+        info.isSoftwareOnly -> "software"
+        info.isHardwareAccelerated -> "hardware"
+        else -> null
+    }
 }
