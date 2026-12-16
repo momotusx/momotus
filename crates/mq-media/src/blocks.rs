@@ -371,15 +371,28 @@ impl Blocks {
         for k in behind {
             self.known.remove(&k);
         }
-        self.link(at);
+        self.link(0, at);
     }
 
-    /// Joins the clusters the chain has passed: every byte from one's end
-    /// to the next one's start was read as elements that hold no cluster of
-    /// their own (a Void, Chapters), so the next one follows it, and the
-    /// span between their times is covered. Their boundary records go.
-    fn link(&mut self, upto: u64) {
-        while let Some((&end, &before)) = self.ends.range(..upto).next() {
+    /// Joins the clusters inside the run of elements read that holds `at`,
+    /// as [`Blocks::link`] does behind the chain, for a play that resumed
+    /// past it: every byte of a read run came as elements, and an uncounted
+    /// cluster is no part of one.
+    fn link_run(&mut self, at: u64) {
+        if let Some((&from, &to)) = self.read.range(..=at).next_back()
+            && at < to
+        {
+            self.link(from, to);
+        }
+    }
+
+    /// Joins the clusters between `from` and `upto`, which were read as
+    /// elements byte for byte: every byte from one's end to the next one's
+    /// start was read as elements that hold no cluster of their own (a
+    /// Void, Chapters), so the next one follows it, and the span between
+    /// their times is covered. Their boundary records go.
+    fn link(&mut self, from: u64, upto: u64) {
+        while let Some((&end, &before)) = self.ends.range(from..upto).next() {
             let Some((&start, &next)) = self.heads.range(end..upto).next() else {
                 break;
             };
@@ -765,6 +778,7 @@ impl Blocks {
             self.chain();
         } else if self.chained.is_none_or(|c| end > c) {
             self.remember(start, end);
+            self.link_run(start);
         }
         if self.chained.is_none_or(|c| end >= c) {
             self.known.insert(end);
@@ -1330,6 +1344,39 @@ mod tests {
         assert!(!blocks.over_budget());
         assert_eq!(blocks.clusters(), n as usize);
         assert_eq!(blocks.observed(), vec![(0, (n - 1) * 10_000 + 1)]);
+        let records =
+            blocks.heads.len() + blocks.ends.len() + blocks.covered.len() + blocks.read.len();
+        assert!(records <= 8, "{records} records after {n} clusters");
+    }
+
+    /// Review r5 (R5-3): the same holds for a resumed play, which the chain
+    /// from the head never reaches: every byte of a read run was read as
+    /// elements, so the clusters in it are consecutive however many Voids
+    /// lie between them.
+    #[test]
+    fn void_between_clusters_of_a_resumed_play_does_not_grow_the_records() {
+        let n = 20_000;
+        let (bytes, offsets) = open_ended(1);
+        let head = &bytes[..offsets[0] as usize];
+        let mut blocks = Blocks::new();
+        blocks.feed(0, head);
+        // The play resumes well past the head, at a cluster.
+        let fragmented = fragmented(n);
+        let resumed = &fragmented[head.len()..];
+        let at = head.len() as u64 + 1_000;
+        for (i, chunk) in resumed.chunks(1 << 16).enumerate() {
+            blocks.feed(at + (i << 16) as u64, chunk);
+        }
+        assert!(
+            !blocks.over_budget(),
+            "refused after {} clusters",
+            blocks.clusters()
+        );
+        assert!(
+            blocks.clusters() >= n as usize - 1,
+            "{} clusters",
+            blocks.clusters()
+        );
         let records =
             blocks.heads.len() + blocks.ends.len() + blocks.covered.len() + blocks.read.len();
         assert!(records <= 8, "{records} records after {n} clusters");
