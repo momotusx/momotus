@@ -2540,7 +2540,12 @@ const GAP_BEFORE_MS: i64 = 1_000;
 const GAP_AFTER_MS: i64 = 3_000;
 /// After this much play without such a gap (dense dialogue may never give
 /// one) the change goes out at the first moment no line is drawn at all.
+#[cfg(not(test))]
 const GAP_PATIENCE: Duration = Duration::from_secs(30);
+/// Five seconds under this crate's unit tests, which play in real time (the
+/// integration tests link the real value).
+#[cfg(test)]
+const GAP_PATIENCE: Duration = Duration::from_secs(5);
 
 /// Reports `after` for `line` (`None`: back to no automatic timing) once
 /// the player is in a gap where no line is drawn under `before` or `after`,
@@ -4245,44 +4250,57 @@ mod tests {
         (reference, line)
     }
 
+    /// What a test waits for a timing at most: far more than any of them takes.
+    const WAIT: Duration = Duration::from_secs(60);
+
     /// The timings reported, each with the film position it came at.
     type Fixes = Vec<(i64, Option<Timing>)>;
 
     /// Follows `line` against `reference` while the player plays on from
-    /// `from_ms` at one film second per second, a progress report every
-    /// 5 s; the timings come back with the film position they came at.
-    /// Virtual time: no wall clock is spent.
-    async fn played_from(reference: Vec<u32>, line: Line, from_ms: i64, seconds: u64) -> Fixes {
+    /// `from_ms` at one film second per second, until the first timing goes
+    /// out or `wait` is over: the timings reported, each with the film position it came at, and the
+    /// position at which the fix began to wait for its gap (none when it
+    /// did not).
+    async fn played_from(
+        reference: Vec<u32>,
+        line: Line,
+        from_ms: i64,
+        wait: Duration,
+    ) -> (Fixes, Option<i64>) {
         let playback = bare_playback();
         let heard: Arc<Mutex<Fixes>> = Arc::default();
-        let (log, clock) = (heard.clone(), tokio::time::Instant::now());
+        let waiting: Arc<Mutex<Option<i64>>> = Arc::default();
+        let clock = tokio::time::Instant::now();
+        let now = move || from_ms + clock.elapsed().as_millis() as i64;
+        let log = heard.clone();
+        let first = Arc::new(tokio::sync::Notify::new());
+        let told = first.clone();
         *lock(&playback.timing.report) = Some(Arc::new(move |_: &str, timing| {
-            lock(&log).push((from_ms + clock.elapsed().as_millis() as i64, timing));
+            lock(&log).push((now(), timing));
+            told.notify_one();
         }));
-        let head = |pos: i64| {
-            playback
-                .timing
-                .playhead
-                .send_modify(|p| *p = Some(Playhead::next(*p, pos as u64, true, None)));
-        };
-        head(from_ms);
+        let staged = waiting.clone();
+        *lock(&playback.timing.stage) = Some(Arc::new(move |_: &str| {
+            *lock(&staged) = Some(now());
+        }));
+        // One report: the rate is a player's usual 1 from then on.
+        playback.timing.playhead.send_replace(Some(Playhead::next(
+            None,
+            from_ms as u64,
+            true,
+            None,
+        )));
         let (_keep, watch) = tokio::sync::watch::channel(Reference::Ready(Arc::new(
             Anchor::new(reference).with_source("hash"),
         )));
         let weak = Arc::downgrade(&playback);
-        let play = async {
-            for second in 1..=seconds {
-                tokio::time::sleep(Duration::from_secs(1)).await;
-                if second % 5 == 0 {
-                    head(from_ms + second as i64 * 1_000);
-                }
-            }
-        };
         tokio::select! {
             () = follow(&weak, watch, &line) => {}
-            () = play => {}
+            () = first.notified() => {}
+            () = tokio::time::sleep(wait) => {}
         }
-        lock(&heard).clone()
+        let (fixes, began) = (lock(&heard).clone(), *lock(&waiting));
+        (fixes, began)
     }
 
     /// Whether a cue of `spans` is drawn at `at` under a shift of `offset`.
@@ -4293,22 +4311,24 @@ mod tests {
     }
 
     /// Review r5 (R5-1): dense dialogue never has the strict 4 s gap, and v1
-    /// applied the fix at once, so after 30 s of play without one the fix
-    /// goes out at the first moment no cue is drawn, under the file's own
-    /// times or the fix, never inside a cue.
-    #[tokio::test(start_paused = true)]
-    async fn dense_dialogue_gets_its_fix_after_thirty_seconds_between_cues() {
+    /// applied the fix at once, so after the patience of play (30 s, 5 s in
+    /// these tests) without one the fix goes out at the first moment no cue
+    /// is drawn, under the file's own times or the fix, never inside a cue.
+    #[tokio::test]
+    async fn dense_dialogue_gets_its_fix_after_the_patience_between_cues() {
+        let patience = GAP_PATIENCE.as_millis() as i64;
         let (reference, line) = dense();
         let spans = line.spans.clone();
-        let heard = played_from(reference, line, 10_000, 90).await;
+        let (heard, began) = played_from(reference, line, 10_000, WAIT).await;
+        let began = began.expect("the fix waited for its gap");
         let [(at, Some(timing))] = heard[..] else {
             panic!("one fix: {heard:?}");
         };
         assert_eq!((timing.ratio, timing.offset_ms), (1.0, -1_950));
-        assert!(at >= 10_000 + 30_000, "not before 30 s of play: {at}");
+        assert!(at >= began + patience, "not before the patience: {at}");
         assert!(
-            at <= 10_000 + 30_000 + 4_000,
-            "at the next moment between cues: {at}"
+            at <= began + patience + 4_000,
+            "at the next moment between cues: {at} (waiting from {began})"
         );
         assert!(
             !drawn_at(&spans, at, 0),
@@ -4323,13 +4343,13 @@ mod tests {
     /// Review r5 (R5-1): a line none of whose cues was drawn since it was
     /// chosen has nothing on screen to jump: a fix before its first cue, or
     /// for a subtitle picked in a stretch with no cue, applies at once.
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_line_with_no_cue_drawn_yet_gets_its_fix_at_once() {
         // The first cue is drawn from 3.95 s; the fix comes at 1 s.
         let (reference, line) = dense();
-        let heard = played_from(reference, line, 1_000, 1).await;
+        let (heard, began) = played_from(reference, line, 1_000, WAIT).await;
         assert_eq!(heard.len(), 1, "{heard:?}");
-        assert!(heard[0].0 <= 1_000 + 300, "at once: {heard:?}");
+        assert_eq!(began, None, "it did not wait for a gap");
         // Picked at 60 s, in a stretch with no cue under the file's own
         // times: chosen there, nothing is drawn after it.
         let (reference, mut line) = dense();
@@ -4338,18 +4358,45 @@ mod tests {
             .find(|&at| !(at..at + 2_500).any(|t| drawn_at(&line.spans, t, 0)))
             .expect("a stretch of 2.5 s with no cue");
         line.chosen_ms = quiet;
-        let heard = played_from(reference, line, quiet, 1).await;
+        let (heard, began) = played_from(reference, line, quiet, WAIT).await;
         assert_eq!(heard.len(), 1, "{heard:?}");
-        assert!(heard[0].0 <= quiet + 300, "at once: {heard:?}");
+        assert_eq!(began, None, "it did not wait for a gap");
     }
 
-    /// Review r5 (R5-1): a line already on screen still waits: nothing is
-    /// published for 29 s of play in dense dialogue.
-    #[tokio::test(start_paused = true)]
-    async fn a_line_on_screen_still_waits_for_a_gap() {
-        let (reference, line) = dense();
-        let heard = played_from(reference, line, 10_000, 29).await;
-        assert!(heard.is_empty(), "{heard:?}");
+    /// Review r5 (R5-1): a line on screen still waits for the 4 s gap while
+    /// there is one to come: the dialogue stops after the cue the player
+    /// is in, and the fix goes out once the stretch with no cue is 4 s wide
+    /// around the player, which is before the patience is over.
+    #[tokio::test]
+    async fn a_line_on_screen_still_waits_for_the_gap() {
+        let (reference, mut line) = dense();
+        let cue = line.spans.iter().find(|s| s.0 > 20_000).copied().unwrap();
+        line.spans.retain(|s| s.0 <= cue.0);
+        let spans = line.spans.clone();
+        let from = i64::from(cue.0) + 500;
+        let (heard, began) = played_from(reference, line, from, WAIT).await;
+        let began = began.expect("the fix waited for its gap");
+        let [(at, Some(_))] = heard[..] else {
+            panic!("one fix: {heard:?}");
+        };
+        let patience = GAP_PATIENCE.as_millis() as i64;
+        assert!(
+            at >= i64::from(cue.1) + GAP_BEFORE_MS,
+            "not inside the cue's margin: {at}"
+        );
+        assert!(
+            at < began + patience,
+            "before the patience: {at} (waiting from {began})"
+        );
+        for offset in [0, -1_950] {
+            let near = |t: i64| drawn_at(&spans, t, offset);
+            assert!(
+                !(at - GAP_BEFORE_MS..at + GAP_AFTER_MS)
+                    .step_by(50)
+                    .any(near),
+                "a cue within the gap's margins under {offset}: {at}"
+            );
+        }
     }
 
     /// A scorer run in flight while `apply` takes the op `during`: what
