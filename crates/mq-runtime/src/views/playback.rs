@@ -2555,7 +2555,7 @@ async fn watch_stall(m: Mover, stall: Stalled) {
                     Some(&stream),
                     None,
                     s.played_ms,
-                    Some(stall.wait.max(STALL_REPORT)),
+                    Some(lasted),
                     "",
                 );
                 m.snapshot.set(s.snapshot.clone());
@@ -3152,6 +3152,16 @@ fn report_swarm_drop(
     }
     let _ = core;
     crate::reports::push_captured(report, generation);
+}
+
+/// Where a torrent start ended before its swarm was asked, as the attempt's
+/// word, for the report of that attempt (only while the run is current).
+#[cfg(feature = "torrent")]
+fn stage_at(state: &Mutex<State>, run: u64, stage: &'static str) {
+    let mut s = lock(state);
+    if current(&s, run) {
+        s.open_stage = Some(stage);
+    }
 }
 
 /// The swarm at a failed start: a fresh read within `SWARM_SAMPLE`, else
@@ -4693,7 +4703,10 @@ async fn open_torrent(
             return Err(SAME_TORRENT.into());
         }
     }
-    let engine = core.torrent_engine().await.map_err(unsaid)?;
+    let engine = (core.torrent_engine().await).map_err(|e| {
+        stage_at(state, run.2, "engine");
+        unsaid(e)
+    })?;
     // The add, once the engine is up: a cold engine start never eats into
     // the attempt's window.
     let begun = mq_rt::Instant::now();
@@ -4708,8 +4721,14 @@ async fn open_torrent(
         Some(&target.video_id),
     ) {
         Ok(Authorization::Authorized { generation }) => generation,
-        Ok(Authorization::Denied { .. }) => return Err("This title is not on the list".into()),
-        Err(e) => return Err(unsaid(e)),
+        Ok(Authorization::Denied { .. }) => {
+            stage_at(state, run.2, "refused");
+            return Err("This title is not on the list".into());
+        }
+        Err(e) => {
+            stage_at(state, run.2, "refused");
+            return Err(unsaid(e));
+        }
     };
     // Addresses the policy refused while this torrent tried to start, as
     // counts only (plans/c27-torrent-policy.md 3.8). The window is this
@@ -4802,14 +4821,20 @@ async fn open_torrent(
             remember_dead(core, now);
             "No peer sent the torrent's details in time".to_owned()
         })?
-        .map_err(unsaid)?;
+        .map_err(|e| {
+            stage_at(state, run.2, "engine");
+            unsaid(e)
+        })?;
     if matches!(record, crate::incognito::Record::Recorded) {
         core.added_torrent(&hash, torrent);
     }
     // This profile's use of it, for as long as the playback lives: a hold
     // for another profile leaves the torrent running for it.
     let profile = core.profile();
-    let claim = engine.claim(torrent, profile).map_err(unsaid)?;
+    let claim = engine.claim(torrent, profile).map_err(|e| {
+        stage_at(state, run.2, "claim");
+        unsaid(e)
+    })?;
     {
         // Kept from now on, so a closure pauses it even before its head is
         // ready; a view already stopped starts nothing.
@@ -5025,7 +5050,12 @@ async fn open_torrent(
             failed_to_start(&mut lock(state));
             NOT_STARTED.to_owned()
         }
-        Ok((_, _, Started::Ready(Err(e)))) | Err(e) => unsaid(e),
+        Ok((_, _, Started::Ready(Err(e)))) | Err(e) => {
+            // The engine's own error (a file choice, a window, a reader),
+            // not the swarm's silence.
+            stage_at(state, run.2, "engine");
+            unsaid(e)
+        }
     };
     // The swarm as it was when the start died, read before the torrent
     // goes: only for a report that gathers, and never waited on past
@@ -9535,6 +9565,9 @@ mod tests {
             "ended",
             "other",
             "disk",
+            "engine",
+            "refused",
+            "claim",
             "noDetails",
             "noPeers",
             "noUnchoke",
@@ -10715,6 +10748,52 @@ mod tests {
             .map(|e| e.w.as_deref())
             .collect();
         assert_eq!(swarm, [Some("noPeers")]);
+    }
+
+    /// A torrent start that ends before its swarm is asked says which step:
+    /// the engine not starting or a file choice failing (the add failing and
+    /// the others are in `an_instant_stage_is_written_for_the_current_run_only`).
+    #[cfg(feature = "torrent")]
+    #[tokio::test]
+    async fn a_torrent_start_that_ends_at_once_says_which_step() {
+        tokio::time::pause();
+        // An engine that cannot start: its folder is a file.
+        let core = Core::temporary("default").unwrap();
+        std::fs::remove_dir_all(core.torrent_dir()).ok();
+        std::fs::write(core.torrent_dir(), b"x").unwrap();
+        let dead = stream(&format!(
+            r#"{{"infoHash":"{}","fileIdx":0}}"#,
+            "d".repeat(40)
+        ));
+        let (_view, failures) = failures_of_first(&core, vec![dead], 1).await;
+        assert_eq!(failures, [Some("engine".to_owned())], "engine start");
+        // A file choice that fails: details known, no such file.
+        let (engine, dir) = own_engine().await;
+        let hash = known_unseeded(&engine, dir.path()).await;
+        let core = Core::temporary("default").unwrap();
+        core.set_torrent_engine(engine);
+        let missing = stream(&format!(r#"{{"infoHash":"{hash}","fileIdx":99}}"#));
+        let (_view, failures) = failures_of_first(&core, vec![missing], 1).await;
+        assert_eq!(failures, [Some("engine".to_owned())], "file choice");
+    }
+
+    /// The steps that cannot be driven here (an add the engine refuses, a
+    /// library that fails its read, a torrent gone between its add and its
+    /// claim) write their word through the one place, for the current run
+    /// only.
+    #[cfg(feature = "torrent")]
+    #[test]
+    fn an_instant_stage_is_written_for_the_current_run_only() {
+        let state = Mutex::new(State::new(Vec::new(), None));
+        let run = lock(&state).run;
+        for word in ["engine", "refused", "claim"] {
+            lock(&state).open_stage = None;
+            stage_at(&state, run, word);
+            assert_eq!(lock(&state).open_stage, Some(word));
+            lock(&state).open_stage = None;
+            stage_at(&state, run + 1, word);
+            assert_eq!(lock(&state).open_stage, None, "{word}: another run's");
+        }
     }
 
     /// Review P2-3: a start that ends late or stalled marks its swarm as not

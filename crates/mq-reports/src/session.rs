@@ -202,6 +202,10 @@ pub const FAILURES: &[&str] = &[
     "format",
     "protected",
     "disk",
+    // a torrent whose start ended before its swarm was asked
+    "engine",
+    "refused",
+    "claim",
     // a torrent whose start died
     "noDetails",
     "noPeers",
