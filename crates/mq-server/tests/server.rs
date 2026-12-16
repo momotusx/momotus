@@ -1307,7 +1307,9 @@ async fn a_late_fix_waits_on_the_playhead_while_paused() {
             offset_ms: 0,
         })
     });
-    slot.report_playhead(5_000, false, None);
+    // Paused inside the first line, which is drawn at the choosing: a fix
+    // waits for a gap, and a paused play has no estimate to open one.
+    slot.report_playhead(28_000, false, None);
     let (_url, _feed) = fixing(&http, &slot, srt_at(&early_by(2_400))).await;
     assert_eq!(heard_after(&heard, 300).await, 0, "paused");
     let before = looks.load(Ordering::Relaxed);
@@ -1382,9 +1384,11 @@ async fn a_growing_reference_commits_in_a_gap_and_withdraws_on_a_contradiction()
         "one window decides nothing"
     );
 
+    // Mid-dialogue a line is always drawn under one timing or the other:
+    // paused there, no gap can open by time.
+    slot.report_playhead(u64::from(15 * MIN), false, None);
     feed.send_replace(partial(&reference, &[(0, 6 * MIN), (12 * MIN, 18 * MIN)]));
-    assert_eq!(heard_after(&heard, 300).await, 0, "no playhead yet");
-    // Mid-dialogue a line is always drawn under one timing or the other.
+    assert_eq!(heard_after(&heard, 300).await, 0, "paused mid-dialogue");
     slot.report_playhead(u64::from(15 * MIN), true, None);
     assert_eq!(heard_after(&heard, 600).await, 0, "inside the lines");
     assert_eq!(

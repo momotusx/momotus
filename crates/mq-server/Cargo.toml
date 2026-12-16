@@ -45,7 +45,7 @@ serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
 mq-http = { path = "../mq-http", features = ["test-dns"] }
-tokio = { workspace = true, features = ["net", "io-util", "fs", "process"] }
+tokio = { workspace = true, features = ["net", "io-util", "fs", "process", "test-util"] }
 tempfile = "3"
 serde_json.workspace = true
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
