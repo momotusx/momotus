@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -41,6 +42,26 @@ class DeviceCapsTest {
         assertEquals(true, DeviceCaps.scan(listOf(main10)).tenBitHevc)
         assertEquals(false, DeviceCaps.scan(listOf(main10.copy(hardware = false))).tenBitHevc)
         assertEquals(false, DeviceCaps.scan(listOf(DecoderInfo(listOf("video/hevc"), hardware = true))).tenBitHevc)
+    }
+
+    @Test
+    fun `ten bit H264 is true with any High 10 decoder, false with none, and absent when the list is unread`() {
+        val high10 = DecoderInfo(listOf("video/avc"), hardware = true, tenBitH264 = true)
+        assertEquals(true, DeviceCaps.scan(listOf(high10)).tenBitH264)
+        // Software decoding of 1080p Hi10P plays on phones: a software decoder counts.
+        assertEquals(true, DeviceCaps.scan(listOf(hardwareAvc, high10.copy(hardware = false))).tenBitH264)
+        // A readable list with no High 10 at all: the core must hear `false`, it assumes `true` when told nothing.
+        assertEquals(false, DeviceCaps.scan(listOf(hardwareAvc)).tenBitH264)
+        assertEquals(false, DeviceCaps.scan(emptyList()).tenBitH264)
+        // A decoder whose query threw is unknown, not "no": another's yes still wins, otherwise nothing is said.
+        val unknown = high10.copy(tenBitH264 = null)
+        assertEquals(true, DeviceCaps.scan(listOf(unknown, high10)).tenBitH264)
+        assertNull(DeviceCaps.scan(listOf(unknown, hardwareAvc)).tenBitH264)
+        assertNull(DeviceCaps.scan(listOf(unknown)).tenBitH264)
+        // A list that could not be read says nothing, and the core keeps its default.
+        assertNull(DeviceCaps.scan(null).tenBitH264)
+        assertNull(DeviceCaps.baseline().tenBitH264)
+        assertFalse("tenBitH264" in DeviceCaps.baseline().toJson())
     }
 
     @Test
@@ -101,6 +122,7 @@ class DeviceCapsTest {
                 hdr = listOf("hdr10"),
                 decoders = listOf("h264"),
                 tenBitHevc = true,
+                tenBitH264 = false,
                 passthrough = listOf("ac3"),
                 audioDecoders = listOf("aac"),
                 containers = listOf("mkv"),
@@ -113,6 +135,7 @@ class DeviceCapsTest {
                 "hdr",
                 "decoders",
                 "tenBitHevc",
+                "tenBitH264",
                 "passthrough",
                 "audioDecoders",
                 "containers",

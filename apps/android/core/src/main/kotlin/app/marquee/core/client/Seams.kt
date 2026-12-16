@@ -58,6 +58,7 @@ data class DeviceCapsParams(
     val hdr: List<String>,
     val decoders: List<String>? = null,
     val tenBitHevc: Boolean? = null,
+    val tenBitH264: Boolean? = null,
     val passthrough: List<String>? = null,
     val audioDecoders: List<String>? = null,
     val containers: List<String>? = null,
@@ -71,6 +72,7 @@ data class DeviceCapsParams(
             put("hdr", JsonArray(hdr.map(::JsonPrimitive)))
             decoders?.let { put("decoders", JsonArray(it.map(::JsonPrimitive))) }
             tenBitHevc?.let { put("tenBitHevc", JsonPrimitive(it)) }
+            tenBitH264?.let { put("tenBitH264", JsonPrimitive(it)) }
             passthrough?.let { put("passthrough", JsonArray(it.map(::JsonPrimitive))) }
             audioDecoders?.let { put("audioDecoders", JsonArray(it.map(::JsonPrimitive))) }
             containers?.let { put("containers", JsonArray(it.map(::JsonPrimitive))) }
