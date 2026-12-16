@@ -180,7 +180,7 @@ async fn detect(
         .http
         .get_prefix(url, 0, manifest::SNIFF as u64, &opts)
         .await
-        .map_err(|e| error_words(&e))?;
+        .map_err(|e| open_error(&e).words)?;
     let answer = &prefix.response;
     if !(200..300).contains(&answer.status) {
         return Err(StatusCode::from_u16(answer.status).map_or(UNREACHABLE.to_owned(), refused));
