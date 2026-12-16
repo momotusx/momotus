@@ -159,7 +159,7 @@ async fn read(
         if let Some(f) = feed.as_mut() {
             f.publish(&blocks);
             if let Some(why) = f.spent(&blocks, &playback) {
-                f.hand_over(&playback, why);
+                f.give_up(&blocks, &playback, why);
                 return;
             }
         }
@@ -206,8 +206,8 @@ struct Feed {
     mark: Option<(usize, u64, bool)>,
     playing_ms: u64,
     last: Option<Playhead>,
-    /// The playing and observed time when a limit last asked the runtime
-    /// whether a committed line shows.
+    /// The playing time (ms) and observed minute when a limit last asked the
+    /// runtime whether a committed line shows.
     asked: Option<(u64, u64)>,
 }
 
@@ -268,7 +268,8 @@ impl Feed {
     /// Why the source gives up, once it does: a limit of decision 3 is
     /// reached and no shown line holds a commit. Whether one shows is the
     /// runtime's to say, under its lock: asked once a limit is reached, and
-    /// again only when the playing or observed time moved, never per chunk.
+    /// again only when the playing time or the observed minute moved, never
+    /// per chunk.
     fn spent(&mut self, blocks: &Blocks, playback: &Weak<Playback>) -> Option<&'static str> {
         if blocks.complete() {
             return None;
@@ -281,7 +282,7 @@ impl Feed {
         } else {
             return None;
         };
-        let now = (self.playing_ms, observed);
+        let now = (self.playing_ms, observed / 60_000);
         if self.asked.replace(now) == Some(now) {
             return None;
         }
@@ -316,6 +317,15 @@ fn reference(
 }
 
 impl Feed {
+    /// Ends the source at a limit, after publishing what it read: the
+    /// parser's total runs ahead of the last publish, and the line decides
+    /// on what was published before the next source takes over.
+    fn give_up(&mut self, blocks: &Blocks, playback: &Weak<Playback>, why: &str) {
+        self.mark = None;
+        self.publish(blocks);
+        self.hand_over(playback, why);
+    }
+
     /// The next source, audio, takes over in the same watch, while it
     /// still holds this feed: a reference the chain set since stays.
     fn hand_over(&self, playback: &Weak<Playback>, why: &str) {
@@ -380,6 +390,14 @@ mod tests {
             el(0x1853_8067, &segment),
         ]
         .concat()
+    }
+
+    /// Where each cluster of `bytes` starts.
+    fn clusters_at(bytes: &[u8]) -> Vec<usize> {
+        let id = 0x1F43_B675u32.to_be_bytes();
+        (0..bytes.len() - 4)
+            .filter(|&i| bytes[i..i + 4] == id)
+            .collect()
     }
 
     /// Bytes allocated and not freed on this thread, for the long play's
@@ -536,6 +554,94 @@ mod tests {
         assert!(!blocks.complete());
         assert!(blocks.observed_ms() >= OBSERVED_MAX_MS);
         assert_eq!(feed.spent(&blocks, &weak), Some("streamed limit"));
+    }
+
+    /// Review r5 (R5-2): the observed limit reads the parser's own total, up
+    /// to a minute ahead of the last publish; the source hands over only
+    /// after publishing what it read, so the evidence that crossed the limit
+    /// is decided on.
+    #[test]
+    fn the_hand_over_publishes_what_crossed_the_limit() {
+        let playback = crate::bare_playback();
+        let weak = Arc::downgrade(&playback);
+        let track = SubtitleTrack {
+            number: Some(1),
+            codec: mq_media::Field::new(SubtitleCodec::Srt, mq_media::Provenance::ContainerHeader),
+            ..Default::default()
+        };
+        let (tx, rx) = watch::channel(Partial::new(PartialSource::Streamed));
+        let mut feed = Feed {
+            tx,
+            tracks: Arc::new((vec![track], Vec::new())),
+            mark: None,
+            playing_ms: 0,
+            last: None,
+            asked: None,
+        };
+        let bytes = film_of(1_900, 1_000);
+        let at = clusters_at(&bytes);
+        let mut blocks = Blocks::new();
+        // Published a few seconds short of the limit.
+        blocks.feed(0, &bytes[..at[1_790]]);
+        feed.publish(&blocks);
+        let published = rx
+            .borrow()
+            .observed
+            .iter()
+            .map(|&(a, b)| u64::from(b - a))
+            .sum::<u64>();
+        // Read on across the limit: too little for another publish.
+        blocks.feed(at[1_790] as u64, &bytes[at[1_790]..at[1_805]]);
+        assert!(blocks.observed_ms() >= OBSERVED_MAX_MS);
+        assert_eq!(feed.spent(&blocks, &weak), Some("streamed limit"));
+        feed.give_up(&blocks, &weak, "streamed limit");
+        let after = rx
+            .borrow()
+            .observed
+            .iter()
+            .map(|&(a, b)| u64::from(b - a))
+            .sum::<u64>();
+        assert!(published < after, "{published} then {after}");
+        assert_eq!(after, blocks.observed_ms(), "everything read is published");
+    }
+
+    /// Review r5 (R5-2): past a limit with a commit standing, the runtime is
+    /// asked again when the playing minute or the observed minute changes,
+    /// not at every cluster the parser adds.
+    #[test]
+    fn past_a_limit_the_runtime_is_asked_once_a_minute_not_per_cluster() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let playback = crate::bare_playback();
+        let weak = Arc::downgrade(&playback);
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        *crate::lock(&playback.timing.shown) = Some(Arc::new(move |_: &str| {
+            count.fetch_add(1, Ordering::Relaxed);
+            true
+        }));
+        let _commit = crate::Commit::hold(&weak, "t");
+        let (tx, _rx) = watch::channel(Partial::new(PartialSource::Streamed));
+        let mut feed = Feed {
+            tx,
+            tracks: Arc::new((Vec::new(), Vec::new())),
+            mark: None,
+            playing_ms: 0,
+            last: None,
+            asked: None,
+        };
+        let bytes = film_of(1_900, 1_000);
+        let at = clusters_at(&bytes);
+        let mut blocks = Blocks::new();
+        blocks.feed(0, &bytes[..at[1_790]]);
+        // Ten more seconds of film cross the limit, then another 49 s
+        // arrive one cluster at a time, inside the same minute.
+        for c in 1_790..1_849 {
+            blocks.feed(at[c] as u64, &bytes[at[c]..at[c + 1]]);
+            assert_eq!(feed.spent(&blocks, &weak), None, "a shown commit");
+        }
+        assert!(blocks.observed_ms() >= OBSERVED_MAX_MS);
+        let asks = asked.load(Ordering::Relaxed);
+        assert!(asks <= 2, "{asks} asks for 49 clusters");
     }
 
     /// Code review r1: the reader lets go of its parser and channel once
