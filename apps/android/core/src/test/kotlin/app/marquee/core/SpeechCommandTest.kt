@@ -39,7 +39,22 @@ class SpeechCommandTest {
             view.speechChunk(2, "a", 1_000, "AAAA")
             core.waitFor("a chunk sent with a subscription") { types().count { it == "speech" } == 2 }
             assertEquals(listOf("speech", "progress", "speech"), types())
-            assertEquals("no tap", core.commands.first().second.getValue("unavailable").jsonPrimitive.content)
-            assertEquals(2L, core.commands.last().second.getValue("gen").jsonPrimitive.content.toLong())
+            assertEquals(
+                "no tap",
+                core.commands
+                    .first()
+                    .second
+                    .getValue("unavailable")
+                    .jsonPrimitive.content,
+            )
+            assertEquals(
+                2L,
+                core.commands
+                    .last()
+                    .second
+                    .getValue("gen")
+                    .jsonPrimitive.content
+                    .toLong(),
+            )
         }
 }
