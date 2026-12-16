@@ -671,6 +671,7 @@ impl AudioFeed {
     /// [`AUDIO_PUBLISH_MS`] either way from the last send, and on a stop.
     fn apply(&self, op: &speech::Op) {
         let mut timeline = lock(&self.timeline);
+        let heard_before = timeline.observed_ms();
         let change = timeline.apply(op);
         match change {
             speech::Change::Stale => return,
@@ -689,9 +690,18 @@ impl AudioFeed {
             self.stopped.store(true, Ordering::Relaxed);
         }
         let observed = timeline.observed_ms();
+        // Audio heard on a track that said it cannot tap overrides that: the
+        // tap works after all, and the source starts again.
+        let resumed = matches!(op, speech::Op::Chunk { .. })
+            && observed > heard_before
+            && self.stopped.swap(false, Ordering::Relaxed);
         drop(timeline);
         let sent = self.sent_ms.load(Ordering::Relaxed);
-        if change != speech::Change::Track && !stop && observed.abs_diff(sent) < AUDIO_PUBLISH_MS {
+        if change != speech::Change::Track
+            && !stop
+            && !resumed
+            && observed.abs_diff(sent) < AUDIO_PUBLISH_MS
+        {
             return;
         }
         self.sent_ms.store(observed, Ordering::Relaxed);
@@ -2185,11 +2195,15 @@ async fn observe(
                 if pending.take().is_some() || !p.applies() {
                     (committed, _commit) = (None, None);
                 }
-                if !stopped {
-                    live |= std::mem::take(&mut untapped);
-                }
             }
             heard_track = Some(track);
+            // A tap that hears audio again (a track after one that could
+            // not, or the same track late) starts the source with unheard
+            // and acquisition clocks of its own.
+            if untapped && !stopped {
+                (live, untapped) = (true, false);
+                clock.ms = 0;
+            }
             if live && stopped {
                 if committed.is_some() {
                     finish(pending).await;
@@ -4520,6 +4534,71 @@ mod tests {
             rest().await;
             assert_eq!(*lock(&l.heard), [true], "and the tapped track is heard");
             assert!(l.playback.timing.audio.tx.borrow().observed_ms() > 0);
+        };
+        tokio::select! {
+            _ = observe(&weak, &line, partial, &mut moves) => panic!("the line stopped following"),
+            () = play => {}
+        }
+    }
+
+    /// Code review r4 (G4): a track that taps after more than ten playing
+    /// minutes of one that could not starts its own clocks: its reset (before
+    /// its first chunk, nothing observed yet) must not read as ten silent
+    /// minutes and end the line.
+    #[tokio::test]
+    async fn a_track_that_taps_after_a_long_untapped_one_has_its_own_clock() {
+        let l = listening();
+        let weak = Arc::downgrade(&l.playback);
+        let line = audio_line();
+        let partial = l.playback.timing.audio.tx.subscribe();
+        let (_chain, mut moves) = tokio::sync::watch::channel(Reference::Pending);
+        let rest = || tokio::time::sleep(Duration::from_millis(200));
+        let play = async {
+            l.until(|l| l.on() == Some(true)).await;
+            l.app_unavailable(1, "ac3");
+            rest().await;
+            play_for(&l.playback, 11).await;
+            l.playback.timing.audio.apply(&speech::Op::Reset {
+                generation: 2,
+                track: "aac".into(),
+            });
+            rest().await;
+            assert_eq!(*lock(&l.heard), [true], "listen stays on");
+            l.app_tone(2, "aac", 0..12);
+            rest().await;
+            assert!(l.playback.timing.audio.tx.borrow().observed_ms() > 0);
+        };
+        let log = logged(async {
+            tokio::select! {
+                _ = observe(&weak, &line, partial, &mut moves) => panic!("the line stopped following"),
+                () = play => {}
+            }
+        })
+        .await;
+        assert!(!log.contains("subtitle timing: unsure"), "{log}");
+    }
+
+    /// Code review r4 (G5): audio heard on a track that said it cannot tap
+    /// overrides the older `unavailable` (an app may say it late, or for a
+    /// track it then taps): the line hears it.
+    #[tokio::test]
+    async fn audio_on_a_stopped_track_starts_the_source_again() {
+        let l = listening();
+        let weak = Arc::downgrade(&l.playback);
+        let line = audio_line();
+        let partial = l.playback.timing.audio.tx.subscribe();
+        let (_chain, mut moves) = tokio::sync::watch::channel(Reference::Pending);
+        let rest = || tokio::time::sleep(Duration::from_millis(200));
+        let play = async {
+            l.until(|l| l.on() == Some(true)).await;
+            l.app_unavailable(1, "aac");
+            rest().await;
+            assert_eq!(heard_state(&weak).map(|s| s.1), Some(true), "stopped");
+            l.app_tone(1, "aac", 0..5);
+            rest().await;
+            assert_eq!(heard_state(&weak).map(|s| s.1), Some(false), "heard again");
+            assert!(l.playback.timing.audio.tx.borrow().observed_ms() > 0);
+            assert_eq!(*lock(&l.heard), [true]);
         };
         tokio::select! {
             _ = observe(&weak, &line, partial, &mut moves) => panic!("the line stopped following"),
