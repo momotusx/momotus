@@ -256,7 +256,10 @@ class SpeechTapTest {
         assertEquals(reset.gen, chunks(ops).single().gen)
     }
 
-    /** App review r2: a failure on the worker stops the tap; it never reaches the app as an uncaught exception. */
+    /**
+     * App review r2: a failure on the worker stops the tap; it never reaches the app as an uncaught exception. A tap
+     * that stopped says `no tap` once (code review r3), so a core that is gone gets that one try as well, and no more.
+     */
     @Test
     fun `a failure in the worker stops the tap without crashing the app`() {
         val crashed = AtomicReference<Throwable?>()
@@ -273,7 +276,7 @@ class SpeechTapTest {
             tap.listen = true
             Thread.sleep(500)
             assertNull(crashed.get())
-            assertEquals(1, calls.get(), "stopped after the failure")
+            assertEquals(2, calls.get(), "the failure, then the one `no tap` try")
         } finally {
             tap.release()
             Thread.setDefaultUncaughtExceptionHandler(before)
