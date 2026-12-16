@@ -10,7 +10,9 @@ On the Mac, in the nightly check:
     MQ_RELAY_SSH=<ssh target> uv run python -I deploy/relay/reports.py nightly
         writes ~/.local/share/momotus/reports/<date>.md: new groups first, then groups that more than
         doubled, then the rest, walk and debug builds apart. A night with nothing new still writes the
-        file with its counts; a failed SSH call writes a file that says so and exits 1.
+        file with its counts; a failed SSH call writes a file that says so and exits 1. A second run
+        on the same day writes <date>-HHMMSS.md (-2, -3 if that name is taken) and keeps the first page,
+        unless that page is a failed one: a good run then replaces it.
 
     python3 -I reports.py --self-test     this file's own rules, on a scratch folder
 
@@ -24,6 +26,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -40,6 +43,8 @@ SYMBOLS = HOME / "symbols"
 DAY_MS = 24 * 60 * 60 * 1000
 HOUR_MS = 60 * 60 * 1000
 KEEP_DAYS = 30
+# The names this script writes: the day's page, and a later run's page that day.
+PAGE = re.compile(r"\d{4}-\d{2}-\d{2}(-\d{6})?(-\d{1,3})?\.md")
 
 
 def summary(db: Path, since_ms: int) -> list[dict]:
@@ -258,6 +263,31 @@ def render(groups: list[dict], server: dict, seen: set[str], previous: dict[str,
     return "\n".join(out) + "\n"
 
 
+def failed_page(page: Path) -> bool:
+    """A page a failed SSH call wrote: its first lines say so."""
+    return any(line.startswith("- SSH: FAILED") for line in page.read_text().splitlines()[:4])
+
+
+def reserve(out: Path, now: dt.datetime) -> Path:
+    """The page this run writes, its name taken by exclusive create so two runs never share one.
+
+    The day's page when it is free or a failed run's (that one is replaced); else <date>-HHMMSS.md, then
+    <date>-HHMMSS-2.md, -3.md on a clash (two runs in one second).
+    """
+    day = out / f"{now:%Y-%m-%d}.md"
+    if day.exists() and failed_page(day):
+        return day
+    stamp = f"{now:%Y-%m-%d-%H%M%S}"
+    names = [day.name, f"{stamp}.md"] + [f"{stamp}-{n}.md" for n in range(2, 1000)]
+    for name in names:
+        try:
+            (out / name).open("x").close()
+        except FileExistsError:
+            continue
+        return out / name
+    raise RuntimeError(f"no free page name for {stamp}")
+
+
 def nightly(fetch: Callable[[int], list[dict]] = ssh_summary, out: Path = OUT, now: dt.datetime | None = None) -> int:
     now = now or dt.datetime.now(dt.UTC)
     out.mkdir(parents=True, exist_ok=True)
@@ -269,7 +299,8 @@ def nightly(fetch: Callable[[int], list[dict]] = ssh_summary, out: Path = OUT, n
     now_ms = int(now.timestamp() * 1000)
     since = int(state.get("since_ms", now_ms - DAY_MS))
     window = f"{hour(since)} to {hour(now_ms)}"
-    page = out / f"{now:%Y-%m-%d}.md"
+    # A second run on one day keeps the first one's page, unless that one failed.
+    page = reserve(out, now)
     try:
         lines = fetch(since)
     except Exception as e:  # noqa: BLE001  the file must say what failed, whatever it was
@@ -283,9 +314,11 @@ def nightly(fetch: Callable[[int], list[dict]] = ssh_summary, out: Path = OUT, n
     seen_path.write_text(json.dumps(sorted(seen)))
     state_path.write_text(json.dumps({"since_ms": now_ms, "counts": {g["grp"]: g["count"] for g in groups}}))
     cutoff = now - dt.timedelta(days=KEEP_DAYS)
-    for old in out.glob("????-??-??.md"):
+    for old in out.iterdir():
+        if not PAGE.fullmatch(old.name):
+            continue
         try:
-            if dt.datetime.strptime(old.stem, "%Y-%m-%d").replace(tzinfo=dt.UTC) < cutoff:
+            if dt.datetime.strptime(old.name[:10], "%Y-%m-%d").replace(tzinfo=dt.UTC) < cutoff:
                 old.unlink()
         except ValueError:
             continue
@@ -369,10 +402,35 @@ def self_test() -> None:
 
         assert nightly(broken, out, later + dt.timedelta(days=1)) == 1
         assert "FAILED" in (out / "2026-11-10.md").read_text()
-        # Summaries past 30 days go.
-        (out / "2026-09-01.md").write_text("old")
+        # A good run after it on the same day replaces the failed page.
+        assert nightly(lambda since: grown, out, later + dt.timedelta(days=1, hours=2)) == 0
+        assert "FAILED" not in (out / "2026-11-10.md").read_text()
+        assert not list(out.glob("2026-11-10-*.md"))
+        # A second run on the same day writes its own page and keeps the first.
+        first = (out / "2026-11-08.md").read_text()
+        assert nightly(lambda since: got, out, now + dt.timedelta(hours=5)) == 0
+        assert (out / "2026-11-08.md").read_text() == first
+        assert (out / "2026-11-08-080000.md").exists()
+        # Two runs in one minute do not overwrite each other.
+        assert nightly(lambda since: got, out, now + dt.timedelta(hours=5, seconds=7)) == 0
+        assert (out / "2026-11-08-080007.md").exists()
+        # Two runs in one second neither: the clash takes -2, then -3.
+        for suffix in ("-2", "-3"):
+            assert nightly(lambda since: got, out, now + dt.timedelta(hours=5, seconds=7)) == 0
+            assert (out / f"2026-11-08-080007{suffix}.md").read_text().startswith("# Error reports"), suffix
+        assert (out / "2026-11-08-080007.md").read_text() != "" and (out / "2026-11-08.md").read_text() == first
+        # A name taken by another run between the look and the write is skipped, not overwritten.
+        taken = out / "2026-11-20-090000.md"
+        (out / "2026-11-20.md").write_text("first")
+        taken.write_text("mine")
+        assert nightly(lambda since: got, out, dt.datetime(2026, 11, 20, 9, 0, 0, tzinfo=dt.UTC)) == 0
+        assert taken.read_text() == "mine" and (out / "2026-11-20-090000-2.md").exists()
+        # Summaries past 30 days go: the script's own names only, never a note kept beside them.
+        for name in ("2026-09-01.md", "2026-09-01-120000.md", "2026-09-01-notes.md", "2026-09-01-1200.md"):
+            (out / name).write_text("old")
         assert nightly(lambda since: grown, out, later + dt.timedelta(days=2)) == 0
-        assert not (out / "2026-09-01.md").exists()
+        assert not (out / "2026-09-01.md").exists() and not (out / "2026-09-01-120000.md").exists()
+        assert (out / "2026-09-01-notes.md").exists() and (out / "2026-09-01-1200.md").exists()
     print("reports.py self-test: ok")
 
 
