@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.1](https://github.com/momotusx/momotus/compare/v0.16.0...v0.16.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **android:** a container no extractor knows moves on to the next version ([072129f](https://github.com/momotusx/momotus/commit/072129fe5605abdb22802cbad649abcda286e083))
+* **core:** a link that did not open says why, and a web page never plays ([d39eef8](https://github.com/momotusx/momotus/commit/d39eef8b099fe9de2429bba3353fef98bf505943))
+
 ## [0.16.0](https://github.com/momotusx/momotus/compare/v0.15.4...v0.16.0) (2026-12-16)
 
 
