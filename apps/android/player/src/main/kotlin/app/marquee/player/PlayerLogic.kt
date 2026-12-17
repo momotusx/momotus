@@ -346,10 +346,15 @@ fun classifyFailure(
 
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
         PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
         PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
         -> {
             Failure(FailureKind.Unreadable, "The file could not be read")
+        }
+
+        // No extractor knows the file's container: another try reads the same bytes, so it is the version's own
+        // on this device, as the web player's MEDIA_ERR_SRC_NOT_SUPPORTED is (apps/web/src/lib/failover.ts).
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> {
+            Failure(FailureKind.Decode, "This device cannot play this file's format")
         }
 
         // Only a decoder that cannot decode this file is decode, which the core keeps against the version
