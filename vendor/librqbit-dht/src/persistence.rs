@@ -89,6 +89,10 @@ fn dump_dht(dht: &Dht, filename: &Path, tempfile_name: &Path) -> anyhow::Result<
         }
     }
 
+    // Marquee fork: whole before it takes the name, so a reader or a crash
+    // never finds half a table there.
+    std::io::Write::flush(&mut file)
+        .with_context(|| format!("error writing {tempfile_name:?}"))?;
     std::fs::rename(tempfile_name, filename)
         .with_context(|| format!("error renaming {tempfile_name:?} to {filename:?}"))
 }
@@ -167,6 +171,7 @@ impl PersistentDht {
                 bootstrap_addrs,
                 routing_table,
                 listen_addr: Some(listen_addr),
+                any_port_if_taken: port.is_none() && stored_port.is_some(),
                 peer_store,
                 cancellation_token,
                 bind_device,

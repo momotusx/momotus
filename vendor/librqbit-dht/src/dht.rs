@@ -1310,6 +1310,10 @@ pub struct DhtConfig<'a> {
     pub bind_device: Option<&'a BindDevice>,
     /// Marquee fork (C27): every datagram's destination must pass this.
     pub permits: Option<Permits>,
+    /// Marquee fork: `listen_addr`'s port is only a preference (a port the
+    /// last session saved): when another socket holds it (that session
+    /// still closing, another app), any free port serves.
+    pub any_port_if_taken: bool,
 }
 
 impl DhtState {
@@ -1326,14 +1330,23 @@ impl DhtState {
             let addr = config
                 .listen_addr
                 .unwrap_or((Ipv6Addr::UNSPECIFIED, 0).into());
-            let socket = UdpSocket::bind_udp(
-                addr,
-                librqbit_dualstack_sockets::BindOpts {
-                    request_dualstack: true,
-                    reuseport: false,
-                    device: config.bind_device,
-                },
-            )
+            let bind = |addr| {
+                UdpSocket::bind_udp(
+                    addr,
+                    librqbit_dualstack_sockets::BindOpts {
+                        request_dualstack: true,
+                        reuseport: false,
+                        device: config.bind_device,
+                    },
+                )
+            };
+            let socket = match bind(addr) {
+                Err(e) if config.any_port_if_taken && addr.port() != 0 => {
+                    warn!(port = addr.port(), "DHT port taken ({e:#}), using another");
+                    bind(SocketAddr::new(addr.ip(), 0))
+                }
+                bound => bound,
+            }
             .map_err(|e| Error::Bind(Box::new(e)))?;
 
             let listen_addr = socket.bind_addr();
