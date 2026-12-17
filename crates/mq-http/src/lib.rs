@@ -119,6 +119,17 @@ pub enum HttpError {
     Decode(String),
 }
 
+/// Every word `HttpError::reach` gives.
+pub const REACH: [&str; 7] = [
+    "dns",
+    "refused",
+    "tls",
+    "reset",
+    "downgrade",
+    "silent",
+    "unreachable",
+];
+
 impl HttpError {
     /// A handle's `HopRule` refused a hop (another host, or https to
     /// http), as opposed to a name that resolved only to private addresses.
@@ -166,6 +177,53 @@ impl HttpError {
         }
     }
 
+    /// Why nothing answered, as a closed word a report may carry (mq-reports
+    /// `FAILURES`): the name did not resolve (`dns`), the server turned the
+    /// connection away (`refused`), the TLS handshake failed (`tls`), the
+    /// connection dropped (`reset`), a redirect to plain http was refused
+    /// (`downgrade`), nothing came in time (`silent`); else `unreachable`.
+    /// Read from the causes' text, never from the redacted URL after it.
+    /// Every word is in `REACH`.
+    pub fn reach(&self) -> &'static str {
+        let text = match self {
+            HttpError::Timeout(_) => return "silent",
+            HttpError::Network(text) => text,
+            _ => return "unreachable",
+        };
+        let text = text.split(" (http").next().unwrap_or_default();
+        let text = text.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+        if has(&["dns error"]) {
+            "dns"
+        } else if has(&["https to http"]) {
+            "downgrade"
+        } else if has(&["close_notify", "unexpected eof"]) {
+            // rustls words a dropped connection as the TLS layer's.
+            "reset"
+        } else if has(&[
+            "certificate",
+            "tls",
+            "handshake",
+            "alert",
+            "corrupt message",
+            "peer is incompatible",
+            "peer misbehaved",
+        ]) {
+            "tls"
+        } else if has(&["connection refused"]) {
+            "refused"
+        } else if has(&[
+            "connection reset",
+            "connection closed",
+            "connection aborted",
+            "broken pipe",
+        ]) {
+            "reset"
+        } else {
+            "unreachable"
+        }
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn from_reqwest(e: reqwest::Error, timeout: Duration) -> Self {
         if e.is_timeout() {
@@ -192,10 +250,18 @@ fn redact_error(e: reqwest::Error) -> String {
     // device does not trust); none of them carries the address.
     let mut text = e.to_string();
     let mut cause = std::error::Error::source(&e);
+    // The system's own words for a socket error differ by platform and
+    // language (Windows: "actively refused it"); its kind's words do not,
+    // and `HttpError::reach` reads them.
+    let mut kind = None;
     while let Some(c) = cause {
         text.push_str(": ");
         text.push_str(&c.to_string());
+        kind = kind.or_else(|| c.downcast_ref::<std::io::Error>().map(|io| io.kind()));
         cause = c.source();
+    }
+    if let Some(kind) = kind {
+        text.push_str(&format!(" [{kind}]"));
     }
     match url {
         Some(url) => format!("{text} ({url})"),
@@ -1954,10 +2020,56 @@ mod tests {
         let other = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/tls/android-cacerts");
         let unknown = client(roots_in(&[&other], &missing).unwrap());
+        let refused = unknown
+            .get(&url)
+            .send()
+            .await
+            .expect_err("a root it does not know");
+        let refused = HttpError::from_reqwest(refused, Duration::from_secs(5));
+        assert_eq!(refused.reach(), "tls", "{refused}");
+    }
+
+    /// A report's word for why nothing answered comes from the real
+    /// errors' text, never from the host in the redacted URL.
+    #[tokio::test]
+    async fn the_reach_word_names_why_nothing_answered() {
+        install_crypto_provider();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let error = |e| HttpError::from_reqwest(e, Duration::from_secs(5));
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let closed = client.get(format!("http://127.0.0.1:{port}/")).send().await;
+        let closed = error(closed.expect_err("nothing listens"));
+        assert_eq!(closed.reach(), "refused", "{closed}");
         assert!(
-            unknown.get(&url).send().await.is_err(),
-            "a root it does not know"
+            closed.to_string().contains("[connection refused]"),
+            "{closed}"
         );
+        // Windows words a refusal its own way, in the system's language.
+        let windows = "tcp connect error: No connection could be made because the target \
+            machine actively refused it. (os error 10061) [connection refused]";
+        assert_eq!(HttpError::Network(windows.into()).reach(), "refused");
+        let nowhere = client.get("http://nothing.invalid/").send().await;
+        let nowhere = error(nowhere.expect_err("no such name"));
+        assert_eq!(nowhere.reach(), "dns", "{nowhere}");
+        let down = next_hop(
+            302,
+            Some(&HeaderValue::from_static("http://a.example/f")),
+            &Url::parse("https://a.example/f").unwrap(),
+        );
+        assert_eq!(down.unwrap_err().reach(), "downgrade");
+        assert_eq!(HttpError::Timeout(Duration::from_secs(5)).reach(), "silent");
+        let host = HttpError::Network("tcp connect error (https://tls-reset.example/x)".into());
+        assert_eq!(host.reach(), "unreachable", "the host is not the cause");
+        assert_eq!(HttpError::Decode("x".into()).reach(), "unreachable");
+        let dropped = "client error (SendRequest): connection error: peer closed connection \
+            without sending TLS close_notify";
+        assert_eq!(HttpError::Network(dropped.into()).reach(), "reset");
+        for said in [&closed, &nowhere, &host] {
+            assert!(REACH.contains(&said.reach()), "{said}");
+        }
     }
 
     /// The dev recorder takes a public host's request whole (path encoding,

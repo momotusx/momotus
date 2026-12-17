@@ -175,7 +175,7 @@ async fn upstream_logs_never_name_the_origin() {
     for line in [
         "stream upstream refused: blocked address",
         "stream upstream failed: network",
-        "stream source unreachable: network",
+        "stream source unreachable: refused",
         // The status the attempt list leaves out, kept for support.
         "stream source refused: status 403",
         "subtitle upstream failed: network",

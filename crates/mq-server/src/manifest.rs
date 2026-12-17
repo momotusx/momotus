@@ -43,6 +43,8 @@ pub(crate) enum Sniffed {
     Dash,
     /// A DASH patch or a document with a `DOCTYPE`: never played.
     Refused,
+    /// A web page (an error page answering 200): never a video.
+    Page,
     File,
 }
 
@@ -80,7 +82,17 @@ pub(crate) fn sniff(prefix: &[u8]) -> Sniffed {
             rest = &rest[end..];
         } else if rest.starts_with(b"<!") {
             let doctype = rest.len() >= 9 && rest[2..9].eq_ignore_ascii_case(b"DOCTYPE");
-            return if doctype {
+            let html = doctype && {
+                let name = rest[9..].trim_ascii_start();
+                let end = name
+                    .iter()
+                    .position(|b| b.is_ascii_whitespace() || *b == b'>')
+                    .unwrap_or(name.len());
+                is_html(&name[..end])
+            };
+            return if html {
+                Sniffed::Page
+            } else if doctype {
                 Sniffed::Refused
             } else {
                 Sniffed::File
@@ -98,12 +110,26 @@ pub(crate) fn sniff(prefix: &[u8]) -> Sniffed {
             return match local {
                 b"MPD" if namespace(&tag[end..], prefix) == Some(DASH_NS) => Sniffed::Dash,
                 b"MPD" | b"Patch" => Sniffed::Refused,
+                // A web page (an error page with a 200) is never a video,
+                // with or without its DOCTYPE.
+                _ if is_html(local) => Sniffed::Page,
                 _ => Sniffed::File,
             };
         } else {
             return Sniffed::File;
         }
     }
+}
+
+/// Whether `content_type` names a web page.
+pub(crate) fn html(content_type: Option<&str>) -> bool {
+    content_type
+        .and_then(|t| t.split(';').next())
+        .is_some_and(|t| t.trim().eq_ignore_ascii_case("text/html"))
+}
+
+fn is_html(name: &[u8]) -> bool {
+    name.eq_ignore_ascii_case(b"html")
 }
 
 /// The namespace a start tag's own attributes (`attrs`, after its name) bind
@@ -913,7 +939,11 @@ mod tests {
             assert_eq!(dash(root), Sniffed::Refused, "{root}");
         }
         assert_eq!(sniff(b"\x1aE\xdf\xa3"), Sniffed::File);
-        assert_eq!(sniff(b"<html>"), Sniffed::File);
+        assert_eq!(sniff(b"<html>"), Sniffed::Page);
+        assert_eq!(sniff(b"\n<HTML lang=en><body>gone"), Sniffed::Page);
+        assert_eq!(sniff(b"<!doctype html>\n<html>"), Sniffed::Page);
+        assert_eq!(sniff(b"<!DOCTYPE htmlx>"), Sniffed::Refused);
+        assert_eq!(sniff(b"<htmlx>"), Sniffed::File);
     }
 
     /// Past 1,024 `/t/` entries or 4 MiB of their text, the least recently

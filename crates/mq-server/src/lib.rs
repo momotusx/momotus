@@ -498,7 +498,8 @@ impl Format {
 pub enum OpenWhy {
     /// The origin answered with this error status.
     Status(u16),
-    Unreachable,
+    /// Nothing answered, and why: a word of `HttpError::reach`.
+    Unreachable(&'static str),
     Silent,
     Private,
     /// A manifest that cannot be read.
@@ -507,6 +508,8 @@ pub enum OpenWhy {
     Format,
     /// A manifest behind DRM or another copy protection.
     Protected,
+    /// A web page where the video should be (an error page answering 200).
+    Page,
 }
 
 /// A failed open: the words the attempt list shows, and why.
@@ -517,8 +520,13 @@ pub struct OpenError {
 }
 
 impl OpenError {
-    fn unreachable() -> Self {
-        Self::of(UNREACHABLE, OpenWhy::Unreachable)
+    /// Nothing answered, for the reason `reach` names (`HttpError::reach`):
+    /// one that waited in vain is the source that stayed silent.
+    fn unreachable(reach: &'static str) -> Self {
+        match reach {
+            "silent" => Self::silent(),
+            reach => Self::of(UNREACHABLE, OpenWhy::Unreachable(reach)),
+        }
     }
 
     fn silent() -> Self {
@@ -531,6 +539,11 @@ impl OpenError {
 
     fn playlist() -> Self {
         Self::of(UNREADABLE_PLAYLIST, OpenWhy::Playlist)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn page() -> Self {
+        Self::of(PAGE, OpenWhy::Page)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -809,7 +822,7 @@ impl StreamServer {
         plays: &[Format],
     ) -> Result<Option<Arc<Hls>>, OpenError> {
         let listed = source.url().to_owned();
-        let (declared, prefix) = match source.meta(0).await {
+        let (declared, prefix, html) = match source.meta(0).await {
             Ok(meta) => {
                 let content_type = header_text(&meta.headers);
                 let urls = [listed.as_str(), &source.final_url()];
@@ -822,13 +835,13 @@ impl StreamServer {
                 let mut prefix = BytesMut::new();
                 while (prefix.len() as u64) < want {
                     let more = source.read(prefix.len() as u64, want).await;
-                    let more = more.map_err(|_| OpenError::unreachable())?;
+                    let more = more.map_err(|_| OpenError::unreachable("unreachable"))?;
                     if more.is_empty() {
                         break;
                     }
                     prefix.extend_from_slice(&more);
                 }
-                (declared, prefix.freeze())
+                (declared, prefix.freeze(), manifest::html(content_type))
             }
             Err(ahead::Refusal::Passthrough) => {
                 let opts = source.options();
@@ -836,9 +849,13 @@ impl StreamServer {
                 let mut upstream = upstream.map_err(|e| open_error(&e))?;
                 if !(200..300).contains(&upstream.status) {
                     let status = StatusCode::from_u16(upstream.status);
-                    return Err(status.map_or_else(|_| OpenError::unreachable(), OpenError::status));
+                    return Err(status.map_or_else(
+                        |_| OpenError::unreachable("unreachable"),
+                        OpenError::status,
+                    ));
                 }
                 let content_type = header_text(&upstream.headers);
+                let html = manifest::html(content_type);
                 let urls = [listed.as_str(), upstream.final_url.as_str()];
                 let declared = manifest::declared(content_type, &urls);
                 if declared.is_none() && !manifest::candidate(content_type, None) {
@@ -854,19 +871,25 @@ impl StreamServer {
                     }
                 }
                 prefix.truncate(manifest::SNIFF);
-                (declared, prefix.freeze())
+                (declared, prefix.freeze(), html)
             }
             Err(ahead::Refusal::Status(status, _)) => return Err(OpenError::status(status)),
             Err(ahead::Refusal::Blocked) => return Err(OpenError::private()),
             Err(ahead::Refusal::Failed(reason)) => {
                 tracing::info!("stream source unreachable: {reason}");
-                return Err(OpenError::unreachable());
+                return Err(OpenError::unreachable(reason));
             }
         };
-        let kind = match (manifest::sniff(&prefix), declared) {
+        // Markup the origin calls a web page is one, whatever its tags.
+        let sniffed = match manifest::sniff(&prefix) {
+            Sniffed::File if html && prefix.trim_ascii_start().starts_with(b"<") => Sniffed::Page,
+            sniffed => sniffed,
+        };
+        let kind = match (sniffed, declared) {
             (Sniffed::Hls, None | Some(Declared::Hls)) => Format::Hls,
             (Sniffed::Dash, None | Some(Declared::Dash)) => Format::Dash,
             (Sniffed::File, None) => return Ok(None),
+            (Sniffed::Page, _) => return Err(OpenError::page()),
             // Declared but not that format, a DASH patch, a DOCTYPE: a
             // declared body is never served raw.
             _ => return Err(OpenError::playlist()),
@@ -2386,19 +2409,21 @@ async fn serve_small(hls: &Hls, url: &Url, released: &CancellationToken) -> Resp
 fn open_error(e: &HttpError) -> OpenError {
     match e {
         HttpError::Status { status, .. } => StatusCode::from_u16(*status)
-            .map_or_else(|_| OpenError::unreachable(), OpenError::status),
+            .map_or_else(|_| OpenError::unreachable("unreachable"), OpenError::status),
         HttpError::BlockedPrivate(_) => OpenError::private(),
         HttpError::Timeout(_) => OpenError::silent(),
         HttpError::TooLarge { .. } => OpenError::playlist(),
         _ => {
-            tracing::info!("stream source unreachable: {}", e.kind());
-            OpenError::unreachable()
+            tracing::info!("stream source unreachable: {}", e.reach());
+            OpenError::unreachable(e.reach())
         }
     }
 }
 
 const UNREACHABLE: &str = "The source could not be reached";
 const SILENT: &str = "The source did not answer in time";
+#[cfg(not(target_arch = "wasm32"))]
+const PAGE: &str = "The link sent a web page, not the video";
 const PRIVATE: &str = "The source points to a private network address";
 
 /// A source's error answer in plain words for the attempt list; the status
