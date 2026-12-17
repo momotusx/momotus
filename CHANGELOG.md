@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.2](https://github.com/momotusx/momotus/compare/v0.16.1...v0.16.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **engine:** a taken saved DHT port no longer stops torrents ([e1950a2](https://github.com/momotusx/momotus/commit/e1950a2681782ae856b7fc5724d46f2b231a8b0b))
+
 ## [0.16.1](https://github.com/momotusx/momotus/compare/v0.16.0...v0.16.1) (2026-12-17)
 
 
