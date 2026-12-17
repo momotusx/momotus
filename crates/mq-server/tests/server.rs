@@ -2965,6 +2965,40 @@ async fn doctype_and_patch_are_refused() {
     }
 }
 
+/// An error page answering 200, with or without its DOCTYPE, fails at
+/// open: the player never gets a web page as the video.
+#[tokio::test]
+async fn a_web_page_is_not_the_video() {
+    let (base, _) = hls_origin(|asked| match asked.path.as_str() {
+        "/doctype" => Reply::ok(
+            "text/html",
+            "<!DOCTYPE html>\n<html><body>Gone</body></html>",
+        ),
+        "/bare" => Reply::ok("application/xml", "<html><body>Gone</body></html>"),
+        _ => Reply::ok(
+            "Text/HTML; charset=utf-8",
+            "<title>Access denied</title><p>No",
+        ),
+    })
+    .await;
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http).await.unwrap();
+    for path in ["/doctype", "/bare", "/tagless"] {
+        let opened = server
+            .open(
+                local_upstream(format!("{base}{path}")),
+                "v.mkv",
+                Duration::from_secs(5),
+            )
+            .await;
+        assert_eq!(
+            opened.unwrap_err(),
+            "The link sent a web page, not the video",
+            "{path}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn manifest_limits_and_deadlines() {
     let mut huge = b"#EXTM3U\n#EXT-X-TARGETDURATION:4\n".to_vec();
@@ -3985,6 +4019,6 @@ async fn a_failed_open_says_why() {
     let error = open(format!("http://127.0.0.1:{port}/v.mkv"))
         .await
         .unwrap_err();
-    assert_eq!(error.why, OpenWhy::Unreachable);
+    assert_eq!(error.why, OpenWhy::Unreachable("refused"));
     assert_eq!(error.words, "The source could not be reached");
 }

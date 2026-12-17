@@ -3385,12 +3385,13 @@ fn report_unopened(s: &mut State, stream: &ParsedStream, kind: &str, status: Opt
 fn open_kind(why: Option<OpenWhy>) -> (&'static str, Option<u16>) {
     match why {
         Some(OpenWhy::Status(code)) => ("open", Some(code)),
-        Some(OpenWhy::Unreachable) => ("unreachable", None),
+        Some(OpenWhy::Unreachable(reach)) => (reach, None),
         Some(OpenWhy::Silent) => ("silent", None),
         Some(OpenWhy::Private) => ("private", None),
         Some(OpenWhy::Playlist) => ("playlist", None),
         Some(OpenWhy::Format) => ("format", None),
         Some(OpenWhy::Protected) => ("protected", None),
+        Some(OpenWhy::Page) => ("page", None),
         None => ("open", None),
     }
 }
@@ -9590,15 +9591,16 @@ mod tests {
         let opened = [
             None,
             Some(OpenWhy::Status(403)),
-            Some(OpenWhy::Unreachable),
             Some(OpenWhy::Silent),
             Some(OpenWhy::Private),
             Some(OpenWhy::Playlist),
             Some(OpenWhy::Format),
             Some(OpenWhy::Protected),
+            Some(OpenWhy::Page),
         ]
         .map(|why| open_kind(why).0);
-        for word in own.into_iter().chain(opened) {
+        let reached = mq_http::REACH.map(|reach| open_kind(Some(OpenWhy::Unreachable(reach))).0);
+        for word in own.into_iter().chain(opened).chain(reached) {
             assert_eq!(said(word).as_deref(), Some(word), "{word}");
         }
     }
@@ -9687,7 +9689,7 @@ mod tests {
             seen,
             [
                 (Some("open"), Some(403)),
-                (Some("unreachable"), None),
+                (Some("refused"), None),
                 (Some("format"), None),
             ],
             "{:?}",

@@ -98,8 +98,8 @@ pub(crate) enum Refusal {
     /// The URL, a redirect hop or a DNS answer is an address outside the
     /// playback's scope.
     Blocked,
-    /// No answer; a fixed word for logs (`HttpError::kind`), never an
-    /// address.
+    /// No answer: why, as a report's closed word (`HttpError::reach`),
+    /// never an address; each refusal logs its own detail.
     Failed(&'static str),
 }
 
@@ -322,7 +322,7 @@ impl Source {
         if let Some(meta) = self.shared.meta.get() {
             return Ok(meta.clone());
         }
-        let released = || Refusal::Failed("playback released");
+        let released = || Refusal::Failed("unreachable");
         let cursor = self.cursor_at(pos).ok_or_else(released)?;
         let mut rx = cursor.progress.subscribe();
         let _ = rx.wait_for(|p| p.phase != Phase::Opening).await;
@@ -589,13 +589,13 @@ impl Shared {
             }
             Ok(Err(e)) => {
                 tracing::warn!("stream upstream failed: {}", e.kind());
-                return Err(Refusal::Failed(e.kind()));
+                return Err(Refusal::Failed(e.reach()));
             }
             Err(_) => {
                 tracing::warn!("stream upstream sent no answer in {OPEN:?}");
                 // A target that never answers is not asked again.
                 *lock(&self.redirect) = None;
-                return Err(Refusal::Failed("no answer in time"));
+                return Err(Refusal::Failed("silent"));
             }
         };
         let len = match upstream.status {
@@ -610,7 +610,7 @@ impl Shared {
             // refuses to follow) never reaches the player.
             300..=399 => {
                 tracing::warn!("stream upstream answered a redirect it could not follow");
-                return Err(Refusal::Failed("redirect"));
+                return Err(Refusal::Failed("unreachable"));
             }
             status => {
                 let mut headers = HeaderMap::new();
@@ -658,7 +658,7 @@ impl Shared {
             });
         if changed {
             tracing::warn!("stream upstream changed during playback");
-            return Err(Refusal::Failed("the file changed during playback"));
+            return Err(Refusal::Failed("unreachable"));
         }
         self.remember(&upstream.final_url);
         Ok(upstream)

@@ -202,6 +202,14 @@ pub const FAILURES: &[&str] = &[
     "format",
     "protected",
     "disk",
+    // why an http link got no answer (mq-http `REACH`; `refused` and
+    // `silent` are listed elsewhere here)
+    "dns",
+    "tls",
+    "reset",
+    "downgrade",
+    // a web page where the video should be
+    "page",
     // a torrent whose start ended before its swarm was asked
     "engine",
     "refused",
