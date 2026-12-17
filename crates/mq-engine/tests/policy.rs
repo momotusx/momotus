@@ -1028,6 +1028,39 @@ async fn persisted_dht_nodes_meet_the_policy() {
     }
 }
 
+/// The DHT port a session saved is only a preference: when another socket
+/// holds it (the last session still closing, another app), the DHT takes
+/// another port and the session starts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_dht_port_another_socket_holds_is_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("dht.json");
+    let (_silent, bootstrap) = silent_node();
+    let (first, _) = dht_session(&[V4, V6], vec![bootstrap.clone()], &file).await;
+    let saved = timeout(Duration::from_secs(5), async {
+        loop {
+            match std::fs::read_to_string(&file) {
+                Ok(json) if json.contains("\"addr\":\"") => return json,
+                _ => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        }
+    })
+    .await
+    .expect("the table saved");
+    first.stop().await;
+    // Held on both stacks, as a dual-stack DHT socket would be.
+    let held = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    let _held_v6 = std::net::UdpSocket::bind(("::", port));
+    let (head, rest) = saved.split_once("\"addr\":\"").unwrap();
+    let (_, tail) = rest.split_once('"').unwrap();
+    std::fs::write(&file, format!("{head}\"addr\":\"[::]:{port}\"{tail}")).unwrap();
+    let (second, _) = dht_session(&[V4, V6], vec![bootstrap], &file).await;
+    let bound = second.get_dht().expect("the DHT").listen_addr().port();
+    assert_ne!(bound, port, "the held port is left");
+    second.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn nodes_learned_from_answers_meet_the_policy() {
     for control in [false, true] {
