@@ -39,6 +39,11 @@
 .wall-tile::before { content: ""; display: block; padding-top: 150%; }
 .wall-tile img { position: absolute; top: 0; left: 0; }
 .trailer-frame::before { content: ""; display: block; padding-top: 56.25%; }
+/* settings.css, Subtitle look's previews: 16:9 by the same ::before; their line is a share of the preview's height,
+ * which has no container units here (Chrome 105). ponytail: the TV's tile is a fixed 320 x 180 page px (the canvas does
+ * not change width); measure it if the grid ever does. */
+.lookpv::before { content: ""; display: block; padding-top: 56.25%; }
+.lookpv { --pv-h: 180px; }
 
 /* app.css, the player's focus ring (`--focus-ring` is 4px there, none in its bar): Chromium 79 draws an outline square
  * around a pill or a circle (an outline follows border-radius from Chrome 94), so here the ring is the focused
