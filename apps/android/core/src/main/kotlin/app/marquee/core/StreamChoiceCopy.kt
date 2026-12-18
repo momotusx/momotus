@@ -7,11 +7,13 @@ import app.marquee.core.model.Network
 import app.marquee.core.model.Prefs
 import app.marquee.core.model.ReasonLine
 import app.marquee.core.model.SectionQuality
+import app.marquee.core.model.SourceFamily
 import app.marquee.core.model.SourceKind
 import app.marquee.core.model.Speed
 import app.marquee.core.model.StreamPrefs
 import app.marquee.core.model.SubtitleBackground
 import app.marquee.core.model.SubtitleLayout
+import app.marquee.core.model.SubtitleLook
 import app.marquee.core.model.VersionRow
 import app.marquee.core.model.VersionsConditions
 import java.util.Locale
@@ -80,6 +82,7 @@ object StreamChoiceCopy {
             "playbacks" to ("{n} playback" to "{n} playbacks"),
             "versions" to ("{n} version" to "{n} versions"),
             "people" to ("{n} person" to "{n} people"),
+            "languages" to ("{n} language" to "{n} languages"),
         )
 
     val LINES =
@@ -251,6 +254,51 @@ object StreamChoiceCopy {
     /** A sheet's close ("Done"), one word on every platform. */
     const val DONE = "Done"
 
+    /** The versions panel's column header (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3.4). */
+    object Columns {
+        const val FEATURES = "Picture, sound"
+        const val SHARED_BY = "Shared by"
+        const val STARTS = "Starts"
+        const val SIZE = "Size"
+    }
+
+    /** A row's Shared by when it has no people count: its kind's word. */
+    val BY =
+        mapOf(
+            SourceKind.Torrent to "Torrent",
+            SourceKind.Debrid to "Debrid",
+            SourceKind.Direct to "Direct link",
+        )
+
+    /** Marks the version playing. */
+    const val PLAYING = "Playing"
+
+    /** The size filter's foot under every versions list (2.4.6), its emptied section (2.3.6) and Show them. */
+    val LARGER_FOOT = "{n} version over {size} is not listed" to "{n} versions over {size} are not listed"
+    val LARGER_EMPTIED = "The {quality} version is over {size}" to "All {n} {quality} versions are over {size}"
+    const val LARGER_SHOW = "Show them"
+
+    /** "3 versions over 10 GB are not listed". */
+    fun largerFoot(
+        n: Int,
+        overBytes: Long,
+    ): String = (if (n == 1) LARGER_FOOT.first else LARGER_FOOT.second).larger(n, overBytes)
+
+    /** "All 4 4K versions are over 10 GB". */
+    fun largerEmptied(
+        n: Int,
+        quality: String,
+        overBytes: Long,
+    ): String =
+        (if (n == 1) LARGER_EMPTIED.first else LARGER_EMPTIED.second)
+            .larger(n, overBytes)
+            .replace("{quality}", quality)
+
+    private fun String.larger(
+        n: Int,
+        overBytes: Long,
+    ) = replace("{n}", thousands(n)).replace("{size}", Format.bytes(overBytes))
+
     /** What the player says while a version starts ("player"), never an addon's name. */
     const val FINDING_BEST = "Finding the best version"
     const val FINDING_CHOSEN = "Finding this version"
@@ -403,6 +451,63 @@ object StreamChoiceCopy {
             "other" to "Some subtitles did not load.",
         )
 
+    /** The subtitle menu the Subtitles pill opens (plans/2026-12-18-subtitle-menu-versions-panel.md 2.2). */
+    object Menu {
+        const val SEARCH = "Search {languages}"
+        const val NO_MATCH = "No language matches"
+        const val STILL_LOOKING = "Still looking for subtitles"
+        const val NONE = "No subtitles for this title"
+        const val ALL_OPTIONS = "All subtitle options"
+
+        /** A file's badges, in the order they show. */
+        object Badges {
+            const val MATCHES_FILE = "Matches this file"
+            const val SAME_GROUP = "Same release group"
+            const val SAME_SOURCE = "Same source, {family}"
+            const val TIMING_ADJUSTED = "Timing adjusted"
+            const val CONVERTED_FROM = "Converted from {fps} fps"
+            const val HEARING_IMPAIRED = "Hard of hearing"
+            const val FORCED = "Forced"
+        }
+
+        /** A source family's word, by `SubtitleTrack.sameSource`. */
+        val FAMILIES =
+            mapOf(
+                SourceFamily.Web to "WEB",
+                SourceFamily.Disc to "BluRay",
+                SourceFamily.Dvd to "DVD",
+                SourceFamily.Screener to "Screener",
+                SourceFamily.Cam to "Cam",
+                SourceFamily.Telesync to "Telesync",
+            )
+
+        /** "Search 5 languages". */
+        fun search(languages: Int) = SEARCH.replace("{languages}", counted("languages", languages))
+    }
+
+    /** Settings' Subtitle look (2.6): each look's name and its one line, by `subtitleLook`. */
+    object Looks {
+        const val TITLE = "Subtitle look"
+        val ALL =
+            mapOf(
+                SubtitleLook.Standard to ("Default" to "White letters with a soft shadow, no box"),
+                SubtitleLook.Classic to ("Classic" to "A dark box behind each line"),
+                SubtitleLook.CleanEdge to ("Clean edge" to "A thin black edge around white letters"),
+                SubtitleLook.SoftBox to ("Soft box" to "Both lines in one rounded box"),
+                SubtitleLook.Bars to ("Broadcast bars" to "A solid black bar behind each line"),
+                SubtitleLook.Yellow to ("Yellow" to "Pale yellow with a heavy black edge"),
+                SubtitleLook.System to ("System font" to "This device's own font, sitting lower"),
+                SubtitleLook.Large to ("Large" to "The biggest letters, over a soft dark floor"),
+                SubtitleLook.Serif to ("Cinema serif" to "A book serif in warm white"),
+                SubtitleLook.Glass to ("Glass" to "Each line on a rounded glass pill"),
+                SubtitleLook.Band to ("Black band" to "In the film's lower black band when it has one"),
+                SubtitleLook.Mono to ("Mono" to "A typewriter face in a tight dark block"),
+            )
+
+        /** The preview still's attribution, said in About beside the other licences. */
+        const val CREDIT = "Picture: Tears of Steel, (CC) Blender Foundation, mango.blender.org, CC BY 3.0"
+    }
+
     /** "Show all 12". */
     fun showAll(n: Int): String = SHOW_ALL.replace("{n}", "$n")
 
@@ -484,6 +589,17 @@ object StreamChoiceCopy {
             ),
             custom = "Up to {size}",
         )
+
+    /** The switch under File size (2.4.7): help names the cap in use (`hideOverBytes`), anySize while there is none. */
+    object HideLarger {
+        const val LABEL = "Leave larger files out of the list"
+        const val HELP = "Versions over {size} are left out of the list."
+        const val ANY_SIZE = "Any size: nothing is left out."
+
+        /** The help line under the switch for the cap in use, null at Any size. */
+        fun help(hideOverBytes: Long?) = hideOverBytes?.let { HELP.replace("{size}", Format.bytes(it)) } ?: ANY_SIZE
+    }
+
     val SEEDERS =
         Setting(
             "Shared by at least",

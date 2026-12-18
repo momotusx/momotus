@@ -46,8 +46,8 @@ import app.marquee.core.model.PlaybackPhase
 import app.marquee.core.model.PlaybackSnapshot
 import app.marquee.core.model.Segment
 import app.marquee.core.model.StartProgress
-import app.marquee.core.model.SubtitleBackground
 import app.marquee.core.model.SubtitleLayout
+import app.marquee.core.model.SubtitleLook
 import app.marquee.core.model.SubtitleNote
 import app.marquee.core.model.SubtitleSize
 import app.marquee.core.model.SubtitleTrack
@@ -335,8 +335,8 @@ class PlaybackController(
     /** Where plain subtitles sit, percent of the picture over its foot (5 to 25), from the profile; the screen sets it. */
     var subtitlePosition by mutableIntStateOf(DEFAULT_POSITION)
 
-    /** What keeps subtitle text readable, from the profile; the screen sets it. */
-    var subtitleBackground: SubtitleBackground by mutableStateOf(SubtitleBackground.Box)
+    /** How subtitles look ([look]), from the profile; the screen sets it. */
+    var subtitleLook: SubtitleLook by mutableStateOf(SubtitleLook.Standard)
 
     /**
      * The chosen track's applied timing: its delay (positive: later), from the subtitle menu's Timing row, and the
