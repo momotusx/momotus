@@ -1595,7 +1595,12 @@ impl Shared {
             let (snapshot, updates) = downloads.subscribe();
             let updates = futures_util::stream::once(async move { vec![snapshot] }).chain(updates);
             let fence = Some((self.me.clone(), self.generation));
-            let forward = mq_rt::spawn(forward(sub, Box::pin(updates), self.out.clone(), fence));
+            let forward = mq_rt::spawn(forward(
+                sub,
+                Box::pin(updates),
+                self.out.for_view("downloads"),
+                fence,
+            ));
             // The old view and its forward end as it is replaced.
             self.subs.insert(
                 sub,
@@ -3262,7 +3267,8 @@ impl Session {
         let sub = self.next_sub;
         self.next_sub += 1;
         let core = self.core();
-        let out = self.out.clone();
+        // An overflow its pushes cause names the view.
+        let out = self.out.for_view(view);
         // Pushes of profile views stop at the next switch or lock; the
         // picker's carry on.
         let fence = Some((Arc::downgrade(&self.shared), lock(&self.shared).generation));
@@ -4067,7 +4073,7 @@ where
         let send = |push: &Value| match out.send(push) {
             Ok(()) => true,
             Err(SendError::TooLarge) => {
-                out.overflow();
+                out.overflow("tooLarge");
                 false
             }
             Err(SendError::Closed) => false,

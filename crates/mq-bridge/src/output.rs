@@ -80,6 +80,9 @@ impl Outgoing {
 pub struct Output {
     tx: mpsc::UnboundedSender<Outgoing>,
     budget: Arc<Budget>,
+    /// The view whose pushes go through this clone, named in an overflow's
+    /// report (plans/error-reports.md 6); `None` for replies.
+    view: Option<Arc<str>>,
 }
 
 impl Output {
@@ -105,7 +108,22 @@ impl Output {
             limit,
             max_message,
         });
-        (Output { tx, budget }, rx)
+        (
+            Output {
+                tx,
+                budget,
+                view: None,
+            },
+            rx,
+        )
+    }
+
+    /// This output, for the pushes of `view`: an overflow it causes names it.
+    pub fn for_view(&self, view: &str) -> Output {
+        Output {
+            view: Some(view.into()),
+            ..self.clone()
+        }
     }
 
     /// Serializes `value` once, reserves its length and queues it.
@@ -122,7 +140,7 @@ impl Output {
                 used.checked_add(len).filter(|&n| n <= self.budget.limit)
             });
         if reserved.is_err() {
-            self.overflow();
+            self.overflow("failed");
             return Err(SendError::Closed);
         }
         let held = Held {
@@ -135,13 +153,23 @@ impl Output {
     }
 
     /// Closes the output with `overflow`: one marker for the consumer, then
-    /// every send fails.
-    pub fn overflow(&self) {
+    /// every send fails. `kind` is the report's word: `failed` when the app
+    /// fell behind the budget, `tooLarge` for one push over `MAX_MESSAGE`.
+    pub fn overflow(&self, kind: &str) {
         if !self.budget.closed.swap(true, Ordering::AcqRel) {
             let _ = self.tx.send(Outgoing::Overflow);
-            // The app fell behind the core: an error report (plans/error-reports.md 2).
-            mq_runtime::reports::push(crate::core_report("failed", "Overflow"));
+            // An error report (plans/error-reports.md 2).
+            mq_runtime::reports::push(self.overflow_report(kind));
         }
+    }
+
+    /// The overflow's `core` report: its kind and, for a view's pushes, the view.
+    fn overflow_report(&self, kind: &str) -> mq_runtime::reports::Report {
+        let mut report = crate::core_report(kind, "Overflow");
+        if let Some(context) = &mut report.context {
+            context.view = self.view.as_deref().map(str::to_owned);
+        }
+        report
     }
 
     /// Whether the output is closed.
@@ -221,5 +249,26 @@ mod tests {
         assert_eq!(out.reserved(), 0);
         assert!(!out.is_closed());
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_overflow_report_names_the_view_and_why() {
+        let (out, _rx) = Output::with_budget(20);
+        let context = |out: &Output, kind| out.overflow_report(kind).context.unwrap();
+        let library = out.for_view("library");
+        let fell_behind = context(&library, "failed");
+        assert_eq!(fell_behind.view.as_deref(), Some("library"));
+        assert_eq!(fell_behind.failure_kind.as_deref(), Some("failed"));
+        assert_eq!(fell_behind.class.as_deref(), Some("Overflow"));
+        let too_large = context(&library, "tooLarge");
+        assert_eq!(too_large.failure_kind.as_deref(), Some("tooLarge"));
+        assert_eq!(context(&out, "failed").view, None, "replies name no view");
+        // The tagged clone shares the budget: its overflow closes the session.
+        library.send(&json!({ "a": "0123456789" })).unwrap();
+        assert_eq!(
+            library.send(&json!({ "b": "0123456789" })),
+            Err(SendError::Closed)
+        );
+        assert!(out.is_closed());
     }
 }
