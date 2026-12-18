@@ -28,6 +28,8 @@ struct VersionsScreen: View {
     @State private var width: CGFloat = 0
     /// The kind chips (plans/plugins-and-marketplace.md 4.2) showed: they stay while the page is open.
     @State private var chipsShown = false
+    /// The profile, for the size cap the foot names while larger versions are listed; opened with the page.
+    @State private var prefs: LiveRecord<Prefs>?
 
     var body: some View {
         ScrollView(.vertical) {
@@ -50,6 +52,7 @@ struct VersionsScreen: View {
         .background(Theme.Palette.bg)
         .topScrim()
         .onAppear(perform: model.freeze)
+        .onAppear { if prefs == nil { prefs = LiveRecord("settings", core: core) } }
         .onChange(of: VersionWords.showsKinds(snapshot), initial: true) { _, shows in if shows { chipsShown = true } }
         .onChange(of: snapshot?.sections, initial: true) { _, sections in
             if choose != nil { held = VersionWords.hold(sections, shown: held) }
@@ -250,8 +253,8 @@ struct VersionsScreen: View {
                 }
             }
             // What the size filter left out, under every versions list (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.6).
-            if let foot = VersionsPanelRules.foot(snapshot) {
-                LargerFoot(line: foot) { model.showLarger() }
+            if let foot = VersionsPanelRules.foot(snapshot, cap: prefs?.snapshot?.streams.hideOverBytes) {
+                LargerFoot(foot: foot) { model.showLarger($0) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

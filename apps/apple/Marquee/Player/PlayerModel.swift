@@ -606,6 +606,8 @@ final class PlayerModel {
     var subtitlePosition: Int { prefs.snapshot?.subtitlePosition ?? PlayerLayout.defaultPosition }
     /// The profile's subtitle look (plans/2026-12-18-subtitle-menu-versions-panel.md 2.1); Default from an older core.
     var subtitleLook: SubtitleLook { prefs.snapshot?.subtitleLook ?? .standard }
+    /// The profile's size cap, which the versions panel's foot names while larger versions are listed.
+    var hideOverBytes: Int64? { prefs.snapshot?.streams.hideOverBytes }
 
     /// The subtitle menu's Style row writes the profile's values on each press, as Settings does, and they show at once.
     func setSubtitleSize(_ size: SubtitleSize) { setPrefs(["subtitleSize": size.rawValue]) }

@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// Settings' Subtitle look (plans/2026-12-18-subtitle-menu-versions-panel.md 2.6, design S1): every look as a tile,
-/// the bundled still with the look's name drawn on it by the player's own renderer (`SubtitleBlock`), larger than
-/// life so each look reads in its tile, and the look's one line under it. The one on carries a white edge and a
-/// check; a press writes `subtitleLook`, which the player draws from its next cue.
+/// the bundled still with the shared sample line (`looks.sample`, the same in every app) drawn on it by the player's
+/// own renderer (`SubtitleBlock`), larger than life so each look reads in its tile, and the look's name under it; its
+/// one line is said with the name. The one on carries a white edge and a check; a press writes `subtitleLook`, which
+/// the player draws from its next cue.
 struct SubtitleLookChooser: View {
     let selected: SubtitleLook
     let choose: (SubtitleLook) -> Void
@@ -42,16 +43,16 @@ struct SubtitleLookChooser: View {
                     .overlay {
                         GeometryReader { geo in
                             SubtitleBlock(
-                                first: w.name, second: nil, size: .medium, look: look, insists: false, pictureHeight: geo.size.height,
+                                first: words.sample, second: nil, size: .medium, look: look, insists: false, pictureHeight: geo.size.height,
                                 phone: false, fixedPoints: SubtitleLooks.previewPoints(look, stillHeight: geo.size.height), side: 6)
                                 .frame(width: geo.size.width, height: geo.size.height * (1 - SubtitleLooks.previewFoot), alignment: .bottom)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(w.text)
-                        .textFont(Theme.type.caption, relativeTo: .caption)
-                        .foregroundStyle(Theme.Palette.muted)
+                    Text(w.name)
+                        .textFont(Theme.type.callout, weight: .semibold, relativeTo: .callout)
+                        .foregroundStyle(Theme.Palette.text)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     if on { Glyph("check", size: Theme.type.callout, relativeTo: .callout) }

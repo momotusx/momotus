@@ -127,10 +127,31 @@ enum VersionsPanelRules {
         return StreamChoice.pair(words.page.larger.emptied, n, ["quality": words.page.sections[quality], "size": StreamChoice.bytes(hidden.overBytes)])
     }
 
-    /// The foot under every versions list: "3 versions over 10 GB are not listed"; nil when the filter hid none.
-    static func foot(_ s: VersionsSnapshot?) -> String? {
+    /// The foot under every versions list: what the size filter left out, with Show them; or, while `showLarger`
+    /// lists them, that they are listed, with Hide them.
+    enum Foot: Equatable {
+        /// "3 versions over 10 GB are not listed", and Show them.
+        case hidden(String)
+        /// "Versions over 10 GB are listed" (nil while the cap is unknown), and Hide them.
+        case listed(String?)
+
+        var line: String? {
+            switch self {
+            case .hidden(let line): line
+            case .listed(let line): line
+            }
+        }
+
+        /// What its button sends with `showLarger`: true lists them, false leaves them out again.
+        var lists: Bool { if case .hidden = self { true } else { false } }
+    }
+
+    /// The foot: while `showingLarger`, the profile's cap (`streams.hideOverBytes`) and Hide them; else the count and
+    /// the cap the filter used, and Show them; nil when the filter hid none.
+    static func foot(_ s: VersionsSnapshot?, cap: Int64?) -> Foot? {
+        if s?.showingLarger == true { return .listed(StreamChoice.fill(words.page.larger.showing, ["size": cap.map(StreamChoice.bytes)])) }
         guard let hidden = s?.largerHidden, hidden.count > 0 else { return nil }
-        return StreamChoice.pair(words.page.larger.foot, hidden.count, ["size": StreamChoice.bytes(hidden.overBytes)])
+        return StreamChoice.pair(words.page.larger.foot, hidden.count, ["size": StreamChoice.bytes(hidden.overBytes)]).map(Foot.hidden)
     }
 
     /// Shared by: the people sharing a torrent ("1,204", said "shared by 1,204 people"), else its kind's word.
