@@ -1,4 +1,4 @@
-use mq_runtime::views::settings::{SubtitleBackground, SubtitleLayout, SubtitleSize};
+use mq_runtime::views::settings::{SubtitleBackground, SubtitleLayout, SubtitleLook, SubtitleSize};
 use mq_runtime::{Core, SettingsView};
 use mq_streams::QualityPref;
 use serde_json::json;
@@ -162,4 +162,90 @@ async fn nested_fields_are_separate_registers_and_bad_leaves_write_nothing() {
         .unwrap();
     let prefs = core.prefs();
     assert_eq!(prefs.streams.max_height, Some(720));
+}
+
+/// Plans/2026-12-18-subtitle-menu-versions-panel.md 2.1: the subtitle look
+/// is a preference, the Netflix-like one by default; one this version does
+/// not know is refused.
+#[tokio::test]
+async fn the_subtitle_look_is_a_preference() {
+    let core = Core::temporary("p").unwrap();
+    assert_eq!(core.prefs().subtitle_look, SubtitleLook::Standard);
+    let prefs = core.set_prefs(&json!({"subtitleLook": "softBox"})).unwrap();
+    assert_eq!(prefs.subtitle_look, SubtitleLook::SoftBox);
+    assert_eq!(core.prefs(), prefs, "stored and read back");
+    assert!(core.set_prefs(&json!({"subtitleLook": "neon"})).is_err());
+    assert_eq!(core.prefs().subtitle_look, SubtitleLook::SoftBox);
+}
+
+/// 2.1.2: a Background the viewer picked in the Style row reads as a look
+/// until a look is set: Box the classic one, Outline the clean edge, Shadow
+/// the default; a stored look wins.
+#[tokio::test]
+async fn an_earlier_background_reads_as_a_look() {
+    for (background, look) in [
+        ("box", SubtitleLook::Classic),
+        ("outline", SubtitleLook::CleanEdge),
+        ("shadow", SubtitleLook::Standard),
+    ] {
+        let core = Core::temporary("p").unwrap();
+        core.library()
+            .set_setting(
+                "p",
+                "subtitleBackground",
+                &format!("\"{background}\""),
+                &core.hlc(),
+            )
+            .unwrap();
+        assert_eq!(core.prefs().subtitle_look, look, "{background}");
+        let prefs = core.set_prefs(&json!({"subtitleLook": "bars"})).unwrap();
+        assert_eq!(
+            prefs.subtitle_look,
+            SubtitleLook::Bars,
+            "a stored look wins"
+        );
+    }
+    // The mapping is read, never stored: no look row until one is set.
+    let core = Core::temporary("q").unwrap();
+    core.set_prefs(&json!({"subtitleBackground": "box"}))
+        .unwrap();
+    assert_eq!(core.prefs().subtitle_look, SubtitleLook::Classic);
+    let stored = core.library().settings("q").unwrap();
+    assert!(!stored.iter().any(|(key, _)| key == "subtitleLook"));
+}
+
+/// 2.4.2: the size filter's cap, as Settings reads it: the File size when
+/// Settings chose it, else 10 GB whatever is stored (first run, an older
+/// app), none at a chosen Any size; written, it stores nothing.
+#[tokio::test]
+async fn the_size_filters_cap_follows_a_size_chosen_in_settings() {
+    let core = Core::temporary("p").unwrap();
+    let cap = |core: &Core| core.prefs().streams.hide_over_bytes;
+    assert_eq!(cap(&core), Some(10 << 30), "the default");
+    assert!(core.prefs().streams.hide_larger, "on by default");
+    // First run's Start fast writes the size alone.
+    core.set_prefs(&json!({"streams": {"sizeLimitBytes": 5u64 << 30}}))
+        .unwrap();
+    assert_eq!(cap(&core), Some(10 << 30), "not chosen in Settings");
+    let prefs = core
+        .set_prefs(&json!({"streams": {"sizeLimitBytes": 5u64 << 30, "sizeChosen": true}}))
+        .unwrap();
+    assert_eq!(
+        prefs.streams.hide_over_bytes,
+        Some(5 << 30),
+        "the answer says it"
+    );
+    assert_eq!(cap(&core), Some(5 << 30));
+    core.set_prefs(&json!({"streams": {"sizeLimitBytes": null, "sizeChosen": true}}))
+        .unwrap();
+    assert_eq!(cap(&core), None, "Any size hides nothing");
+    // The switch never moves the cap Settings names.
+    core.set_prefs(&json!({"streams": {"hideLarger": false}}))
+        .unwrap();
+    assert_eq!(cap(&core), None);
+    core.set_prefs(&json!({"streams": {"hideOverBytes": 1}}))
+        .unwrap();
+    assert_eq!(cap(&core), None, "a write of the cap is ignored");
+    let stored = core.library().settings("p").unwrap();
+    assert!(!stored.iter().any(|(key, _)| key == "streams.hideOverBytes"));
 }

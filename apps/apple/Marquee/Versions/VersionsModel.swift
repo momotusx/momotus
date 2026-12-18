@@ -70,6 +70,12 @@ final class VersionsModel {
         if let kind { record.command(["type": "setKind", "kind": kind]) } else { record.command(["type": "setKind"]) }
     }
 
+    /// Lists the versions the size filter left out (true, "Show them"), or leaves them out again (false); the core
+    /// freezes the pick (`showLarger`, plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.5).
+    func showLarger(_ show: Bool = true) {
+        record.command(["type": "showLarger", "show": show])
+    }
+
     /// Lists every kind again when one is listed: the screen that opened Versions and the player is back in front.
     func listEveryKind() {
         if snapshot?.selectedKind != nil { setKind(nil) }

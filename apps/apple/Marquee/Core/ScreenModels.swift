@@ -620,6 +620,9 @@ struct Prefs: Decodable, Hashable, Sendable {
     let subtitlePosition: Int?
     /// What keeps subtitle text readable; nil from an older core (read it as `.box`).
     let subtitleBackground: SubtitleBackground?
+    /// The subtitle look (plans/2026-12-18-subtitle-menu-versions-panel.md 2.1); nil from an older core (read it
+    /// as `.standard`).
+    let subtitleLook: SubtitleLook?
     /// The second subtitle line (plans/dual-subtitles.md 3.1): "audio" for the spoken language, else a
     /// language tag; nil for none, and from an older core.
     let secondSubtitle: String?
@@ -651,6 +654,11 @@ enum SubtitleSize: String, Codable, Hashable, Sendable, CaseIterable {
 /// What sits behind or around subtitle text (plans/player-bar.md D8).
 enum SubtitleBackground: String, Codable, Hashable, Sendable, CaseIterable {
     case box, outline, shadow
+}
+
+/// How subtitles look, as one preset (plans/2026-12-18-subtitle-menu-versions-panel.md 2.1.1).
+enum SubtitleLook: String, Codable, Hashable, Sendable, CaseIterable {
+    case standard, classic, cleanEdge, softBox, bars, yellow, system, large, serif, glass, band, mono
 }
 
 /// How the second subtitle line draws beside the first (plans/dual-subtitles.md 4).
@@ -732,6 +740,12 @@ struct StreamPrefs: Decodable, Hashable, Sendable {
     let hdr: Bool
     let preferReady: Bool
     let learn: Bool
+    /// Settings' File size row chose `sizeLimitBytes` (it writes this with it); nil from an older core.
+    let sizeChosen: Bool?
+    /// Leave versions over `hideOverBytes` out of the list; nil from an older core (read it as true).
+    let hideLarger: Bool?
+    /// The size filter's cap, read only (the core fills it in): nil at Any size, and from an older core.
+    let hideOverBytes: Int64?
 }
 
 /// Episodes of library series from a week before to a month after `today`, by date.

@@ -53,6 +53,9 @@ const LONG = new Set([
   // The player's start progress (plans/player-polish.md 1.3).
   "haveBytes",
   "needBytes",
+  // The size filter (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4): its cap.
+  "overBytes",
+  "hideOverBytes",
   "bytesPerS",
   // Offline downloads (plans/offline-downloads.md 4.15).
   "bytesDone",
@@ -173,6 +176,11 @@ const DEFAULTED = new Map([
   ["ProfilesSnapshot.incognitoEnded", "false"],
   // First run's profile step (plans/first-screens.md 4.2): absent reads as answered, so an older core never shows the form.
   ["ProfilesSnapshot.profileStepDone", "true"],
+  // The subtitle look and the size filter (plans/2026-12-18-subtitle-menu-versions-panel.md 2.1, 2.4): an older core
+  // or recording has neither.
+  ["Prefs.subtitleLook", "SubtitleLook.Standard"],
+  ["StreamPrefs.sizeChosen", "false"],
+  ["StreamPrefs.hideLarger", "true"],
 ]);
 const INT = new Set([
   // Tile.rank: a Top 10 tile's place, 1 to 10.
@@ -258,6 +266,12 @@ const INT = new Set([
   "sources",
   // The player bar's subtitle position, percent (plans/player-bar.md section 4).
   "subtitlePosition",
+  // The size filter's hidden versions, by section and those a direct link plays.
+  "uhd",
+  "fhd",
+  "hd",
+  "other",
+  "direct",
 ]);
 
 type TypeIr =

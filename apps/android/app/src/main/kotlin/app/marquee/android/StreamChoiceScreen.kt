@@ -117,7 +117,7 @@ private fun Rows(
     // press there would clear the rest).
     val learnFocus = remember { FocusRequester() }
     Column(verticalArrangement = Arrangement.spacedBy(Marquee.space.s)) {
-        Choices(StreamChoiceCopy.SIZE, { it == s.sizeLimitBytes }) { page.set("sizeLimitBytes", it) }
+        Choices(StreamChoiceCopy.SIZE, { it == s.sizeLimitBytes }) { page.setSize(it) }
         Hairline()
         Choices(StreamChoiceCopy.SEEDERS, { it == s.minSeeders }) { page.set("minSeeders", it) }
         Hairline()

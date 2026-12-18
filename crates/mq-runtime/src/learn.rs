@@ -481,6 +481,8 @@ mod tests {
                 last_binge_group: None,
                 kids: None,
                 conditions: &conditions,
+                hide_over_bytes: None,
+                pins: &[],
             },
         );
         let row = |q: &str| {
