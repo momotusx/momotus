@@ -2,7 +2,7 @@
  * tiles near the viewport mounted. Tiles sit at absolute offsets so filling a
  * row never shifts anything and spatial focus sees a stable grid. */
 
-import { A } from "@solidjs/router";
+import { A, useNavigate } from "@solidjs/router";
 import CircleAlert from "lucide-solid/icons/circle-alert";
 import LoaderCircle from "lucide-solid/icons/loader-circle";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
@@ -18,7 +18,7 @@ import type { Tile as TileData } from "../core/generated/Tile";
 import { op } from "../core/client";
 import { onProfileReset } from "../core/profiles";
 import { form, scale, viewport } from "../form";
-import { pct, posterLabel, titlePath } from "../lib/format";
+import { pct, playVerb, posterLabel, tilePath, titlePath } from "../lib/format";
 import { caption } from "../lib/words";
 import { wordFit } from "../lib/word-fit";
 import { visibleRange } from "../lib/range";
@@ -153,19 +153,30 @@ export function TileCard(props: {
   // A button cannot sit inside the link: with a remove button, both go in a
   // slot that takes the tile's place.
   const slotted = !!props.onRemove;
+  // Continue Watching plays at once, as the hero's Play (the owner, 2026-12-18). Its title page is a press on the
+  // name off TV (a link laid over the caption in the slot), and a held OK on TV, where the tile is one target.
+  const plays = () => !!props.wide && !!props.tile.videoId;
+  const navigate = useNavigate();
+  const details = () => titlePath(props.tile.kind, props.tile.id);
   const card = (
     <RouteA
-      href={titlePath(props.tile.kind, props.tile.id)}
+      href={tilePath(props.tile, !!props.wide)}
       class="tile"
       classList={{ wide: props.wide }}
       data-f={props.fkey}
       data-index={props.index}
       data-autofocus={props.autofocus ? "" : undefined}
       /* The cover's scores are pixels: the label speaks them from the core's ratings. */
-      aria-label={posterLabel([props.tile.rank ? `Number ${props.tile.rank}` : null, props.tile.name, cap() ?? props.tile.genre], props.wide ? null : props.tile.ratings)}
+      aria-label={posterLabel(
+        [props.tile.rank ? `Number ${props.tile.rank}` : null, plays() ? `${playVerb(props.tile)} ${props.tile.name}` : props.tile.name, cap() ?? props.tile.genre],
+        props.wide ? null : props.tile.ratings,
+      )}
       style={slotted ? { width: `${props.w}px` } : { width: `${props.w}px`, ...props.style }}
       onClick={() => props.onOpen?.()}
-      {...tileMenu(() => props.tile)}
+      {...tileMenu(
+        () => props.tile,
+        () => (plays() ? () => navigate(details()) : null),
+      )}
     >
       <div class="pic" classList={{ ranked: !!props.tile.rank }} style={{ height: `${props.h}px` }}>
         <Show
@@ -228,6 +239,9 @@ export function TileCard(props: {
   return (
     <div class="tile-slot" style={{ width: `${props.w}px`, ...props.style }}>
       {card}
+      <Show when={plays() && props.captions !== false}>
+        <RouteA class="tile-name" href={details()} style={{ top: `${props.h}px` }} aria-label={`Details for ${props.tile.name}`} onClick={() => props.onOpen?.()} />
+      </Show>
       <button
         class="tile-x"
         data-index={props.index}

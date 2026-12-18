@@ -36,9 +36,11 @@ export const openKidsMenu = (t: KidsTitle, sheet = false) => offersKids() && set
 const HOLD_MS = 500;
 
 /** A tile's ways to its menu, for the owner while a kids profile exists; nothing changes for anyone else. On TV, OK
- * opens the title when it is let go, and held it opens the menu. */
-export function tileMenu(t: () => KidsTitle) {
+ * opens the title when it is let go, and held it opens the menu, or `held` when the tile gives one (a Continue
+ * Watching tile plays on OK, and held OK opens its title page, whose Kids control is there too). */
+export function tileMenu(t: () => KidsTitle, held?: () => (() => void) | null) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const hold = () => held?.() ?? (offersKids() ? () => openKidsMenu(t()) : null);
   return {
     onContextMenu: (e: MouseEvent) => {
       if (!offersKids()) return;
@@ -46,18 +48,17 @@ export function tileMenu(t: () => KidsTitle) {
       openKidsMenu(t());
     },
     onKeyDown: (e: KeyboardEvent) => {
-      if (!offersKids()) return;
-      if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      if (offersKids() && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
         e.preventDefault();
         openKidsMenu(t());
         return;
       }
-      if (e.key !== "Enter" || form() !== "tv") return;
+      if (e.key !== "Enter" || form() !== "tv" || !hold()) return;
       e.preventDefault();
       if (e.repeat || timer) return;
       timer = setTimeout(() => {
         timer = undefined;
-        openKidsMenu(t());
+        hold()?.();
       }, HOLD_MS);
     },
     onKeyUp: (e: KeyboardEvent & { currentTarget: HTMLElement }) => {

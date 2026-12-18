@@ -165,7 +165,7 @@ private fun Hero?.focusKey(): String? =
  * page, and enters each lane on the tile that lane last had focused.
  *
  * @param onOpen a tile or Details was chosen: the title page.
- * @param onPlay the hero's Play was chosen.
+ * @param onPlay the hero's Play, or a Continue Watching tile, was chosen.
  */
 @Composable
 fun TvHome(
@@ -276,7 +276,9 @@ fun TvHome(
         ActionMenu(
             title = tile.name,
             actions =
-                listOf(
+                listOfNotNull(
+                    // A Continue Watching tile plays on select: its title page is here (the owner, 2026-12-18).
+                    MenuAction(TileCopy.DETAILS, Icons.Info) { onOpen(tile) }.takeIf { tile.videoId != null },
                     MenuAction(TileCopy.REMOVE_CONTINUE, Icons.X) {
                         leaving = focusAfterRemove(home.rows.toList(), key) to key
                         undone = false
@@ -434,7 +436,7 @@ fun TvHome(
                         rows.subList(0, split),
                         key = { it.rowId },
                         contentType = { "row" },
-                    ) { row -> TvRow(row, state, onOpen, hold, retry, room) }
+                    ) { row -> TvRow(row, state, onOpen, onPlay, hold, retry, room) }
                     val said = removing?.let { TileCopy.removed(it.name) } ?: removal?.failed
                     if (said != null) {
                         item(key = "notice", contentType = "notice") {
@@ -450,7 +452,7 @@ fun TvHome(
                         rows.subList(split, rows.size),
                         key = { it.rowId },
                         contentType = { "row" },
-                    ) { row -> TvRow(row, state, onOpen, hold, retry, room) }
+                    ) { row -> TvRow(row, state, onOpen, onPlay, hold, retry, room) }
                 }
             }
         }
@@ -805,6 +807,7 @@ private fun TvRow(
     row: HomeRow,
     state: TvHomeState,
     onOpen: (Tile) -> Unit,
+    onPlay: (Tile) -> Unit,
     onHold: ((Tile, String) -> Unit)?,
     /** A failed row's Try again: that catalog only. */
     onRetry: (String) -> Unit,
@@ -855,7 +858,7 @@ private fun TvRow(
             }
 
             null -> {
-                TileLane(row, state, onOpen, onHold?.takeIf { TileCopy.removable(row.rowId) })
+                TileLane(row, state, onOpen, onPlay, onHold?.takeIf { TileCopy.removable(row.rowId) })
             }
         }
     }
@@ -889,13 +892,14 @@ private fun TileLane(
     row: HomeRow,
     state: TvHomeState,
     onOpen: (Tile) -> Unit,
+    onPlay: (Tile) -> Unit,
     onHold: ((Tile, String) -> Unit)?,
 ) {
     val metrics = Marquee.tiles
     val shape = shapeOf(row)
     val keys = remember(row.tiles) { row.tileKeys() }
     // The next tile peeks past the focused one at either end, as on the web (its inset and peek).
-    LaneScrolling(metrics.inset + metrics.peek) { Lane(row, state, onOpen, onHold, metrics, shape, keys) }
+    LaneScrolling(metrics.inset + metrics.peek) { Lane(row, state, onOpen, onPlay, onHold, metrics, shape, keys) }
 }
 
 @Composable
@@ -903,6 +907,7 @@ private fun Lane(
     row: HomeRow,
     state: TvHomeState,
     onOpen: (Tile) -> Unit,
+    onPlay: (Tile) -> Unit,
     onHold: ((Tile, String) -> Unit)?,
     metrics: TileMetrics,
     shape: TileShape,
@@ -921,7 +926,7 @@ private fun Lane(
             horizontalArrangement = Arrangement.spacedBy(metrics.gap),
         ) {
             itemsIndexed(row.tiles, key = { index, _ -> keys[index] }) { index, tile ->
-                TvTile(row.rowId, keys[index], tile, shape, state, onOpen, onHold)
+                TvTile(row.rowId, keys[index], tile, shape, state, onOpen, onPlay, onHold)
             }
         }
     }
@@ -935,6 +940,7 @@ private fun TvTile(
     shape: TileShape,
     state: TvHomeState,
     onOpen: (Tile) -> Unit,
+    onPlay: (Tile) -> Unit,
     onHold: ((Tile, String) -> Unit)?,
 ) {
     val requester = remember { FocusRequester() }
@@ -944,11 +950,14 @@ private fun TvTile(
     }
     val wide = shape == TileShape.Landscape
     val (art, fallback) = TileCopy.art(tile, wide)
+    // Continue Watching plays on select, as the hero's Play; its hold menu has Details.
+    val plays = TileCopy.plays(rowId, tile)
     PosterTile(
         title = tile.name,
         imageUrl = art,
         fallbackImageUrl = fallback,
-        onClick = { onOpen(tile) },
+        onClick = { if (plays) onPlay(tile) else onOpen(tile) },
+        clickLabel = TileCopy.playVerb(tile).takeIf { plays },
         modifier = Modifier.padding(top = Marquee.tiles.pad),
         shape = shape,
         progress = tile.progress,

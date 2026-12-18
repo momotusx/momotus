@@ -29,7 +29,10 @@ test("remote flow: Home, Title, seasons, Versions and Back restore focus", async
   await expect.poll(() => focused(page)).toBe(cw(BBB_ID));
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => focused(page)).toBe(cw(GOT.id));
-  await page.keyboard.press("Enter");
+  // OK plays a Continue Watching tile; held, it opens the title page.
+  await page.keyboard.down("Enter");
+  await page.waitForTimeout(700);
+  await page.keyboard.up("Enter");
 
   // Real Game of Thrones data from Cinemeta, resuming where the seed left off.
   await expect(page).toHaveURL(/\/title\/series\/tt0944947/);
@@ -69,6 +72,28 @@ test("remote flow: Home, Title, seasons, Versions and Back restore focus", async
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/\?form=tv$|\/$/);
   await expect.poll(() => focused(page)).toBe(cw(GOT.id));
+});
+
+test("Continue Watching plays at once: OK on TV and a click on the still; the name opens the title", async ({ page }) => {
+  await page.goto("/?form=tv");
+  await expect.poll(() => focused(page), { timeout: 30_000 }).toBe("hero:play");
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => focused(page)).toBe(cw(BBB_ID));
+  await expect(page.locator(`[data-f="${cw(BBB_ID)}"]`)).toHaveAttribute("aria-label", /^Resume Big Buck Bunny, /);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/play/movie/${BBB_ID}/${BBB_ID}`));
+  await page.goBack();
+
+  await page.goto("/?form=desktop");
+  const slot = page.locator(".tile-slot", { has: page.locator(`[data-f="${cw(GOT.id)}"]`) });
+  await expect(slot.locator(".tile-name")).toHaveAttribute("aria-label", "Details for Game of Thrones", { timeout: 30_000 });
+  await slot.locator(".tile-name").click();
+  await expect(page).toHaveURL(/\/title\/series\/tt0944947/);
+  await page.goBack();
+  await slot.locator(".pic").click();
+  await expect(page).toHaveURL(/\/play\/series\/tt0944947\/tt0944947:2:3/);
+  // Out at once: the seeded places stay for the tests after this one.
+  await page.goBack();
 });
 
 test("plays a direct source through the core's stream server", async ({ page }) => {

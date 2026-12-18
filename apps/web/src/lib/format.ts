@@ -74,6 +74,14 @@ export const titlePath = (kind: string, id: string) => `/title/${seg(kind)}/${se
 export const playPath = (kind: string, id: string, videoId: string) =>
   `/play/${seg(kind)}/${seg(id)}/${seg(videoId)}`;
 
+/** A Continue Watching tile (`resumes`) with its video plays it at once, as the hero's Play (the owner, 2026-12-18):
+ * the player resumes where the core saved it. Every other tile opens its title page. */
+export const tilePath = (t: { kind: string; id: string; videoId: string | null }, resumes: boolean) =>
+  resumes && t.videoId ? playPath(t.kind, t.id, t.videoId) : titlePath(t.kind, t.id);
+
+/** What a press on a tile that plays does, before its name: Resume part way through, Play for Next Up. */
+export const playVerb = (t: { progress: number | null }) => (t.progress === null ? "Play" : "Resume");
+
 /** A version picked by hand rides in the history entry's state, never in
  * the address: a stream key can carry an addon's account key, and the
  * address bar and history are every profile's and sync with the browser.

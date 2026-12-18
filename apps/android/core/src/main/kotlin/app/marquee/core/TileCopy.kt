@@ -20,7 +20,22 @@ object TileCopy {
     fun removable(rowId: String): Boolean = isContinue(rowId)
 
     /** TV's hint beside Continue Watching, as the title page has one for its episodes. */
-    const val HOLD_TO_REMOVE = "Hold select on a title to remove it"
+    const val HOLD_TO_REMOVE = "Hold select on a title for Details or to remove it"
+
+    /** The hold menu's way to the title page from a Continue Watching tile, the hero's word. */
+    const val DETAILS = "Details"
+
+    /**
+     * Whether a press on [tile] of [rowId] plays at once, as the hero's Play (the owner, 2026-12-18): Continue
+     * Watching and its Next Up tiles, which carry the video. Every other tile opens its title page.
+     */
+    fun plays(
+        rowId: String,
+        tile: Tile,
+    ): Boolean = isContinue(rowId) && tile.videoId != null
+
+    /** What a press on a tile that [plays] does, for a screen reader: Resume part way through, Play for Next Up. */
+    fun playVerb(tile: Tile): String = if (tile.progress == null) "Play" else "Resume"
 
     /** The note while a removal can still be taken back. */
     fun removed(name: String): String = "$name was removed from Continue Watching."

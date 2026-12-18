@@ -526,9 +526,11 @@ test("Continue Watching: the tile's remove button off TV, the title page on TV",
     const tile = p.locator('[data-f="tile:home:continue-watching:mqjm"]');
     await expect(tile).toBeVisible({ timeout: 30_000 });
     await expect(p.locator(".tile-x")).toHaveCount(0);
-    // From Home's tile to the title page, by remote.
+    // From Home's tile to the title page, by remote: OK held (OK alone plays).
     await tile.focus();
-    await p.keyboard.press("Enter");
+    await p.keyboard.down("Enter");
+    await p.waitForTimeout(700);
+    await p.keyboard.up("Enter");
     const remove = p.locator('[data-f="title:uncontinue"]');
     await expect(remove).toBeVisible({ timeout: 30_000 });
     await remove.focus();

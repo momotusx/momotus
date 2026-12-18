@@ -67,16 +67,11 @@ private fun MacrobenchmarkScope.find(selector: BySelector): UiObject2? {
 }
 
 /**
- * Continue Watching's first title (Breaking Bad, S1:E1 from the local test addon on this emulator), its title
- * page, then Resume or Play, until the player shows. The emulator's media volume is 0 for every run.
+ * Continue Watching's first title (Breaking Bad, S1:E1 from the local test addon on this emulator), which plays at
+ * once, until the player shows. The emulator's media volume is 0 for every run.
  */
 fun MacrobenchmarkScope.startPlayback() {
     find(By.desc("Breaking Bad"))?.click() ?: error("Breaking Bad is not in Continue Watching")
-    val play =
-        device.wait(Until.findObject(By.textStartsWith("Resume")), 10_000)
-            ?: device.wait(Until.findObject(By.textStartsWith("Play")), 5_000)
-            ?: error("the title page has no Play")
-    play.click()
     // The player's own row of actions: it is up and the video is on its way.
     device.wait(Until.hasObject(By.text("Audio")), 20_000)
     device.waitForIdle()

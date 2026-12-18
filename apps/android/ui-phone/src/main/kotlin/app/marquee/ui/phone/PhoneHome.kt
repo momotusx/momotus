@@ -246,14 +246,14 @@ fun PhoneHome(
                 rows.subList(0, split),
                 key = { it.rowId },
                 contentType = { "row" },
-            ) { row -> PhoneRow(row, onOpen, hold, home::retryRow) }
+            ) { row -> PhoneRow(row, onOpen, onPlay, hold, home::retryRow) }
             if (notice != null) item(key = "notice", contentType = "notice") { notice() }
             if (card != null) item(key = "card", contentType = "card") { card() }
             items(
                 rows.subList(split, rows.size),
                 key = { it.rowId },
                 contentType = { "row" },
-            ) { row -> PhoneRow(row, onOpen, hold, home::retryRow) }
+            ) { row -> PhoneRow(row, onOpen, onPlay, hold, home::retryRow) }
         }
     }
 }
@@ -672,6 +672,7 @@ private fun captioned(row: HomeRow): Boolean = TileCopy.isContinue(row.rowId)
 private fun PhoneRow(
     row: HomeRow,
     onOpen: (Tile) -> Unit,
+    onPlay: (Tile) -> Unit,
     hold: ((Tile) -> Unit)?,
     /** A failed row's Try again: that catalog only. */
     onRetry: (String) -> Unit,
@@ -706,7 +707,7 @@ private fun PhoneRow(
             }
 
             null -> {
-                TileLane(row, onOpen, hold?.takeIf { TileCopy.removable(row.rowId) })
+                TileLane(row, onOpen, onPlay, hold?.takeIf { TileCopy.removable(row.rowId) })
             }
         }
     }
@@ -748,6 +749,7 @@ private val RANK_GENRE = 22.dp
 private fun TileLane(
     row: HomeRow,
     onOpen: (Tile) -> Unit,
+    onPlay: (Tile) -> Unit,
     onHold: ((Tile) -> Unit)?,
 ) {
     val metrics = Marquee.tiles
@@ -767,11 +769,15 @@ private fun TileLane(
         ) {
             itemsIndexed(row.tiles, key = { index, _ -> keys[index] }) { _, tile ->
                 val (art, fallback) = TileCopy.art(tile, wide = shape == TileShape.Landscape)
+                // Continue Watching plays from its art, as the hero's Play; its name opens the title page.
+                val plays = TileCopy.plays(row.rowId, tile)
                 PosterTile(
                     title = tile.name,
                     imageUrl = art,
                     fallbackImageUrl = fallback,
-                    onClick = { onOpen(tile) },
+                    onClick = { if (plays) onPlay(tile) else onOpen(tile) },
+                    clickLabel = TileCopy.playVerb(tile).takeIf { plays },
+                    onCaptionClick = { onOpen(tile) }.takeIf { plays },
                     modifier = Modifier.padding(top = metrics.pad),
                     shape = shape,
                     progress = tile.progress,

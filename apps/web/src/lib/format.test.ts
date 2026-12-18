@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { airDate, bytes, clock, startsText, episodeLabel, groupFailures, initials, offersLibrary, parseVideo, playPath, posterLabel, ratingParts, releaseParts, runtimeMinutes } from "./format";
+import { airDate, bytes, clock, startsText, episodeLabel, groupFailures, initials, offersLibrary, parseVideo, playPath, playVerb, posterLabel, ratingParts, releaseParts, runtimeMinutes, tilePath } from "./format";
 
 test("Add to Library shows only when the core says the Library can be set", () => {
   expect(offersLibrary({ librarySettable: true })).toBe(true);
@@ -94,4 +94,14 @@ test("initials stand in for a headshot", () => {
   expect(initials("édouard  Baer Hugo")).toBe("ÉB");
   expect(initials("Cher")).toBe("C");
   expect(initials("")).toBe("");
+});
+
+test("a Continue Watching tile plays its video at once; every other tile, and one with no video, opens its title", () => {
+  const got = { kind: "series", id: "tt0944947", videoId: "tt0944947:2:3", progress: 0.4 };
+  expect(tilePath(got, true)).toBe("/play/series/tt0944947/tt0944947:2:3");
+  expect(tilePath(got, false)).toBe("/title/series/tt0944947");
+  expect(tilePath({ ...got, videoId: null }, true)).toBe("/title/series/tt0944947");
+  expect(playVerb(got)).toBe("Resume");
+  // Next Up: the next episode, not started.
+  expect(playVerb({ progress: null })).toBe("Play");
 });

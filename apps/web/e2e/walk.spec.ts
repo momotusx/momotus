@@ -32,6 +32,16 @@ async function act(page: Page, form: Form, selector: string) {
   else await el.click();
 }
 
+/** A Continue Watching title's page, as each form's viewer opens it: OK held on TV (OK alone plays), its name elsewhere. */
+async function openContinue(page: Page, form: Form, selector: string) {
+  if (form === "tv") {
+    await page.locator(selector).first().focus();
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(700);
+    await page.keyboard.up("Enter");
+  } else await act(page, form, `.tile-slot:has(${selector}) .tile-name`);
+}
+
 /** Back as each form's viewer goes back. */
 async function back(page: Page, form: Form) {
   if (form === "phone") await page.goBack();
@@ -68,7 +78,7 @@ async function walk(browser: Browser, form: Form) {
 
   // 2. A series: its logo and its episodes.
   await time("title", async () => {
-    await act(page, form, cw(GOT.id));
+    await openContinue(page, form, cw(GOT.id));
     // A phone shows a metahub cover with no logo (it prints the title): its meta line says the page is there.
     await expect(page.locator(".title-logo, .title-name, .info .meta").first()).toBeVisible({ timeout: 30_000 });
   });
@@ -103,7 +113,7 @@ async function walk(browser: Browser, form: Form) {
   });
 
   // 6. A film: its title, then play (first frame moving).
-  await act(page, form, cw(BBB_ID));
+  await openContinue(page, form, cw(BBB_ID));
   await expect(page.locator('[data-f="title:play"]')).toBeVisible({ timeout: 30_000 });
   // From the press to the first frame playing, as the page saw it.
   await page.evaluate(() => {

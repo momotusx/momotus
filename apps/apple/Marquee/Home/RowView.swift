@@ -9,6 +9,9 @@ struct RowView: View {
     @Environment(\.metrics) private var metrics
     /// Home's Remove from Continue Watching, with its Undo; nil where a row cannot lose a title (Search).
     var removal: ContinueRemoval?
+    /// Home's Play for a Continue Watching card; nil opens the title page, as every other tile.
+    var play: ((PlayTargetInfo) -> Void)?
+    @Environment(\.openTitle) private var openTitle
 
     var body: some View {
         VStack(alignment: .leading, spacing: metrics.wide ? 16 : 12) {
@@ -38,17 +41,14 @@ struct RowView: View {
             // A title waiting for its Undo is out of the row.
             let tiles = (continues ? row.tiles.filter { removal?.hides($0) != true } : row.tiles).keyed
             ForEach(tiles, id: \.key) { key, tile in
-                NavigationLink(value: TitleRoute(tile)) {
-                    if continues {
-                        ContinueCard(tile: tile)
-                    } else {
-                        PosterTile(tile: tile)
-                    }
-                }
-                .buttonStyle(CardButtonStyle())
+                card(tile)
                 // Continue Watching and Next Up: a title can leave the row (right click, long press,
-                // a long press of select on TV) until it is played again, on every synced device.
+                // a long press of select on TV) until it is played again, on every synced device. A card
+                // that plays keeps its title page here too, where TV has no other way to it.
                 .contextMenu {
+                    if continues, playTarget(tile) != nil {
+                        Button("Details", glyph: "info") { openTitle(TitleRoute(tile)) }
+                    }
                     if let removal, continues {
                         Button("Remove from Continue Watching", glyph: "x") { removal.remove(tile) }
                     }
@@ -64,6 +64,31 @@ struct RowView: View {
             }
         }
     }
+
+    /// A Continue Watching or Next Up card plays its video at once, as the hero's Play (the owner, 2026-12-18): the
+    /// art plays and, off TV, the name under it opens the title page. Every other tile opens its title page.
+    @ViewBuilder private func card(_ tile: Tile) -> some View {
+        if let play, let target = playTarget(tile) {
+            #if os(tvOS)
+            // One focus target on TV: select plays, the held select's menu has Details.
+            Button { play(target) } label: { ContinueCard(tile: tile, verb: tile.playVerb) }
+                .buttonStyle(CardButtonStyle())
+            #else
+            ContinueCard(tile: tile, play: { play(target) })
+            #endif
+        } else {
+            NavigationLink(value: TitleRoute(tile)) {
+                if continues {
+                    ContinueCard(tile: tile)
+                } else {
+                    PosterTile(tile: tile)
+                }
+            }
+            .buttonStyle(CardButtonStyle())
+        }
+    }
+
+    private func playTarget(_ tile: Tile) -> PlayTargetInfo? { play == nil || !continues ? nil : tile.playTarget }
 
     private var continues: Bool { row.rowId == SettingsRules.continueRow }
 }

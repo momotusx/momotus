@@ -135,6 +135,13 @@ fun PosterTile(
     cornerLabel: String? = null,
     /** False: shown only, never focused or pressed (Discover's previous list, dimmed while the next loads). */
     enabled: Boolean = true,
+    /** What a press on the art does, where the title alone does not say it ("Resume"). */
+    clickLabel: String? = null,
+    /**
+     * A press on the name and its line, apart from the art's: a Continue Watching tile on a phone plays from its art
+     * and opens its title page from its name. Null leaves the caption part of the art's target.
+     */
+    onCaptionClick: (() -> Unit)? = null,
 ) {
     val metrics = Marquee.tiles
     val colors = Marquee.colors
@@ -174,6 +181,7 @@ fun PosterTile(
                     enabled = enabled,
                     onLongClick = onLongClick,
                     longClickLabel = longClickLabel,
+                    clickLabel = clickLabel,
                 ),
         ) {
             RemoteImage(
@@ -211,8 +219,16 @@ fun PosterTile(
             }
             return@Column
         }
-        // Read as part of the tile above.
-        Column(Modifier.clearAndSetSemantics { }) {
+        // Read as part of the tile above, or its own target: the title page.
+        Column(
+            if (onCaptionClick == null) {
+                Modifier.clearAndSetSemantics { }
+            } else {
+                Modifier
+                    .focusClickable(onCaptionClick, Role.Button, enabled = enabled)
+                    .clearAndSetSemantics { contentDescription = "Details for $title" }
+            },
+        ) {
             // Two lines whatever the title has, so every tile of a row ends level; each ends at a whole word.
             WordLine(title, size.width, TextRole.Callout, colors.text, FontWeight.SemiBold)
             WordLine(caption ?: genre.orEmpty(), size.width, TextRole.Caption, colors.dim, FontWeight.Medium)
