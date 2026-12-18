@@ -361,7 +361,7 @@ private func row(_ json: String) throws -> VersionRow {
     #expect(VersionWords.cardSpoken(none) == "\(VersionWords.kicker). \(VersionWords.why(none))")
     let page = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appending(path: "../Marquee/Versions/VersionsScreen.swift"), encoding: .utf8)
-    let badgeRow = try body(of: "private struct BadgeRow", in: page)
+    let badgeRow = try body(of: "struct BadgeRow", in: page)
     #expect(badgeRow.contains("if badges.isEmpty { badge(.init(text: \"4K\", look: .filled)).hidden() }"))
     // No badge is no VoiceOver stop; an outlined badge is as tall as a filled one (1 pt each way).
     #expect(badgeRow.contains(".accessibilityHidden(badges.isEmpty)"))
