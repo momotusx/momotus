@@ -91,6 +91,9 @@ targetTemplates:
       # Stream choice words, shared with the web and Android.
       - path: ../shared/stream-choice-words.json
         buildPhase: resources
+      # The still behind Settings' subtitle look previews (Tears of Steel, CC BY 3.0, credited in About).
+      - path: ../shared/subtitle-look-still.jpg
+        buildPhase: resources
       # Account words, shared with the web and Android.
       - path: ../shared/account-words.json
         buildPhase: resources
@@ -341,6 +344,8 @@ targets:
       - path: Marquee/Title/TitleActions.swift
       - path: Marquee/Theme/Components.swift
       - path: Marquee/Player/CaptionStyle.swift
+      # The subtitle looks, their size and the line limit (Tests/SubtitleLookTests.swift).
+      - path: Marquee/Player/SubtitleLooks.swift
       - path: Marquee/Sync/SyncWords.swift
       - path: Marquee/Settings/FindAddonsWords.swift
       - path: Marquee/Settings/FindAddonsRules.swift
