@@ -2231,7 +2231,7 @@ data class StreamPrefs(
     val sizeChosen: Boolean = false,
     /** Versions over `hide_over_bytes` are left out of the list, never a pinned one (2.4.3). */
     val hideLarger: Boolean = true,
-    /** The cap `hide_larger` hides over (`hide_cap`), filled in by the core when it reads the preferences; null at Any size. Read only: a write of it is ignored. */
+    /** The cap `hide_larger` hides over (`hide_cap`), filled in by the core when it reads the preferences; null at Any size. It says the cap the switch would use while `hide_larger` is off too. Read only: a write of it is ignored. */
     val hideOverBytes: Long? = null,
 )
 
@@ -2832,8 +2832,10 @@ data class VersionsSnapshot(
     val kinds: List<KindChip> = emptyList(),
     /** The kind `setKind` chose: `recommended`, `rows` and `sections` are then that kind's own pass, and `smaller` and `sharper` are null. */
     val selectedKind: SourceKind? = null,
-    /** What the size filter leaves out of the addons', the Archive's and the plugins' lists (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.4); null while no cap hides anything: the filter off, Any size, Show them, or a cap that would have left nothing. */
+    /** What the size filter leaves out of the addons', the Archive's and the plugins' lists (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.4); null while it hides nothing: none over the cap, the filter off, Any size, Show them, or a cap that would have left nothing. */
     val largerHidden: LargerHidden? = null,
+    /** `showLarger` lists what the size filter would hide, until `showLarger` with `show: false`. */
+    val showingLarger: Boolean = false,
 )
 
 @Serializable

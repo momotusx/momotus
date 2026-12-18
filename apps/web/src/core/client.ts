@@ -1,7 +1,3 @@
-
-/** Lists the versions the size filter left out of the kept view (true, Show them), or leaves them out again:
- * `showLarger`, the pick frozen (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.5). */
-export const showLarger = (show = true) => versions.shared()?.command({ type: "showLarger", show });
 /** The app's one bridge connection and the live views built on it. Each view
  * is a Solid store fed by the core's snapshot and pushes, so components read
  * plain fields and re-render only what changed (see plans/core-protocol.md). */
@@ -517,6 +513,10 @@ export function askKind(kind: SourceKind | null): Promise<void> | undefined {
 export function listEveryKind() {
   if (kindAsked || versions.shared()?.state.data?.selectedKind) void askKind(null);
 }
+
+/** Lists the versions the size filter left out of the kept view (true, Show them), or leaves them out again:
+ * `showLarger`, the pick frozen (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.5). */
+export const showLarger = (show = true) => versions.shared()?.command({ type: "showLarger", show });
 
 let prefs: LiveView<Prefs> | undefined;
 let discover: LiveView<DiscoverSnapshot> | undefined;

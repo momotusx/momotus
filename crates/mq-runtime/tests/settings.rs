@@ -236,16 +236,17 @@ async fn the_size_filters_cap_follows_a_size_chosen_in_settings() {
         "the answer says it"
     );
     assert_eq!(cap(&core), Some(5 << 30));
+    // The switch never moves the cap Settings names: off, it still says
+    // the cap it would hide over.
+    core.set_prefs(&json!({"streams": {"hideLarger": false}}))
+        .unwrap();
+    assert_eq!(cap(&core), Some(5 << 30));
+    core.set_prefs(&json!({"streams": {"hideOverBytes": 1}}))
+        .unwrap();
+    assert_eq!(cap(&core), Some(5 << 30), "a write of the cap is ignored");
     core.set_prefs(&json!({"streams": {"sizeLimitBytes": null, "sizeChosen": true}}))
         .unwrap();
     assert_eq!(cap(&core), None, "Any size hides nothing");
-    // The switch never moves the cap Settings names.
-    core.set_prefs(&json!({"streams": {"hideLarger": false}}))
-        .unwrap();
-    assert_eq!(cap(&core), None);
-    core.set_prefs(&json!({"streams": {"hideOverBytes": 1}}))
-        .unwrap();
-    assert_eq!(cap(&core), None, "a write of the cap is ignored");
     let stored = core.library().settings("p").unwrap();
     assert!(!stored.iter().any(|(key, _)| key == "streams.hideOverBytes"));
 }
