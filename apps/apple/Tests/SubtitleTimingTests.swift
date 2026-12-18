@@ -228,7 +228,7 @@ func playerModel() throws -> String {
     // and Later (the owner's pick, 2026-11-09) and lives in PlayerStrip.swift, outside this check. The tvOS items
     // and the stepper's labels, as drawn and as VoiceOver reads them; comments may say which way a sign moves the words.
     let player = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player")
-    let code = try ["PlayerControls.swift", "SubtitlePicker.swift"].map { try String(contentsOf: player.appending(path: $0), encoding: .utf8) }
+    let code = try ["PlayerControls.swift", "SubtitlePicker.swift", "SubtitleMenuPanel.swift"].map { try String(contentsOf: player.appending(path: $0), encoding: .utf8) }
         .joined(separator: "\n").split(separator: "\n")
         .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
     #expect(code.range(of: #"earlier|later"#, options: [.regularExpression, .caseInsensitive]) == nil)
@@ -510,8 +510,11 @@ private func timed(_ url: String, ratio: Double, offsetMs: Int) -> SubtitleTrack
     #expect(stepper.contains("let held = focus == .reset\n                        reset()\n                        if held { focus = .value }"))
     #expect(stepper.contains(".onChange(of: focusValue) { focus = .value }"))
     #expect(!picker.contains("set(0, true)"))
-    // The bar's quick shift, in both its places.
+    // The bar's quick shift, beside the Subtitles pill.
     #expect(try read("PlayerControls.swift").contains("model.resetTiming(quick: true)"))
-    #expect(try read("PlayerStrip.swift").contains("reset: { model.resetTiming(quick: true) }"))
+    // The subtitle menu's timing rests at the automatic timing too, and Use original timing leaves it there (2.2.4).
+    let menu = try body(of: "@ViewBuilder private func timing(", in: try read("SubtitleMenuPanel.swift"))
+    #expect(menu.components(separatedBy: "model.resetTiming(second: false)").count == 3, "tvOS and the stepper")
+    #expect(menu.contains("model.useOriginalTiming(second: false)"))
     #expect(!(try read("PlayerStrip.swift")).contains("move(-value, true)"))
 }

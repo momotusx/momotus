@@ -294,6 +294,8 @@ targets:
       - path: Marquee/Discover/DiscoverRules.swift
       - path: Marquee/Common/ChipRule.swift
       - path: Marquee/Versions/VersionWords.swift
+      # The versions panel's filters, foot and keys (Tests/VersionsPanelTests.swift).
+      - path: Marquee/Versions/VersionsPanelRules.swift
       - path: Marquee/Settings/PluginWords.swift
       - path: Marquee/Core/ProfileModels.swift
       - path: Marquee/Profiles/Incognito.swift
@@ -305,6 +307,8 @@ targets:
       - path: Marquee/Player/AetherSession.swift
       - path: Marquee/Player/LegibleLog.swift
       - path: Marquee/Player/PlayerLayout.swift
+      # The subtitle menu's rules (Tests/SubtitleMenuTests.swift).
+      - path: Marquee/Player/SubtitleMenuRules.swift
       # Zap's rules (Tests/ZapTests.swift).
       - path: Marquee/Player/ZapRules.swift
       # The loading layer and deck rules, in Tests/LoadingLayerTests.swift and Tests/LoadingDeckTests.swift.

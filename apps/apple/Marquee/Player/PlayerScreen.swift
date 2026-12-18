@@ -207,7 +207,7 @@ struct PlayerScreen: View {
                     }, activity: { lastTouch = .now }, pip: pipControl, windowHeight: windowHeight, measured: { controlsHeight = $0 },
                     measuredTop: { topBarFoot = $0 },
                     chooseVersion: zapping || model.versions == nil ? nil : { model.strip = nil; openVersions() },
-                    episodes: zapping || model.route.target.season == nil ? nil : { openEpisodes() }, windowWidth: windowWidth)
+                    episodes: zapping || model.route.target.season == nil ? nil : { openEpisodes() }, windowWidth: windowWidth, versionsOpen: showVersions)
                         .transition(.opacity)
                 }
                 // The subtitles, the status line, Skip and Up Next follow the playhead: built in their own view, so a
@@ -227,11 +227,12 @@ struct PlayerScreen: View {
             .disabled(showVersions)
             .accessibilityHidden(showVersions)
             if showVersions, let versions = model.versions {
-                // Over the player, which waits paused under it: a pick replaces the play, Back returns to it.
-                VersionsScreen(model: versions, heading: model.route.target.title, core: core, choose: { key in
+                // The versions panel over the player, which waits paused under it (plans/2026-12-18-subtitle-menu-versions-panel.md
+                // 2.3): a pick replaces the play, Back returns to it.
+                VersionsPanel(model: versions, heading: model.route.target.title, playingKey: model.playback?.key ?? model.route.key, choose: { key in
                     model.switchVersion(key)
                     closeVersions()
-                }, back: { closeVersions() })
+                }, close: { closeVersions() })
                 // Modal: VoiceOver, Tab and the TV's focus stay on the page while it covers the player.
                 .accessibilityAddTraits(.isModal)
                 .transition(.opacity)

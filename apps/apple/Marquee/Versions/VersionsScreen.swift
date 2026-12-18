@@ -249,6 +249,10 @@ struct VersionsScreen: View {
                     }
                 }
             }
+            // What the size filter left out, under every versions list (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.6).
+            if let foot = VersionsPanelRules.foot(snapshot) {
+                LargerFoot(line: foot) { model.showLarger() }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -357,7 +361,7 @@ private struct PickCard: View {
 }
 
 /// Apple's badge row: the quality filled, Dolby words plain, short marks outlined.
-private struct BadgeRow: View {
+struct BadgeRow: View {
     let badges: [VersionWords.Badge]
     var big = false
     /// A dimmed row's badges take the muted tone with its words.

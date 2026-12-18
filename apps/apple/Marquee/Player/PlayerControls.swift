@@ -37,6 +37,8 @@ struct PlayerControls: View {
     @State private var picker: TrackPickerPanel.Kind?
     /// The real window's width (with `windowHeight`, its turn), for the first pass before the bar is measured.
     var windowWidth: CGFloat = 0
+    /// The versions panel is over the player: as it closes the keys go back to the Versions pill.
+    var versionsOpen = false
     /// The bar's height, and an open strip's height.
     @State private var barHeight: CGFloat = 120
     @State private var stripHeight: CGFloat = 0
@@ -128,8 +130,19 @@ struct PlayerControls: View {
             .allowsHitTesting(false)
         }
         .foregroundStyle(.white)
-        // Mac, iPad and TV: the full picker is a panel over the picture, just over the controls.
+        // Mac, iPad and TV: the full picker is a panel over the picture, just over the controls; on tvOS the subtitle
+        // menu too, drawn here (the system menu takes no search field).
         .overlay(alignment: metrics.wide ? .bottomTrailing : .bottom) {
+            #if os(tvOS)
+            if model.strip == .subtitles, picker == nil {
+                subtitleMenu
+                    .glass(RoundedRectangle(cornerRadius: 30, style: .continuous), strong: true)
+                    .focusSection()
+                    .padding(.trailing, metrics.gutter)
+                    .padding(.bottom, barHeight + footPadding + Theme.Space.s)
+                    .transition(.opacity)
+            }
+            #endif
             if let picker, !Self.phone {
                 TrackPickerPanel(kind: picker, model: model, close: closePicker)
                     #if !os(tvOS)
@@ -159,6 +172,8 @@ struct PlayerControls: View {
         .onChange(of: barHeight + stripRoom, initial: true) { _, height in
             measured(height + (Self.phone ? PhoneFrame.bottomGap : footPadding))
         }
+        // The versions panel that closes gives the keys back to the Versions pill (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3.5).
+        .onChange(of: versionsOpen) { _, open in if !open, KeyboardNavigation.on { Task { @MainActor in focus = .versions } } }
         // A strip that closes gives the keyboard back to the button that opened it.
         .onChange(of: model.strip) { old, now in
             if now == nil, let old, KeyboardNavigation.on { focus = old == .audio ? .audio : .subtitles }
@@ -194,28 +209,38 @@ struct PlayerControls: View {
         withAnimation(Theme.Motion.panel) { picker = nil }
     }
 
-    /// Subtitles or Audio: its strip opens, or closes when it is open; only one is open at a time. tvOS keeps its
-    /// full pickers.
+    /// Subtitles opens its menu (plans/2026-12-18-subtitle-menu-versions-panel.md 2.2) and Audio its strip, or closes
+    /// the one open; only one is open at a time. tvOS keeps its full audio picker.
     private func toggle(_ kind: BarStrip) {
         #if os(tvOS)
-        openPicker(kind == .audio ? .audio : .subtitles)
-        #else
+        if kind == .audio { return openPicker(.audio) }
+        #endif
         activity()
         withAnimation(Theme.Motion.panel) { model.strip = model.strip == kind ? nil : kind }
-        #endif
     }
 
     private func closeStrip() {
         withAnimation(Theme.Motion.panel) { model.strip = nil }
     }
 
-    /// More languages: today's full picker, in place of the strip.
-    private func moreLanguages() {
+    /// The menu's All subtitle options and Second line: today's full picker, on its first line or its Second line
+    /// tab, in place of the menu.
+    private func allOptions(second: Bool) {
         model.strip = nil
-        openPicker(.subtitles)
+        model.pickerLine = second ? .second : .first
+        withAnimation(Theme.Motion.panel) { picker = .subtitles }
     }
 
-    private var stripRoom: CGFloat { model.strip == nil ? 0 : stripHeight + stripGap }
+    /// The subtitle menu, its tallest over the bar.
+    private var subtitleMenu: some View {
+        SubtitleMenuPanel(
+            model: model, upright: Self.phone && !landscape,
+            maxHeight: max(240, min(560, windowHeight - barHeight - footPadding - Theme.Space.l)),
+            allOptions: allOptions, close: closeStrip)
+    }
+
+    /// The audio strip's room over the bar; the subtitle menu is a popover, or on tvOS a panel of its own.
+    private var stripRoom: CGFloat { model.strip == .audio ? stripHeight + stripGap : 0 }
     private var stripGap: CGFloat { Self.phone ? 8 : 12 }
 
     private var target: PlayTargetInfo { model.route.target }
@@ -456,12 +481,9 @@ struct PlayerControls: View {
         #if !os(tvOS)
         Group {
             switch model.strip {
-            case .subtitles:
-                SubtitleStrip(model: model, phone: Self.phone, upright: Self.phone && !landscape, chevrons: chevrons,
-                              moreLanguages: moreLanguages, close: closeStrip, holding: hold)
             case .audio:
                 AudioStrip(model: model, chooseVersion: chooseVersion, close: closeStrip)
-            case nil:
+            case .subtitles, nil:
                 EmptyView()
             }
         }
@@ -669,15 +691,10 @@ struct PlayerControls: View {
                 // Versions' slot: release names carry the title, so a zap offers the next zap there instead.
                 Button { zapHost.again(.press) } label: { action("Zap again", "zap", nil, words: words) }
                     .focused($focus, equals: .versions)
-            } else if let versions, let snapshot = versions.snapshot {
-                menu(names.versions, "layers", currentQuality(snapshot), words: words) {
-                    ForEach([snapshot.recommended].compactMap { $0 } + snapshot.rows.prefix(12)) { row in
-                        Button { model.switchVersion(row.key); hold(false) } label: {
-                            Choice(text: VersionWords.rowSpoken(row), selected: row.key == playingKey)
-                        }
-                    }
-                }
-                .focused($focus, equals: .versions)
+            } else if let snapshot = versions?.snapshot, let chooseVersion {
+                // The versions panel over the player (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3).
+                Button(action: chooseVersion) { action(names.versions, "layers", currentQuality(snapshot), words: words) }
+                    .focused($focus, equals: .versions)
             }
         }
         .menuStyle(.button)
@@ -720,6 +737,15 @@ struct PlayerControls: View {
         .focused($focus, equals: .subtitles)
         .buttonStyle(FocusPlainStyle(shape: Capsule()))
         .accessibilityAddTraits(model.strip == .subtitles ? .isSelected : [])
+        #if !os(tvOS)
+        // The subtitle menu (2.2): a popover over the pill, anchored on the iPhone too.
+        .popover(isPresented: Binding(get: { model.strip == .subtitles }, set: { if !$0, model.strip == .subtitles { closeStrip() } })) {
+            subtitleMenu
+                #if os(iOS)
+                .presentationCompactAdaptation(.popover)
+                #endif
+        }
+        #endif
     }
 
     /// The quick shift beside Subtitles, only while the subtitle on can be timed (D4).
@@ -770,17 +796,11 @@ struct PlayerControls: View {
             HStack(spacing: 26) {
                 Button { openPicker(.audio) } label: { tvAction(names.audio, "audio-lines", audioValue) }
                     .focused($focus, equals: .audio)
-                Button { openPicker(.subtitles) } label: { tvAction(names.subtitles, "captions", subtitleValue.text) }
+                Button { toggle(.subtitles) } label: { tvAction(names.subtitles, "captions", subtitleValue.text) }
                     .focused($focus, equals: .subtitles)
-                if let versions, let snapshot = versions.snapshot {
-                    Menu {
-                        ForEach([snapshot.recommended].compactMap { $0 } + snapshot.rows.prefix(12)) { row in
-                            Button { model.switchVersion(row.key) } label: {
-                                Choice(text: VersionWords.rowSpoken(row), selected: row.key == playingKey)
-                            }
-                        }
-                    } label: { tvAction(names.versions, "layers", currentQuality(snapshot)) }
-                    .focused($focus, equals: .versions)
+                if let snapshot = versions?.snapshot, let chooseVersion {
+                    Button(action: chooseVersion) { tvAction(names.versions, "layers", currentQuality(snapshot)) }
+                        .focused($focus, equals: .versions)
                 }
                 Menu {
                     ForEach([0.5, 0.75, 1, 1.25, 1.5, 2] as [Float], id: \.self) { speed in
