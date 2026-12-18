@@ -41,7 +41,11 @@ import { focusOn, StorageLine } from "./downloads";
 import type { LanguageList } from "../core/generated/LanguageList";
 import type { Prefs } from "../core/generated/Prefs";
 import type { SubtitleLayout } from "../core/generated/SubtitleLayout";
+import type { SubtitleLook } from "../core/generated/SubtitleLook";
 import type { SubtitleSize } from "../core/generated/SubtitleSize";
+import { LOOK_ORDER, LOOKS, lookVars, lookWords } from "../lib/looks";
+import still from "../../../shared/subtitle-look-still.jpg";
+import "../player/cues.css";
 import { chooseForm, type Form, form, pinned } from "../form";
 import { levelingChoice, setLeveling, setSpeakers, SOUND_WORDS, soundSupported, speakersChoice } from "../lib/sound";
 import { headerOnTvNow, previewsOn, setPreviewsOn } from "../lib/trailers";
@@ -280,6 +284,46 @@ export function Choice<T>(props: {
               autofocus={props.autofocus && i() === 0}
               onPick={props.onPick}
             />
+          )}
+        </For>
+      </div>
+    </div>
+  );
+}
+
+/** S1, the subtitle look chooser: a tile per look, the still with the look's name drawn in that look, its line under it. */
+function LookChooser(props: { value: SubtitleLook; onPick: (v: SubtitleLook) => void }) {
+  return (
+    <div class="chips-row" role="radiogroup" aria-label={choiceWords.looks.title} data-fgroup="pref-look">
+      <span class="kicker">{choiceWords.looks.title}</span>
+      <div class="looks">
+        <For each={LOOK_ORDER}>
+          {(l) => (
+            <button
+              class="lookt"
+              role="radio"
+              aria-checked={props.value === l}
+              aria-label={`${lookWords(l).name}, ${lookWords(l).text}`}
+              data-f={`look:${l}`}
+              onClick={() => props.onPick(l)}
+            >
+              <span class="lookpv" data-sublook={l} style={{ ...lookVars(l), "--cue-size": `calc(var(--pv-h) * ${(LOOKS[l].tv * 3.6) / 100})` }} aria-hidden="true">
+                <img src={still} alt="" loading="lazy" decoding="async" />
+                <Show when={LOOKS[l].floor}>
+                  <span class="lookfloor" />
+                </Show>
+                <span class="lookcue">
+                  <span class="cue-blk">
+                    <span class="cue">{lookWords(l).name}</span>
+                  </span>
+                </span>
+              </span>
+              <span class="lookn">
+                <b>{lookWords(l).name}</b>
+                <Check aria-hidden />
+              </span>
+              <small>{lookWords(l).text}</small>
+            </button>
           )}
         </For>
       </div>
@@ -802,6 +846,11 @@ export default function SettingsScreen() {
                         onChange={(next) => patch({ streams: { languages: next } })}
                       />
                     </div>
+                    {/* S1 (plans/2026-12-18-subtitle-menu-versions-panel.md 2.6): each look drawn by the player's own rules
+                        over one still, its name as the line, larger than life so it reads in its tile. */}
+                    <div class="sgroup looks-group">
+                      <LookChooser value={x().subtitleLook} onPick={(v) => patch({ subtitleLook: v })} />
+                    </div>
                     {/* Dual subtitles (plans/dual-subtitles.md 5.5): the same profile values as the player's Second line tab. */}
                     <div class="sgroup filters">
                       <SecondLine chosen={x().secondSubtitle} first={x().subtitleLanguages[0]} onPick={(v) => patch({ secondSubtitle: v })} />
@@ -875,6 +924,7 @@ export default function SettingsScreen() {
                 <p class="note">
                   {`Icons: Lucide ${pkg.dependencies["lucide-solid"]}, ISC licence. Fonts: Inter and IBM Plex Mono, SIL Open Font License 1.1; the name is drawn from Unbounded, same licence. Solid, Solid Router and uqr, MIT licence.`}
                 </p>
+                <p class="note">{choiceWords.looks.credit}</p>
                 <p class="note credit">
                   <img class="credit-mark" src={markSrc("tmdb")} alt="" />
                   {tmdbCredit}

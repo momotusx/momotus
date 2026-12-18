@@ -288,6 +288,7 @@ export const KNOWN_LOSSES: Record<string, string> = {
 export const ASPECT_RATIO_STANDINS: Record<string, string> = {
   ".wall-tile": "theme/webos.css: a ::before as tall as 3:2 of the tile's width",
   ".trailer-frame": "theme/webos.css: a ::before as tall as 9:16 of the frame's width",
+  ".lookpv": "theme/webos.css: a ::before as tall as 9:16 of the preview's width",
   ".logo-slot .title-logo.logo": "the logo's own shape: --r is the trimmed image's ratio, set with its source (art.tsx)",
   ".sync-scan video": "never shown: Chromium 79 has no BarcodeDetector, so canScan() is false (sync.tsx)",
 };
