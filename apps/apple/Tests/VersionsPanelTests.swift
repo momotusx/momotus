@@ -16,17 +16,19 @@ private func row(_ key: String, _ quality: String, seeds: Int? = 12, gb: Double?
 }
 
 /// A snapshot with the pick `a` (1080p), rows a to e in their sections and, when given, what the size filter hid.
-private func snapshot(hidden: String? = nil, pickInRows: Bool = true) throws -> VersionsSnapshot {
+private func snapshot(hidden: String? = nil, showing: Bool? = nil, pickInRows: Bool = true) throws -> VersionsSnapshot {
     let pick = row("a", "1080p", seeds: 1204, gb: 4)
     let rows = [pickInRows ? pick : nil, row("b", "1080p"), row("c", "720p"), row("d", "4K", gb: 9), row("e", "WEB-DL", seeds: nil, gb: nil)]
         .compactMap { $0 }.joined(separator: ", ")
-    let larger = hidden.map { #", "largerHidden": \#($0)"# } ?? ""
+    let larger = (hidden.map { #", "largerHidden": \#($0)"# } ?? "") + (showing.map { #", "showingLarger": \#($0)"# } ?? "")
     let json = #"""
         {"recommended": \#(pick), "rows": [\#(rows)], "pendingAddons": [], "slowAddons": [], "failedAddons": [], "done": true, "frozen": true,
          "sections": [{"quality": "uhd", "keys": ["d"]}, {"quality": "fhd", "keys": [\#(pickInRows ? #""a", "# : "")"b"]}, {"quality": "hd", "keys": ["c"]}, {"quality": "other", "keys": ["e"]}]\#(larger)}
         """#
     return try JSONDecoder().decode(VersionsSnapshot.self, from: Data(json.utf8))
 }
+
+private let gb: Int64 = 1_073_741_824
 
 private let fourKHidden = #"{"count": 3, "overBytes": 10737418240, "byQuality": {"uhd": 3, "fhd": 0, "hd": 0, "other": 0}, "direct": 0}"#
 
@@ -122,13 +124,29 @@ private let fourKHidden = #"{"count": 3, "overBytes": 10737418240, "byQuality": 
 }
 
 @Test func theFootNamesTheCountAndTheCap() throws {
-    #expect(Rules.foot(try snapshot(hidden: fourKHidden)) == "3 versions over 10 GB are not listed")
+    // The count and the cap the filter used, never the profile's.
+    #expect(Rules.foot(try snapshot(hidden: fourKHidden), cap: 5 * gb) == .hidden("3 versions over 10 GB are not listed"))
+    #expect(Rules.foot(try snapshot(hidden: fourKHidden, showing: false), cap: nil)?.lists == true)
     let one = try snapshot(hidden: #"{"count": 1, "overBytes": 21474836480, "byQuality": {"uhd": 1, "fhd": 0, "hd": 0, "other": 0}, "direct": 0}"#)
-    #expect(Rules.foot(one) == "1 version over 20 GB is not listed")
-    #expect(Rules.foot(try snapshot()) == nil)
+    #expect(Rules.foot(one, cap: nil) == .hidden("1 version over 20 GB is not listed"))
+    // Nothing hidden (the core sends no largerHidden then; an older one may send a count of 0): no foot.
+    #expect(Rules.foot(try snapshot(), cap: 10 * gb) == nil)
     let none = try snapshot(hidden: #"{"count": 0, "overBytes": 10737418240, "byQuality": {"uhd": 0, "fhd": 0, "hd": 0, "other": 0}, "direct": 0}"#)
-    #expect(Rules.foot(none) == nil)
-    #expect(Rules.foot(nil) == nil)
+    #expect(Rules.foot(none, cap: 10 * gb) == nil)
+    #expect(Rules.foot(nil, cap: 10 * gb) == nil)
+}
+
+/// While `showLarger` lists them (the core lifts the filter, so largerHidden is nil), the foot names the profile's cap
+/// with Hide them, whose press sends false; Show them sends true.
+@Test func whileTheyAreListedTheFootIsHideThem() throws {
+    let listed = Rules.foot(try snapshot(showing: true), cap: 10 * gb)
+    #expect(listed == .listed("Versions over 10 GB are listed"))
+    #expect(listed?.lists == false)
+    #expect(Rules.foot(try snapshot(hidden: fourKHidden, showing: true), cap: 2 * gb)?.line == "Versions over 2 GB are listed")
+    // A cap not known yet: Hide them alone.
+    #expect(Rules.foot(try snapshot(showing: true), cap: nil) == .listed(nil))
+    #expect(Rules.Foot.hidden("x").lists && Rules.Foot.hidden("x").line == "x")
+    #expect(StreamChoice.words.page.larger.hide == "Hide them")
 }
 
 @Test func aRowIsSaidInFullWithPlaying() throws {
@@ -166,9 +184,15 @@ private let fourKHidden = #"{"count": 3, "overBytes": 10737418240, "byQuality": 
     #expect(!screen.contains("VersionsScreen(model: versions, heading: model.route.target.title"))
     // The page and the panel show the same foot, and Show them is the core's showLarger.
     let page = try String(contentsOf: app.appending(path: "Versions/VersionsScreen.swift"), encoding: .utf8)
-    #expect(page.contains("if let foot = VersionsPanelRules.foot(snapshot) {\n                LargerFoot(line: foot) { model.showLarger() }"))
+    #expect(page.contains("if let foot = VersionsPanelRules.foot(snapshot, cap: prefs?.snapshot?.streams.hideOverBytes) {\n                LargerFoot(foot: foot) { model.showLarger($0) }"))
+    #expect(page.contains(".onAppear { if prefs == nil { prefs = LiveRecord(\"settings\", core: core) } }"))
     let panel = try String(contentsOf: app.appending(path: "Versions/VersionsPanel.swift"), encoding: .utf8)
-    #expect(panel.contains("Button(words.page.larger.show) { model.showLarger() }"))
+    #expect(panel.contains("Button(lists ? words.page.larger.show : words.page.larger.hide) { model.showLarger(lists) }"))
+    #expect(panel.contains("largerButton(lists: foot.lists)"))
+    #expect(panel.contains("case .show: model.showLarger(foot?.lists ?? true)"))
+    #expect(panel.contains("private var foot: Rules.Foot? { Rules.foot(snapshot, cap: cap) }"))
+    #expect(screen.contains("cap: model.hideOverBytes, choose: { key in"))
+    #expect(panel.contains("Button(foot.lists ? words.show : words.hide) { showLarger(foot.lists) }"))
     #expect(panel.contains(".accessibilityLabel(Rules.spoken(row, playing: playing))"))
     #expect(panel.contains("return Button { choose(row.key) } label: {"))
 }
