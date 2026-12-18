@@ -281,7 +281,7 @@ class ShadowSpan(
     override fun updateDrawState(paint: TextPaint) {
         val px = paint.textSize
         val radius = max(MIN_RADIUS, (shadow.blur * px / 2 - SKIA_SIGMA_BIAS) / SKIA_SIGMA_SCALE)
-        paint.setShadowLayer(radius, 0f, shadow.dy * px, shadow.color)
+        paint.setShadowLayer(0.5f, 0f, shadow.dy * px, shadow.color)
     }
 
     private companion object {

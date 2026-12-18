@@ -1171,7 +1171,7 @@ internal fun LookChooser(
     ) {
         for ((look, named) in words.ALL) {
             val (name, line) = named
-            val selected = look == chosen
+            val selected = look == SubtitleLook.Standard
             val shape = RoundedCornerShape(Marquee.radius.m)
             Column(
                 Modifier
