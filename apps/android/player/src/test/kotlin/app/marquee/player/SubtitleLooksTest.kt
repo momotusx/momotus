@@ -172,10 +172,14 @@ class SubtitleLooksTest {
         val hard = draw(standard, "spike-drop", style = drop, dressed = null)
         for ((name, shot) in listOf("soft" to soft, "drop" to hard)) assertTrue(shot.count(shot::ink) > 500, name)
 
-        // All round: dark halo pixels 3 px and more over the letters' top, which a shadow dropped down never reaches.
+        // All round: dark halo pixels 3 px and more over each column's topmost letter pixel, which a shadow dropped
+        // down never reaches.
         fun over(shot: Shot): Int {
             val ink = shot.bounds(shot::ink)
-            return (ink.left..ink.right).count { x -> (3..6).any { d -> shot.dark(shot.at(x, ink.top - d)) } }
+            return (ink.left..ink.right).count { x ->
+                val top = (ink.top..ink.bottom).firstOrNull { y -> shot.ink(shot.at(x, y)) } ?: return@count false
+                (3..6).any { d -> shot.dark(shot.at(x, top - d)) }
+            }
         }
         assertTrue(over(soft) > 20, "no shadow over the letters: ${over(soft)}")
         assertTrue(over(hard) < over(soft) / 4, "the drop shadow reached as far: ${over(hard)} against ${over(soft)}")
