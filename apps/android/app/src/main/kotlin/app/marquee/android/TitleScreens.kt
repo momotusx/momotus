@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -322,6 +323,7 @@ private const val NOTE_MS = 2_000L
 fun VersionsScreen(
     route: Route.Versions,
     app: AppState,
+    session: CoreSession,
     form: Form,
     onPlay: (String) -> Unit,
     onAddSource: (() -> Unit)?,
@@ -334,6 +336,10 @@ fun VersionsScreen(
         keyFor(route.kind, route.id, route.videoId, route.title).copy(download = route.download)
     LaunchedEffect(key) { app.versions.use(key) }
     val view = app.versions.view(key)
+    // The profile's size cap, for the size filter's foot while it lists the larger versions.
+    val prefs = remember(session) { session.settings() }
+    DisposableEffect(prefs) { onDispose { prefs.close() } }
+    val hideCap = prefs.current()?.streams?.hideOverBytes
     // A download's pick is added with this view's subscription, and the page gives way to the title.
     val chosen: (String) -> Unit =
         if (route.download) {
@@ -351,9 +357,19 @@ fun VersionsScreen(
         key.episode?.let { "${route.title}, ${Format.episodeLabel(key.season ?: 0, it)}" } ?: route.title
     if (form == Form.Tv) {
         val focus = viewModel<VersionsFocus>(key = "versions:${route.videoId}").focus
-        TvVersions(heading, view, focus, onPlay, onAddSource, onBack, onUndo, held = held)
+        TvVersions(heading, view, focus, onPlay, onAddSource, onBack, onUndo, held = held, hideCap = hideCap)
     } else {
-        PhoneVersions(heading, view, chosen, onAddSource, onBack, onUndo, held = held, download = route.download)
+        PhoneVersions(
+            heading,
+            view,
+            chosen,
+            onAddSource,
+            onBack,
+            onUndo,
+            held = held,
+            download = route.download,
+            hideCap = hideCap,
+        )
     }
 }
 
