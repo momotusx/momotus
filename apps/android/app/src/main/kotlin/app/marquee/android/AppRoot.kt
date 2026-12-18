@@ -1076,6 +1076,7 @@ private fun AppNav(
                             VersionsScreen(
                                 route,
                                 app,
+                                session,
                                 form,
                                 onPlay = { key ->
                                     val next =

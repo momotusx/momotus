@@ -88,6 +88,7 @@ import app.marquee.player.PlaybackController.Stage
 import app.marquee.player.PlayerStatus
 import app.marquee.player.PlayerVideo
 import app.marquee.player.QuickShift
+import app.marquee.player.SHEET_SHARE
 import app.marquee.player.ScreenBrightness
 import app.marquee.player.Scrim
 import app.marquee.player.Scrubber
@@ -117,6 +118,7 @@ import app.marquee.player.stripLift
 import app.marquee.player.subtitlesDetail
 import app.marquee.player.subtitlesStillListing
 import app.marquee.player.upNextDue
+import app.marquee.player.uprightPhone
 import app.marquee.player.zapMissed
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.ceil
@@ -168,6 +170,8 @@ fun PhonePlayer(
     onSubtitlePosition: (Int) -> Unit = {},
     /** A zap (plans/zap.md 2.3): What is this?, Zap again and the dial; no Versions, Episodes or Choose another. */
     zap: ZapControls? = null,
+    /** The versions panel is open over the player: upright, the picture moves above it. */
+    versionsOpen: Boolean = false,
 ) {
     val stage = controller.stage
     // What is this?'s panel.
@@ -233,6 +237,10 @@ fun PhonePlayer(
     val playing by rememberUpdatedState(controller)
     val ended = stage == Stage.Ended
     val showControls = osd && live && !ended && !inPip && !opening
+    // Upright, the subtitle menu and the versions panel are bottom sheets: the picture moves above them, and the bar
+    // gives way to them (2.2, 2.3).
+    val sheet = uprightPhone() && !inPip && (strip == Strip.Subtitles || versionsOpen)
+    val bar = showControls && !sheet
     val next = controller.next
     // Cancel on Up Next stops the next episode from starting by itself, for this playback: the end card shows instead.
     var upNextCancelled by remember(controller) { mutableStateOf(false) }
@@ -386,18 +394,27 @@ fun PhonePlayer(
         val stripCover = if (strip == Strip.Audio) stripHeight + stripLift() else 0.dp
         PlayerVideo(
             controller.player,
-            Modifier.fillMaxSize(),
+            if (sheet) {
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(1f - SHEET_SHARE)
+            } else {
+                Modifier.fillMaxSize()
+            },
             controller.subtitleSize,
-            subtitleLift = if (showControls) controlsHeight + stripCover else 0.dp,
-            subtitleCeiling = if (showControls) maxOf(titleFoot, transportFoot) else 0.dp,
-            subtitleOver = if (showControls && strip == Strip.Audio) transportTop else 0.dp,
-            subtitleCorner = menuBox.takeIf { strip == Strip.Subtitles } ?: corner.takeIf { showSkip || showNextCard },
+            subtitleLift = if (bar) controlsHeight + stripCover else 0.dp,
+            subtitleCeiling = if (bar) maxOf(titleFoot, transportFoot) else 0.dp,
+            subtitleOver = if (bar && strip == Strip.Audio) transportTop else 0.dp,
+            subtitleCorner =
+                if (sheet) {
+                    null
+                } else {
+                    menuBox.takeIf { strip == Strip.Subtitles } ?: corner.takeIf { showSkip || showNextCard }
+                },
             addonCues = { controller.addonCues() }.takeIf { controller.addonOn },
             videoRatio = controller.videoRatio,
             secondCues = { controller.secondCues() }.takeIf { controller.secondOn },
             subtitleLayout = controller.subtitleLayout,
             secondOnPause = controller.secondOnPause,
-            subtitleTop = if (showControls) titleFoot else 0.dp,
+            subtitleTop = if (bar) titleFoot else 0.dp,
             subtitlePosition = controller.subtitlePosition,
             subtitleLook = controller.subtitleLook,
             tv = false,
@@ -615,7 +632,7 @@ fun PhonePlayer(
         }
 
         AnimatedVisibility(
-            visible = showControls,
+            visible = bar,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(),
             exit = fadeOut(),
@@ -698,11 +715,24 @@ fun PhonePlayer(
                                 picker = true
                             }.takeIf { controller.secondOffered },
                         modifier =
-                            Modifier
-                                .align(Alignment.BottomEnd)
-                                .then(placed)
-                                .onGloballyPositioned { menuBox = it.boundsInRoot() },
-                        maxHeight = window - controlsHeight - stripLift() - cardLift - MENU_TOP,
+                            if (sheet) {
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .windowInsetsPadding(WindowInsets.displayCutout)
+                                    .padding(8.dp)
+                                    .fillMaxWidth()
+                            } else {
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .then(placed)
+                                    .onGloballyPositioned { menuBox = it.boundsInRoot() }
+                            },
+                        maxHeight =
+                            if (sheet) {
+                                window * SHEET_SHARE - 16.dp
+                            } else {
+                                window - controlsHeight - stripLift() - cardLift - MENU_TOP
+                            },
                     )
                 }
 
@@ -723,7 +753,7 @@ fun PhonePlayer(
         // The transport in the middle of the screen, as on the iPhone and the web; the bar and the options
         // keep to the foot.
         AnimatedVisibility(
-            visible = showControls,
+            visible = bar,
             modifier = Modifier.align(Alignment.Center),
             enter = fadeIn(),
             exit = fadeOut(),

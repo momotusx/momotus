@@ -218,6 +218,8 @@ fun VersionsPanel(
     onPlay: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The profile's `streams.hideOverBytes`, for the foot while the larger versions are listed. */
+    hideCap: Long? = null,
 ) {
     val tv = Marquee.form == Form.Tv
     val snapshot = versions?.current()
@@ -232,21 +234,26 @@ fun VersionsPanel(
         onClose()
         onPlay(it)
     }
+    // Upright on a phone it is a sheet over the screen's lower half, the film above it.
+    val sheet = uprightPhone()
     BoxWithConstraints(modifier.fillMaxSize()) {
         val share = if (tv) TV_SHARE else PHONE_SHARE
-        // A tap on the film beside the panel closes it, and reaches nothing under it.
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxHeight()
-                .width(maxWidth * (1f - share))
-                .pointerInput(Unit) { detectTapGestures { onClose() } },
-        )
+        val film =
+            if (sheet) {
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(maxHeight * (1f - SHEET_SHARE))
+            } else {
+                Modifier.align(Alignment.CenterStart).fillMaxHeight().width(maxWidth * (1f - share))
+            }
+        val place =
+            if (sheet) {
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight * SHEET_SHARE)
+            } else {
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(maxWidth * share)
+            }
+        // A tap on the film beside (or above) the panel closes it, and reaches nothing under it.
+        Box(film.pointerInput(Unit) { detectTapGestures { onClose() } })
         Column(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .width(maxWidth * share)
+            place
                 .background(Marquee.colors.glassStrong)
                 // A remote's Back while the focus is in the panel: it closes, the player never sees it.
                 .onPreviewKeyEvent { e ->
@@ -257,7 +264,14 @@ fun VersionsPanel(
                 .testTag(VERSIONS_PANEL_TAG)
                 .padding(
                     start = if (tv) 28.dp else 18.dp,
-                    end = if (tv) 40.dp else Marquee.safe.side,
+                    end =
+                        if (tv) {
+                            40.dp
+                        } else if (sheet) {
+                            18.dp
+                        } else {
+                            Marquee.safe.side
+                        },
                     top = if (tv) 28.dp else 12.dp,
                 ),
             verticalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 8.dp),
@@ -281,7 +295,7 @@ fun VersionsPanel(
             failure?.let { MqText(it, role = TextRole.Callout, color = Marquee.colors.muted, maxLines = 2) }
             Header()
             val list = rememberLazyListState(rows.indexOfFirst { it.key == playing }.coerceAtLeast(0))
-            val larger = snapshot?.largerHidden?.takeIf { it.count > 0 }
+            val foot = StreamChoiceCopy.largerFoot(snapshot, hideCap)
             val emptied = emptiedLine(snapshot, filter)
             LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(rows, key = { _, row -> row.key }) { at, row ->
@@ -294,9 +308,9 @@ fun VersionsPanel(
                     )
                 }
                 if (emptied != null) {
-                    item(key = "emptied") { Foot(emptied, versions) }
-                } else if (larger != null) {
-                    item(key = "larger") { Foot(StreamChoiceCopy.largerFoot(larger.count, larger.overBytes), versions) }
+                    item(key = "emptied") { Foot(emptied, StreamChoiceCopy.LARGER_SHOW) { versions?.showLarger() } }
+                } else if (foot != null) {
+                    item(key = "larger") { Foot(foot.line, foot.button) { versions?.showLarger(!foot.hide) } }
                 }
             }
         }
@@ -473,18 +487,19 @@ private fun PanelRow(
     }
 }
 
-/** The size filter's line with Show them (2.3.6, 2.4.6), under the rows or in place of an emptied filter's. */
+/** The size filter's line with Show them or Hide them (2.3.6, 2.4.6), under the rows or in place of an emptied filter's. */
 @Composable
 private fun Foot(
     text: String,
-    versions: VersionsView?,
+    button: String,
+    onClick: () -> Unit,
 ) = Row(
     Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 8.dp),
     horizontalArrangement = Arrangement.spacedBy(Marquee.space.s),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     MqText(text, Modifier.weight(1f), role = TextRole.Callout, color = Marquee.colors.muted, maxLines = 2)
-    SecondaryButton(StreamChoiceCopy.LARGER_SHOW, { versions?.showLarger() })
+    SecondaryButton(button, onClick)
 }
 
 private fun tone(tone: VersionsCopy.Tone) =

@@ -16,6 +16,7 @@ import app.marquee.core.model.SubtitleLayout
 import app.marquee.core.model.SubtitleLook
 import app.marquee.core.model.VersionRow
 import app.marquee.core.model.VersionsConditions
+import app.marquee.core.model.VersionsSnapshot
 import java.util.Locale
 
 /**
@@ -278,6 +279,35 @@ object StreamChoiceCopy {
     val LARGER_EMPTIED = "The {quality} version is over {size}" to "All {n} {quality} versions are over {size}"
     const val LARGER_SHOW = "Show them"
 
+    /** While `showingLarger`: what the foot says instead, and its button (`showLarger` with show false). */
+    const val LARGER_SHOWING = "Versions over {size} are listed"
+    const val LARGER_HIDE = "Hide them"
+
+    /** "Versions over 10 GB are listed". */
+    fun largerShowing(overBytes: Long): String = LARGER_SHOWING.replace("{size}", Format.bytes(overBytes))
+
+    /** The size filter's foot under a versions list (2.4.6): its line, and whether its button hides the larger ones. */
+    data class LargerFoot(
+        val line: String,
+        val hide: Boolean,
+    ) {
+        val button get() = if (hide) LARGER_HIDE else LARGER_SHOW
+    }
+
+    /**
+     * What the foot says: what the filter left out with Show them, or while `showingLarger` that the larger ones are
+     * listed with Hide them ([cap] the profile's `streams.hideOverBytes`); null with nothing left out, or while
+     * listing them with the cap unknown.
+     */
+    fun largerFoot(
+        snapshot: VersionsSnapshot?,
+        cap: Long?,
+    ): LargerFoot? {
+        if (snapshot?.showingLarger == true) return cap?.let { LargerFoot(largerShowing(it), hide = true) }
+        val larger = snapshot?.largerHidden?.takeIf { it.count > 0 } ?: return null
+        return LargerFoot(largerFoot(larger.count, larger.overBytes), hide = false)
+    }
+
     /** "3 versions over 10 GB are not listed". */
     fun largerFoot(
         n: Int,
@@ -503,6 +533,9 @@ object StreamChoiceCopy {
                 SubtitleLook.Band to ("Black band" to "In the film's lower black band when it has one"),
                 SubtitleLook.Mono to ("Mono" to "A typewriter face in a tight dark block"),
             )
+
+        /** The cue every preview draws in each look over the still. */
+        const val SAMPLE = "Just admit it."
 
         /** The preview still's attribution, said in About beside the other licences. */
         const val CREDIT = "Picture: Tears of Steel, (CC) Blender Foundation, mango.blender.org, CC BY 3.0"
