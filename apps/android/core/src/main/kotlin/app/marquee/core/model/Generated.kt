@@ -796,6 +796,7 @@ enum class HideReason(
     LeavesApp("leavesApp"),
     NotForKids("notForKids"),
     NeedsDebrid("needsDebrid"),
+    OverCap("overCap"),
 
     /** A value from a newer core that this app does not know yet. */
     Unknown(""),
@@ -1037,6 +1038,18 @@ data class LanguageList(
     val noneFirst: Boolean,
     /** With no query, every language in directory order; with one, the matches, best first; empty when nothing matches. */
     val results: List<LanguageChoice> = emptyList(),
+)
+
+/** The versions the size filter hides, each counted once (the ranking's folding), with the cap they are over. */
+@Serializable
+data class LargerHidden(
+    val count: Int,
+    /** The cap in use, never the learned limit: the foot's "{n} versions over {size} are not listed". */
+    val overBytes: Long,
+    /** By the quality sections `sections` uses; they add up to `count`. */
+    val byQuality: QualityCounts,
+    /** Those of them a direct link plays: a kind, overlapping the quality counts, never added to them. */
+    val direct: Int,
 )
 
 /** One profile's last title (`profilesLastWatched`). */
@@ -1475,8 +1488,10 @@ data class Prefs(
     val subtitleSize: SubtitleSize = SubtitleSize.Medium,
     /** Where plain subtitles sit: their foot this many percent of the picture's height over the picture's foot (5 to 25; 8 is plans/dual-subtitles.md 11.3). Read clamped to that range. */
     val subtitlePosition: Int = 8,
-    /** What keeps subtitle text readable over the picture. */
+    /** What keeps subtitle text readable over the picture: the Style row's choice before the looks. The apps read `subtitle_look` instead. */
     val subtitleBackground: SubtitleBackground = SubtitleBackground.Box,
+    /** How subtitles look (plans/2026-12-18-subtitle-menu-versions-panel.md 2.1): never set, it reads from a `subtitle_background` the viewer picked (`look_of`), else `Standard`. */
+    val subtitleLook: SubtitleLook = SubtitleLook.Standard,
     /** The second subtitle line (plans/dual-subtitles.md 3.1): `"audio"` for the spoken language, else a language tag ("en", "pt-BR"); null for none. */
     val secondSubtitle: String? = null,
     /** How two subtitle lines draw. */
@@ -1540,6 +1555,15 @@ data class ProfilesSnapshot(
     val incognitoEnded: Boolean = false,
     /** First run's profile step was answered on this device (`finishProfileStep`; plans/first-screens.md 4.2): never synced, gone with the wipe. In Incognito, the host's. */
     val profileStepDone: Boolean = true,
+)
+
+/** A count per quality section. */
+@Serializable
+data class QualityCounts(
+    val uhd: Int,
+    val fhd: Int,
+    val hd: Int,
+    val other: Int,
 )
 
 @Serializable(with = QualityPref.Serializer::class)
@@ -1941,6 +1965,25 @@ enum class SourceClass(
     object Serializer : FallbackEnumSerializer<SourceClass>("SourceClass", SourceClass.entries, SourceClass::wire, Unknown)
 }
 
+/** A release's source family, as subtitles share timing (`fit::Family`): the apps name it "WEB", "BluRay", "DVD", "Screener", "Cam", "Telesync". */
+@Serializable(with = SourceFamily.Serializer::class)
+enum class SourceFamily(
+    val wire: String,
+) {
+    Web("web"),
+    Disc("disc"),
+    Dvd("dvd"),
+    Screener("screener"),
+    Cam("cam"),
+    Telesync("telesync"),
+
+    /** A value from a newer core that this app does not know yet. */
+    Unknown(""),
+    ;
+
+    object Serializer : FallbackEnumSerializer<SourceFamily>("SourceFamily", SourceFamily.entries, SourceFamily::wire, Unknown)
+}
+
 /** How a version plays, as the viewer groups them: through the torrent engine, through a streaming service, or from a plain link (plans/plugins-and-marketplace.md 4.1). */
 @Serializable(with = SourceKind.Serializer::class)
 enum class SourceKind(
@@ -2043,6 +2086,12 @@ data class StreamPrefs(
     val preferReady: Boolean,
     /** Learn from the user's picks (applied by the runtime). */
     val learn: Boolean,
+    /** Settings' File size row wrote `size_limit_bytes` (it writes this with it); first run and the old `quality` never do. */
+    val sizeChosen: Boolean = false,
+    /** Versions over `hide_over_bytes` are left out of the list, never a pinned one (2.4.3). */
+    val hideLarger: Boolean = true,
+    /** The cap `hide_larger` hides over (`hide_cap`), filled in by the core when it reads the preferences; null at Any size. Read only: a write of it is ignored. */
+    val hideOverBytes: Long? = null,
 )
 
 /** What sits behind or around subtitle text: a box (today's look), an outline, or a drop shadow. */
@@ -2075,6 +2124,31 @@ enum class SubtitleLayout(
     ;
 
     object Serializer : FallbackEnumSerializer<SubtitleLayout>("SubtitleLayout", SubtitleLayout.entries, SubtitleLayout::wire, Unknown)
+}
+
+/** A subtitle look (2.1.1): `Standard` the Netflix-like default (white Inter 700 with a soft black shadow, no box), `Classic` the boxed look before it, then the Settings choices A1 to A10 of the design page. */
+@Serializable(with = SubtitleLook.Serializer::class)
+enum class SubtitleLook(
+    val wire: String,
+) {
+    Standard("standard"),
+    Classic("classic"),
+    CleanEdge("cleanEdge"),
+    SoftBox("softBox"),
+    Bars("bars"),
+    Yellow("yellow"),
+    System("system"),
+    Large("large"),
+    Serif("serif"),
+    Glass("glass"),
+    Band("band"),
+    Mono("mono"),
+
+    /** A value from a newer core that this app does not know yet. */
+    Unknown(""),
+    ;
+
+    object Serializer : FallbackEnumSerializer<SubtitleLook>("SubtitleLook", SubtitleLook.entries, SubtitleLook::wire, Unknown)
 }
 
 @Serializable
@@ -2147,6 +2221,8 @@ data class SubtitleTrack(
     val fits: Boolean = false,
     /** OpenSubtitles says it was made for this very file (its hash): show "Matches this file". */
     val hashMatch: Boolean = false,
+    /** The track names a release of the playing file's source family (a WEB-DL's for a WEBRip): show "Same source, {family}" unless it is a hash match. Null when either family is not known, or they differ. */
+    val sameSource: SourceFamily? = null,
     /** The frame rate it was made for, set only when one of it and the playing file's is PAL (25) and the other is not: show "Made for 25 fps". */
     val madeForFps: Float? = null,
     /** The delay the track is drawn with, in ms (positive shows the text later): the one the viewer last set for this track on this version and video, else its automatic `timing`'s, else 0. The stepper starts there. */
@@ -2615,6 +2691,8 @@ data class VersionsSnapshot(
     val kinds: List<KindChip> = emptyList(),
     /** The kind `setKind` chose: `recommended`, `rows` and `sections` are then that kind's own pass, and `smaller` and `sharper` are null. */
     val selectedKind: SourceKind? = null,
+    /** What the size filter leaves out of the addons', the Archive's and the plugins' lists (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.4); null while no cap hides anything: the filter off, Any size, Show them, or a cap that would have left nothing. */
+    val largerHidden: LargerHidden? = null,
 )
 
 @Serializable

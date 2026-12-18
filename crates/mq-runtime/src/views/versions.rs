@@ -202,6 +202,48 @@ pub struct VersionsSnapshot {
     /// The kind `setKind` chose: `recommended`, `rows` and `sections` are
     /// then that kind's own pass, and `smaller` and `sharper` are null.
     pub selected_kind: Option<SourceKind>,
+    /// What the size filter leaves out of the addons', the Archive's and the
+    /// plugins' lists (plans/2026-12-18-subtitle-menu-versions-panel.md
+    /// 2.4.4); null while no cap hides anything: the filter off, Any size,
+    /// Show them, or a cap that would have left nothing.
+    pub larger_hidden: Option<LargerHidden>,
+}
+
+/// The versions the size filter hides, each counted once (the ranking's
+/// folding), with the cap they are over.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, export_to = "../../../apps/web/src/core/generated/")
+)]
+#[serde(rename_all = "camelCase")]
+pub struct LargerHidden {
+    pub count: u32,
+    /// The cap in use, never the learned limit: the foot's "{n} versions
+    /// over {size} are not listed".
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub over_bytes: u64,
+    /// By the quality sections `sections` uses; they add up to `count`.
+    pub by_quality: QualityCounts,
+    /// Those of them a direct link plays: a kind, overlapping the quality
+    /// counts, never added to them.
+    pub direct: u32,
+}
+
+/// A count per quality section.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, export_to = "../../../apps/web/src/core/generated/")
+)]
+#[serde(rename_all = "camelCase")]
+pub struct QualityCounts {
+    pub uhd: u32,
+    pub fhd: u32,
+    pub hd: u32,
+    pub other: u32,
 }
 
 /// A kind chip: the kind, the rows holding a source of it, and for debrid
@@ -484,6 +526,17 @@ struct State {
     /// The streaming accounts' stores: with exactly one, a debrid source
     /// that names no service resolves on it, which names the debrid chip.
     stores: Vec<mq_debrid::StoreId>,
+    /// Show them (`showLarger`): this view lists what the size filter
+    /// hides, through every rerank.
+    show_larger: bool,
+    /// The cap the lists are ranked with now: `Ranking::cap` unless Show
+    /// them lifted it or it would leave nothing (2.4.3).
+    cap: Option<u64>,
+    /// The version playing (its start confirmed, `PickHandle::ready`) and
+    /// the one picked and not yet started: the size filter never hides
+    /// either.
+    playing: Option<String>,
+    starting: Option<String>,
 }
 
 pub struct VersionsView {
@@ -568,6 +621,11 @@ impl PickHandle {
         let mut s = lock(&state);
         s.recommendation_failed = true;
         s.recommendation_starting = false;
+        // A start that failed pins nothing; the version playing before it
+        // stays pinned until another one starts.
+        if s.starting.as_deref() == Some(key) {
+            s.starting = None;
+        }
         relearn(&self.core, &mut s, Some(key));
         self.snapshot.set(render(&s));
     }
@@ -583,10 +641,24 @@ impl PickHandle {
         self.snapshot.set(render(&s));
     }
 
-    /// The picked row started playing.
-    pub fn ready(&self) {
-        if let (true, Some(state)) = (self.recommended, self.state.upgrade()) {
-            lock(&state).recommendation_starting = false;
+    /// Source `key` of the pick (its own, a failover, or the version a
+    /// failure moved on to) started playing: it is the version playing, which
+    /// the size filter never hides, in place of the one before.
+    pub fn ready(&self, key: &str) {
+        let Some(state) = self.state.upgrade() else {
+            return;
+        };
+        let mut s = lock(&state);
+        if self.recommended {
+            s.recommendation_starting = false;
+        }
+        let moved = s.playing.as_deref() != Some(key) || s.starting.is_some();
+        s.playing = Some(key.to_owned());
+        s.starting = None;
+        // Only a cap hides by the pins: without one nothing ranks again.
+        if let Some(ranking) = s.ranking.clone().filter(|r| moved && r.cap.is_some()) {
+            rerank(&mut s, &ranking);
+            self.snapshot.set(render(&s));
         }
     }
 
@@ -1068,6 +1140,13 @@ impl VersionsView {
             prefs: params.prefs.clone(),
             device_language: params.device_language.clone(),
         });
+        // The profile's own size, before learning moves it: learning ranks,
+        // it never hides (2.4.2).
+        let cap = params
+            .prefs
+            .hide_larger
+            .then(|| params.prefs.hide_cap())
+            .flatten();
         params.prefs = core.learned_prefs(params.prefs, screen);
         if params.last_binge_group.is_none() {
             let item_id =
@@ -1193,10 +1272,15 @@ impl VersionsView {
             kind_ranked: Ranked::default(),
             kind_pick: None,
             stores: core.debrid().map(|r| r.stores()).unwrap_or_default(),
+            show_larger: false,
+            cap: None,
+            playing: None,
+            starting: None,
         }));
         let snapshot = SharedObservable::new(render(&lock(&state)));
         let mut tasks = JoinSet::new();
         let ranking = Arc::new(Ranking {
+            cap,
             kids: verified.as_ref().map(|v| v.names.clone()),
             remembered: resumes(core, &item_id, &params.video_id),
             params,
@@ -1314,6 +1398,10 @@ impl VersionsView {
             kind_ranked: Ranked::default(),
             kind_pick: None,
             stores: Vec::new(),
+            show_larger: false,
+            cap: None,
+            playing: None,
+            starting: None,
         };
         Self {
             core: core.clone(),
@@ -1401,6 +1489,23 @@ impl VersionsView {
         match state.ranking.clone() {
             Some(ranking) => rank_kind(&mut state, &ranking),
             None => state.kind = None,
+        }
+        self.snapshot.set(render(&state));
+    }
+
+    /// Show them (`showLarger`, plans/2026-12-18-subtitle-menu-versions-panel.md
+    /// 2.4.5): this view lists what the size filter hides, or hides it again
+    /// (false), through every rerank; never stored. The pick freezes, as
+    /// for `setKind`, so the rows it brings never move it.
+    pub fn show_larger(&self, show: bool) {
+        let mut state = lock(&self.state);
+        if state.recommended.is_some() {
+            state.frozen = true;
+            maybe_prefetch(&self.core, &mut state, self.episode);
+        }
+        state.show_larger = show;
+        if let Some(ranking) = state.ranking.clone() {
+            rerank(&mut state, &ranking);
         }
         self.snapshot.set(render(&state));
     }
@@ -1505,6 +1610,8 @@ impl VersionsView {
         if recommended {
             s.recommendation_starting = true;
         }
+        // Pinned while it starts (2.4.3); `ready` or `failed` ends that.
+        s.starting = Some(key.to_owned());
         let l = &self.learning;
         // A pick under a kind chip was made among one kind only: it teaches
         // nothing.
@@ -1690,22 +1797,9 @@ async fn archive_pass(
     let mut s = lock(&state);
     s.archive = found;
     s.archive_pending = false;
-    rank_archive(&mut s, &ranking);
+    // Every list again: the size filter's fallback weighs them together.
+    rerank(&mut s, &ranking);
     snapshot.set(render(&s));
-}
-
-/// The Archive pass: its streams ranked alone, with the view's input.
-fn rank_archive(s: &mut State, ranking: &Ranking) {
-    let params = &ranking.params;
-    let input = RankInput {
-        caps: &params.caps,
-        prefs: &params.prefs,
-        target: &params.target,
-        last_binge_group: params.last_binge_group.as_deref(),
-        kids: ranking.kids.as_deref(),
-        conditions: &s.rank,
-    };
-    s.archive_ranked = rank(s.archive.clone(), &input);
 }
 
 /// The Nuvio providers' rows for this video (plans/plugins-and-marketplace.md
@@ -1803,20 +1897,6 @@ async fn plugin_wait(
 /// not passed, and no addon lists a row.
 fn plugins_may_pick(s: &State) -> bool {
     s.plugins_pending && !s.plugins_waited && s.ranked.rows.is_empty() && s.download.is_none()
-}
-
-/// The plugin pass: its streams ranked alone, with the view's input.
-fn rank_plugins(s: &mut State, ranking: &Ranking) {
-    let params = &ranking.params;
-    let input = RankInput {
-        caps: &params.caps,
-        prefs: &params.prefs,
-        target: &params.target,
-        last_binge_group: params.last_binge_group.as_deref(),
-        kids: ranking.kids.as_deref(),
-        conditions: &s.rank,
-    };
-    s.plugins_ranked = rank(s.plugins.clone(), &input);
 }
 
 /// A streaming account came, went or was replaced: the rows rank by the
@@ -2465,6 +2545,8 @@ fn blocked(s: &State, ranking: &Ranking, order: [BlockedReason; 2]) -> Option<Bl
         last_binge_group: params.last_binge_group.as_deref(),
         kids: ranking.kids.as_deref(),
         conditions: &c,
+        hide_over_bytes: None,
+        pins: &[],
     };
     let rows = rank(streams, &input)
         .rows
@@ -2509,6 +2591,9 @@ fn plays(caps: &DeviceCaps) -> Vec<mq_server::Format> {
 /// its meta.
 struct Ranking {
     params: VersionsParams,
+    /// The size filter's cap from the profile's own size, before learning
+    /// (2.4.2); None with the filter off or at Any size.
+    cap: Option<u64>,
     kids: Option<Vec<String>>,
     item_id: String,
     /// The release a Resume of this video plays: the title's remembered
@@ -2573,9 +2658,9 @@ fn sharper(rows: &[RankedRow], pick: &RankedRow, screen: u32) -> Option<String> 
         .map(|r| r.stream.key.clone())
 }
 
-/// A row's quality section (2f).
-fn section(r: &RankedRow) -> SectionQuality {
-    match r.stream.release.resolution.height() {
+/// A version's quality section (2f).
+fn section(st: &ParsedStream) -> SectionQuality {
+    match st.release.resolution.height() {
         0 => SectionQuality::Other,
         h if h >= 2000 => SectionQuality::Uhd,
         h if h >= 1000 => SectionQuality::Fhd,
@@ -2583,7 +2668,12 @@ fn section(r: &RankedRow) -> SectionQuality {
     }
 }
 
-fn input<'a>(ranking: &'a Ranking, conditions: &'a Conditions) -> RankInput<'a> {
+fn input<'a>(
+    ranking: &'a Ranking,
+    conditions: &'a Conditions,
+    cap: Option<u64>,
+    pins: &'a [String],
+) -> RankInput<'a> {
     let params = &ranking.params;
     RankInput {
         caps: &params.caps,
@@ -2592,14 +2682,52 @@ fn input<'a>(ranking: &'a Ranking, conditions: &'a Conditions) -> RankInput<'a> 
         last_binge_group: params.last_binge_group.as_deref(),
         kids: ranking.kids.as_deref(),
         conditions,
+        hide_over_bytes: cap,
+        pins,
     }
+}
+
+/// What the size filter never hides (2.4.3): the version playing and the
+/// one starting, the frozen pick, and the release a Resume plays; the binge
+/// group pins through `last_binge_group`.
+fn pins(s: &State, ranking: &Ranking) -> Vec<String> {
+    let frozen = (s.recommended.as_ref())
+        .filter(|_| s.frozen)
+        .map(|r| r.stream.key.clone());
+    [
+        s.playing.clone(),
+        s.starting.clone(),
+        frozen,
+        ranking.remembered.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The addons', the Archive's and the plugins' lists, each ranked alone
+/// with the view's input and the cap now.
+fn rank_lists(s: &mut State, ranking: &Ranking) {
+    let pins = pins(s, ranking);
+    s.ranked = rank(s.streams.clone(), &input(ranking, &s.rank, s.cap, &pins));
+    s.archive_ranked = rank(s.archive.clone(), &input(ranking, &s.rank, s.cap, &pins));
+    s.plugins_ranked = rank(s.plugins.clone(), &input(ranking, &s.rank, s.cap, &pins));
 }
 
 fn rerank(s: &mut State, ranking: &Ranking) {
     let params = &ranking.params;
-    s.ranked = rank(s.streams.clone(), &input(ranking, &s.rank));
-    rank_archive(s, ranking);
-    rank_plugins(s, ranking);
+    // The size filter hides only while the lists together keep a version
+    // (2.4.3): with nothing left its cap comes off every list at once, and
+    // goes back on at the next rerank that leaves one (a late Archive or
+    // plugin answer).
+    s.cap = ranking.cap.filter(|_| !s.show_larger);
+    rank_lists(s, ranking);
+    let lists = [&s.ranked, &s.archive_ranked, &s.plugins_ranked];
+    let over = |r: &&Ranked| r.hidden.iter().any(|h| h.reason == HideReason::OverCap);
+    if lists.iter().all(|r| r.rows.is_empty()) && lists.iter().any(over) {
+        s.cap = None;
+        rank_lists(s, ranking);
+    }
     if let Some(download) = &s.download {
         // The kept file stays the pick, whatever the addons list.
         s.recommended = Some(download.clone());
@@ -2653,6 +2781,8 @@ fn downloaded(core: &Core, s: &State, ranking: &Ranking) -> Option<RankedRow> {
         last_binge_group: params.last_binge_group.as_deref(),
         kids: ranking.kids.as_deref(),
         conditions: &s.rank,
+        hide_over_bytes: None,
+        pins: &[],
     };
     mq_streams::rank_kept(stream, &input)
 }
@@ -2701,7 +2831,8 @@ fn rank_kind(s: &mut State, ranking: &Ranking) {
         .filter(|st| kind_of(s, st) == k)
         .cloned()
         .collect();
-    s.kind_ranked = rank(streams, &input(ranking, &s.rank));
+    let pins = pins(s, ranking);
+    s.kind_ranked = rank(streams, &input(ranking, &s.rank, s.cap, &pins));
     let own_pass = (s.archive_ranked.rows.iter())
         .chain(&s.plugins_ranked.rows)
         .any(|r| holds_kind(s, r, k));
@@ -2826,7 +2957,10 @@ fn render(s: &State) -> VersionsSnapshot {
         // Inside a quality, the most peers first (the owner, 2026-11-14);
         // rows with no seeder count (a ready file, a link) after the
         // swarms, and ties in the core's order.
-        let mut rows: Vec<&&RankedRow> = listed.iter().filter(|r| section(r) == quality).collect();
+        let mut rows: Vec<&&RankedRow> = listed
+            .iter()
+            .filter(|r| section(&r.stream) == quality)
+            .collect();
         rows.sort_by_key(|r| std::cmp::Reverse(r.stream.seeders));
         VersionSection {
             quality,
@@ -2893,6 +3027,34 @@ fn render(s: &State) -> VersionsSnapshot {
         },
         kinds: kinds(s),
         selected_kind: s.kind,
+        larger_hidden: s.cap.map(|cap| larger_hidden(s, cap)),
+    }
+}
+
+/// The versions the cap hid in the three lists, once each.
+fn larger_hidden(s: &State, cap: u64) -> LargerHidden {
+    let hidden = (s.ranked.hidden.iter())
+        .chain(&s.archive_ranked.hidden)
+        .chain(&s.plugins_ranked.hidden)
+        .filter(|h| h.reason == HideReason::OverCap)
+        .map(|h| &h.stream);
+    let versions = mq_streams::versions(hidden);
+    let mut by_quality = QualityCounts::default();
+    for st in &versions {
+        *match section(st) {
+            SectionQuality::Uhd => &mut by_quality.uhd,
+            SectionQuality::Fhd => &mut by_quality.fhd,
+            SectionQuality::Hd => &mut by_quality.hd,
+            SectionQuality::Other => &mut by_quality.other,
+        } += 1;
+    }
+    LargerHidden {
+        count: versions.len() as u32,
+        over_bytes: cap,
+        by_quality,
+        direct: (versions.iter())
+            .filter(|st| kind_of(s, st) == SourceKind::Direct)
+            .count() as u32,
     }
 }
 
@@ -3275,6 +3437,8 @@ pub(crate) fn rank_for_tests(streams: Vec<ParsedStream>) -> Vec<RankedRow> {
         last_binge_group: None,
         kids: None,
         conditions: &conditions,
+        hide_over_bytes: None,
+        pins: &[],
     };
     rank(streams, &input).rows
 }
@@ -3387,6 +3551,7 @@ mod tests {
             torrent('b', 300, "Movie.2020.720p.WEBRip.x264-BETA"),
         ];
         let ranking = Arc::new(Ranking {
+            cap: None,
             params: film_params(),
             kids: None,
             item_id: "tt1".into(),
@@ -3401,6 +3566,7 @@ mod tests {
             .map(|r| r.stream.key.clone())
             .unwrap();
         let resumes = Arc::new(Ranking {
+            cap: None,
             params: film_params(),
             kids: None,
             item_id: "tt1".into(),
@@ -3433,6 +3599,7 @@ mod tests {
         let link =
             wire(r#"{"title":"Movie.2020.720p.WEB-DL.x264-L","url":"https://a.example/m.mkv"}"#);
         let ranking = Arc::new(Ranking {
+            cap: None,
             params: film_params(),
             kids: None,
             item_id: "tt1".into(),
@@ -3766,5 +3933,251 @@ mod tests {
         caps.containers.push("m3u8".into());
         let both = [mq_server::Format::Hls, mq_server::Format::Dash];
         assert_eq!(plays(&caps), both);
+    }
+
+    // The size filter (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4).
+
+    const CAP: u64 = 10 << 30;
+
+    /// A torrent of `gb` GB with `seeds` seeders.
+    fn sized(hash: char, seeds: u32, release: &str, gb: f64) -> ParsedStream {
+        let hash = hash.to_string().repeat(40);
+        wire(&format!(
+            r#"{{"title":"{release}\n👤 {seeds} 💾 {gb} GB","infoHash":"{hash}"}}"#
+        ))
+    }
+
+    fn capped(cap: Option<u64>, remembered: Option<String>) -> Arc<Ranking> {
+        Arc::new(Ranking {
+            cap,
+            params: film_params(),
+            kids: None,
+            item_id: "tt1".into(),
+            remembered,
+        })
+    }
+
+    /// A view with no task of its own, holding `streams`, ranked with the
+    /// 10 GB cap.
+    fn capped_view(core: &Core, streams: Vec<ParsedStream>) -> VersionsView {
+        let view = VersionsView::denied_view(core, &film_params());
+        {
+            let mut s = lock(&view.state);
+            s.rank.engine = true;
+            s.rank.free_bytes = Some(1 << 40);
+            s.streams = streams;
+            let ranking = capped(Some(CAP), None);
+            s.ranking = Some(ranking.clone());
+            rerank(&mut s, &ranking);
+            view.snapshot.set(render(&s));
+        }
+        view
+    }
+
+    fn key_of(view: &VersionsView, group: &str) -> String {
+        let s = lock(&view.state);
+        (s.streams.iter())
+            .find(|st| st.release.group.as_deref() == Some(group))
+            .map(|st| st.key.clone())
+            .unwrap()
+    }
+
+    fn listed(view: &VersionsView) -> Vec<String> {
+        let rows = view.snapshot().rows;
+        let mut groups: Vec<String> = rows.iter().map(|r| r.release_name.clone()).collect();
+        groups.sort();
+        groups
+    }
+
+    fn lists(view: &VersionsView, group: &str) -> bool {
+        listed(view)
+            .iter()
+            .any(|name| name.ends_with(&format!("-{group}")))
+    }
+
+    /// 2.4.3, 2.4.4: an eligible 1080p next to only oversized 4K versions:
+    /// the 4K section is empty, the 1080p one listed, and the snapshot
+    /// counts each hidden version once (two sources of one release are one),
+    /// by section, and those a direct link plays.
+    #[tokio::test]
+    async fn oversized_4k_leaves_its_section_empty_and_is_counted_once() {
+        let core = Core::temporary("p").unwrap();
+        let link = wire(
+            r#"{"title":"Movie.2020.2160p.WEB-DL.x265-LINK","url":"https://a.example/m.mkv","behaviorHints":{"videoSize":16106127360}}"#,
+        );
+        let view = capped_view(
+            &core,
+            vec![
+                sized('a', 400, "Movie.2020.2160p.BluRay.x265-BIG", 14.0),
+                sized('b', 90, "Movie.2020.2160p.BluRay.x265-BIG", 14.0),
+                sized('c', 300, "Movie.2020.1080p.BluRay.x264-FAT", 12.0),
+                sized('d', 300, "Movie.2020.1080p.WEBRip.x264-FIT", 3.0),
+                link,
+            ],
+        );
+        let snap = view.snapshot();
+        assert_eq!(listed(&view), ["Movie.2020.1080p.WEBRip.x264-FIT"]);
+        let sections: Vec<SectionQuality> = snap.sections.iter().map(|s| s.quality).collect();
+        assert_eq!(sections, [SectionQuality::Fhd], "4K is empty, 1080p listed");
+        assert_eq!(
+            snap.larger_hidden,
+            Some(LargerHidden {
+                count: 3,
+                over_bytes: CAP,
+                by_quality: QualityCounts {
+                    uhd: 2,
+                    fhd: 1,
+                    hd: 0,
+                    other: 0
+                },
+                direct: 1,
+            })
+        );
+        // `hidden` keeps counting sources, by their reason.
+        assert!(
+            snap.hidden
+                .by_reason
+                .iter()
+                .any(|(r, n)| *r == HideReason::OverCap && *n >= 3)
+        );
+    }
+
+    /// 2.4.5: Show them lists every hidden version, through every rerank,
+    /// until the view hides them again; the snapshot then says nothing is
+    /// left out.
+    #[tokio::test]
+    async fn show_them_lifts_the_cap_for_the_view_through_a_rerank() {
+        let core = Core::temporary("p").unwrap();
+        let view = capped_view(
+            &core,
+            vec![
+                sized('a', 400, "Movie.2020.2160p.BluRay.x265-BIG", 14.0),
+                sized('d', 300, "Movie.2020.1080p.WEBRip.x264-FIT", 3.0),
+            ],
+        );
+        assert!(!lists(&view, "BIG"));
+        view.show_larger(true);
+        assert!(lists(&view, "BIG") && lists(&view, "FIT"));
+        assert_eq!(view.snapshot().larger_hidden, None);
+        {
+            let mut s = lock(&view.state);
+            let ranking = s.ranking.clone().unwrap();
+            rerank(&mut s, &ranking);
+            view.snapshot.set(render(&s));
+        }
+        assert!(lists(&view, "BIG"), "kept across a rerank");
+        view.show_larger(false);
+        assert!(!lists(&view, "BIG"));
+        assert_eq!(view.snapshot().larger_hidden.map(|l| l.count), Some(1));
+    }
+
+    /// 2.4.3: the cap hides only while the lists together keep a version;
+    /// with nothing left it comes off, and it is back once an Archive row
+    /// lands, the frozen pick still listed and still the pick.
+    #[tokio::test]
+    async fn the_cap_comes_off_only_when_every_list_would_be_empty() {
+        let core = Core::temporary("p").unwrap();
+        let view = capped_view(
+            &core,
+            vec![
+                sized('a', 400, "Movie.2020.2160p.BluRay.x265-BIG", 14.0),
+                sized('c', 300, "Movie.2020.1080p.BluRay.x264-FAT", 12.0),
+            ],
+        );
+        assert!(
+            lists(&view, "BIG") && lists(&view, "FAT"),
+            "nothing else left"
+        );
+        assert_eq!(view.snapshot().larger_hidden, None);
+        view.freeze();
+        let pick = view.snapshot().recommended.unwrap().key;
+        let mut s = lock(&view.state);
+        s.archive = vec![wire(
+            r#"{"title":"Movie.2020.720p.WEB-DL.x264-ARC","url":"https://archive.example/m.mp4","behaviorHints":{"videoSize":1073741824}}"#,
+        )];
+        let ranking = s.ranking.clone().unwrap();
+        rerank(&mut s, &ranking);
+        let snap = render(&s);
+        drop(s);
+        assert_eq!(snap.archive.rows.len(), 1);
+        assert_eq!(snap.recommended.map(|r| r.key), Some(pick.clone()));
+        let keys: Vec<&str> = snap.rows.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [pick.as_str()],
+            "the frozen pick stays, the rest is hidden"
+        );
+        assert_eq!(snap.larger_hidden.map(|l| l.count), Some(1));
+    }
+
+    /// 2.4.3: what plays never leaves the list. A pick pins while it starts
+    /// and, once started, as the version playing, its other sources too
+    /// (a failover that started pins its release); a start that fails pins
+    /// nothing; a switch that started replaces the version before it.
+    #[tokio::test]
+    async fn the_playing_version_stays_through_a_failure_a_failover_and_a_switch() {
+        let core = Core::temporary("p").unwrap();
+        let view = capped_view(
+            &core,
+            vec![
+                sized('a', 400, "Movie.2020.2160p.BluRay.x265-BIG", 14.0),
+                sized('b', 90, "Movie.2020.2160p.BluRay.x265-BIG", 14.0),
+                sized('c', 300, "Movie.2020.1080p.BluRay.x264-FAT", 12.0),
+                sized('e', 200, "Movie.2020.2160p.WEB-DL.x265-HUGE", 30.0),
+                sized('d', 300, "Movie.2020.1080p.WEBRip.x264-FIT", 3.0),
+            ],
+        );
+        let big_b = "b".repeat(40);
+        let fat = key_of(&view, "FAT");
+        let huge = key_of(&view, "HUGE");
+        assert!(!lists(&view, "BIG"));
+        // Picked from Show them: it stays while it starts.
+        view.show_larger(true);
+        let first = view.pick(&key_of(&view, "BIG"));
+        view.show_larger(false);
+        assert!(lists(&view, "BIG"), "starting");
+        // Its own source failed, the failover of the same release started.
+        assert!(first.candidates.iter().any(|c| c.key.contains(&big_b)));
+        first.handle.failed(&first.candidates[0].key);
+        assert!(!lists(&view, "BIG"), "a failed start pins nothing");
+        let failover = first
+            .candidates
+            .iter()
+            .find(|c| c.key.contains(&big_b))
+            .unwrap();
+        first.handle.ready(&failover.key);
+        assert!(lists(&view, "BIG"), "playing, through its other source");
+        // A switch that fails leaves what plays.
+        view.show_larger(true);
+        let switch = view.pick(&fat);
+        view.show_larger(false);
+        assert!(lists(&view, "BIG") && lists(&view, "FAT"));
+        switch.handle.failed(&fat);
+        assert!(lists(&view, "BIG") && !lists(&view, "FAT"));
+        // One that starts takes the place of the version before it.
+        view.show_larger(true);
+        let switch = view.pick(&huge);
+        view.show_larger(false);
+        switch.handle.ready(&huge);
+        assert!(lists(&view, "HUGE") && !lists(&view, "BIG"));
+    }
+
+    /// 2.4.3: the release a Resume plays is pinned.
+    #[tokio::test]
+    async fn the_release_a_resume_plays_is_pinned() {
+        let core = Core::temporary("p").unwrap();
+        let view = capped_view(
+            &core,
+            vec![
+                sized('a', 400, "Movie.2020.2160p.BluRay.x265-BIG", 14.0),
+                sized('d', 300, "Movie.2020.1080p.WEBRip.x264-FIT", 3.0),
+            ],
+        );
+        let big = key_of(&view, "BIG");
+        let mut s = lock(&view.state);
+        rerank(&mut s, &capped(Some(CAP), Some(big)));
+        let snap = render(&s);
+        drop(s);
+        assert_eq!(snap.rows.len(), 2, "{:?}", snap.rows);
     }
 }

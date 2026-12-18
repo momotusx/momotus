@@ -302,6 +302,37 @@ pub struct NextEpisode {
     pub thumbnail: Option<String>,
 }
 
+/// A release's source family, as subtitles share timing (`fit::Family`):
+/// the apps name it "WEB", "BluRay", "DVD", "Screener", "Cam", "Telesync".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, export_to = "../../../apps/web/src/core/generated/")
+)]
+#[serde(rename_all = "camelCase")]
+pub enum SourceFamily {
+    Web,
+    Disc,
+    Dvd,
+    Screener,
+    Cam,
+    Telesync,
+}
+
+impl From<fit::Family> for SourceFamily {
+    fn from(family: fit::Family) -> Self {
+        match family {
+            fit::Family::Web => Self::Web,
+            fit::Family::Disc => Self::Disc,
+            fit::Family::Dvd => Self::Dvd,
+            fit::Family::Screener => Self::Screener,
+            fit::Family::Cam => Self::Cam,
+            fit::Family::Telesync => Self::Telesync,
+        }
+    }
+}
+
 /// The automatic timing of a subtitle track: its times map onto the playing
 /// file's at `t * ratio + offsetMs` (plans/2026-12-08-subtitle-auto-timing.md).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -357,6 +388,10 @@ pub struct SubtitleTrack {
     /// OpenSubtitles says it was made for this very file (its hash): show
     /// "Matches this file".
     pub hash_match: bool,
+    /// The track names a release of the playing file's source family (a
+    /// WEB-DL's for a WEBRip): show "Same source, {family}" unless it is a
+    /// hash match. Null when either family is not known, or they differ.
+    pub same_source: Option<SourceFamily>,
     /// The frame rate it was made for, set only when one of it and the
     /// playing file's is PAL (25) and the other is not: show "Made for 25
     /// fps".
@@ -438,6 +473,7 @@ impl SubtitleTrack {
             hearing_impaired: marked,
             fits: false,
             hash_match: false,
+            same_source: None,
             made_for_fps: None,
             delay_ms: 0,
             ratio: 1.0,
@@ -4071,7 +4107,7 @@ async fn resolve_next(
                         .map(|torrent| core.downloads().streaming(torrent.as_deref()));
                     let proven = s.dead.reached();
                     if let Some(pick) = &s.pick {
-                        pick.ready();
+                        pick.ready(&stream.key);
                     }
                     clear_segments(&mut s);
                     s.snapshot.phase = PlaybackPhase::Ready;
@@ -7987,6 +8023,9 @@ fn reorder(s: &mut State, preferred: &[String]) {
         };
         t.fits = fit::same_group(&t.made.text, playing.group);
         t.hash_match = t.made.hash;
+        t.same_source = (t.made.family)
+            .filter(|f| Some(*f) == fit::family(playing.source))
+            .map(SourceFamily::from);
         (t.ratio, t.delay_ms) = applied(delay, t);
         t.made_for_fps = fit::misses(&t.made(), &playing)
             .rate
@@ -11750,6 +11789,39 @@ mod subtitle_order_tests {
     }
 
     const V3: &str = OPENSUBTITLES;
+
+    /// Plans/2026-12-18-subtitle-menu-versions-panel.md 2.5: a file made for
+    /// a release of the playing one's source family says so (WEB-DL and
+    /// WEBRip are one, BluRay and BDRip another); HDTV and an unstated
+    /// source say nothing.
+    #[test]
+    fn a_subtitle_of_the_same_source_family_says_so() {
+        let same = |playing: &str, file: &str| {
+            let mut s = State::new(Vec::new(), None);
+            s.playing = OwnedPlaying::of(&mq_relparse::parse(playing));
+            s.snapshot.subtitles.push(row(V3, 1, file, None, "h"));
+            reorder(&mut s, &["en".to_owned()]);
+            s.snapshot.subtitles[0].same_source
+        };
+        let web = "Film.2020.1080p.WEB-DL.x264-FLUX";
+        assert_eq!(
+            same(web, "Film.2020.720p.WEBRip.x264-OTHER.srt"),
+            Some(SourceFamily::Web)
+        );
+        let disc = "Film.2020.1080p.BluRay.x264-GRP";
+        assert_eq!(
+            same(disc, "Film.2020.720p.BDRip.x264-OTHER.srt"),
+            Some(SourceFamily::Disc)
+        );
+        assert_eq!(same(web, "Film.2020.720p.BluRay.x264-OTHER.srt"), None);
+        let tv = "Film.2020.720p.HDTV.x264-GRP";
+        assert_eq!(same(tv, "Film.2020.720p.HDTV.x264-OTHER.srt"), None);
+        assert_eq!(
+            same("Film.2020.1080p.x264-GRP", "Film.2020.1080p.x264-OTHER.srt"),
+            None
+        );
+        assert_eq!(same(web, "Film.2020.srt"), None);
+    }
 
     /// OpenSubtitles marks a forced file in its name, not in the flag: the
     /// word counts on its own, not inside another.

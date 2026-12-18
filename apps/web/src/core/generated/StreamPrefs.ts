@@ -46,4 +46,20 @@ preferReady: boolean,
 /**
  * Learn from the user's picks (applied by the runtime).
  */
-learn: boolean, };
+learn: boolean, 
+/**
+ * Settings' File size row wrote `size_limit_bytes` (it writes this
+ * with it); first run and the old `quality` never do.
+ */
+sizeChosen: boolean, 
+/**
+ * Versions over `hide_over_bytes` are left out of the list, never
+ * a pinned one (2.4.3).
+ */
+hideLarger: boolean, 
+/**
+ * The cap `hide_larger` hides over (`hide_cap`), filled in by the
+ * core when it reads the preferences; null at Any size. Read only: a
+ * write of it is ignored.
+ */
+hideOverBytes: number | null, };

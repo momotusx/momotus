@@ -56,6 +56,13 @@ class StreamChoiceSettings(
         ops.setPrefs(JsonObject(mapOf("streams" to JsonObject(mapOf(field to json(value))))))
     }
 
+    /** The File size row: the size, and that Settings chose it, which the size filter's cap follows. */
+    fun setSize(bytes: Long?) =
+        write {
+            val streams = mapOf("sizeLimitBytes" to json(bytes), "sizeChosen" to JsonPrimitive(true))
+            ops.setPrefs(JsonObject(mapOf("streams" to JsonObject(streams))))
+        }
+
     /** The first run's question (4.5): the answer's two fields in one write, then [then]. */
     fun answer(
         a: StreamChoiceCopy.Answer,
