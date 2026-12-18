@@ -90,7 +90,19 @@ class TvHomeHoldTest {
     private fun tile(
         id: String,
         name: String,
-    ) = Tile(id = id, kind = "series", name = name, posterShape = "poster", releaseInfo = "S1:E2 · 36 min left")
+        video: String? = null,
+    ) = Tile(
+        id = id,
+        kind = "series",
+        name = name,
+        posterShape = "poster",
+        releaseInfo = "S1:E2 · 36 min left",
+        progress = 0.4f.takeIf { video != null },
+        videoId = video,
+    )
+
+    private val opened = mutableListOf<Tile>()
+    private val played = mutableListOf<Tile>()
 
     private val removed = mutableListOf<Tile>()
 
@@ -120,7 +132,7 @@ class TvHomeHoldTest {
                         "Continue Watching",
                         "",
                         RowState.Ready,
-                        listOf(tile("tt1", "Severance"), tile("tt3", "Dark")),
+                        listOf(tile("tt1", "Severance", "tt1:1:2"), tile("tt3", "Dark", "tt3:1:1")),
                     ),
                     popular
                         ?: HomeRow(
@@ -162,8 +174,8 @@ class TvHomeHoldTest {
                     TvHome(
                         home,
                         TvHomeState(),
-                        onOpen = {},
-                        onPlay = {},
+                        onOpen = { opened += it },
+                        onPlay = { played += it },
                         onSetup = {},
                         onAddons = {},
                         removal = removal,
@@ -226,6 +238,24 @@ class TvHomeHoldTest {
         waitFor("the title comes back with the focus") { focused(hasContentDescription("Severance")) }
         Thread.sleep(1_000)
         compose.runOnIdle { assertEquals(emptyList(), removed.map { it.id }) }
+    }
+
+    @Test
+    fun `a Continue Watching tile plays, its hold menu's Details opens the title, another row's tile opens it`() {
+        show()
+        compose.onNodeWithContentDescription("Severance").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(listOf("tt1:1:2"), played.map { it.videoId })
+            assertEquals(emptyList(), opened.map { it.id })
+        }
+        compose.onNodeWithContentDescription("Severance").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithText(TileCopy.DETAILS).performClick()
+        compose.runOnIdle { assertEquals(listOf("tt1"), opened.map { it.id }) }
+        compose.onNodeWithContentDescription("Andor").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(listOf("tt1", "tt2"), opened.map { it.id })
+            assertEquals(1, played.size)
+        }
     }
 
     @Test

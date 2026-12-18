@@ -210,3 +210,31 @@ private struct Refused: LocalizedError { var errorDescription: String? { "timed 
     let model = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player/PlayerModel.swift"), encoding: .utf8)
     #expect(try body(of: "init(route: PlayRoute, versions: VersionsModel?, core: CoreClient, zap: ZapOrigin? = nil)", in: model).contains("ContinueRemoval.played(itemId: route.target.itemId)"))
 }
+
+// Continue Watching plays at once (the owner, 2026-12-18): a card with a video plays it where the core saved it, the
+// name under it (off TV) or its menu's Details (TV) opens the title page; a tile with no video still opens its page.
+@Test func aContinueCardPlaysItsVideoAndItsNameOpensTheTitle() throws {
+    func tile(video: String?, progress: Double?) -> Tile {
+        Tile(
+            id: "tt9", kind: "series", name: "Carrie", poster: "p", posterFallback: nil, background: nil, logo: nil, posterShape: "poster",
+            releaseInfo: "S2:E3 · 36 min left", progress: progress, videoId: video, rating: nil, ratings: nil)
+    }
+    let resume = try #require(tile(video: "tt9:2:3", progress: 0.4).playTarget)
+    #expect(resume == PlayTargetInfo(kind: "series", itemId: "tt9", videoId: "tt9:2:3", title: "Carrie", poster: "p", resumeMs: nil))
+    #expect((resume.season, resume.episode) == (2, 3))
+    #expect(tile(video: "tt9:2:3", progress: 0.4).playVerb == "Resume")
+    #expect(tile(video: "tt9:2:4", progress: nil).playVerb == "Play")
+    #expect(tile(video: nil, progress: nil).playTarget == nil)
+
+    let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee")
+    func source(_ path: String) throws -> String { try String(contentsOf: app.appending(path: path), encoding: .utf8) }
+    // Home hands its rows the hero's way to play.
+    #expect(try source("Home/HomeScreen.swift").contains("removal: model.removal, play: start)"))
+    let row = try source("Home/RowView.swift")
+    #expect(row.contains("Button { play(target) } label: { ContinueCard(tile: tile, verb: tile.playVerb) }"))
+    #expect(row.contains("ContinueCard(tile: tile, play: { play(target) })"))
+    #expect(row.contains(#"Button("Details", glyph: "info") { openTitle(TitleRoute(tile)) }"#))
+    let card = try source("Home/ContinueCard.swift")
+    #expect(card.contains("Button(action: play) { art }"))
+    #expect(card.contains("NavigationLink(value: TitleRoute(tile))"))
+}

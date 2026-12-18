@@ -72,7 +72,19 @@ class PhoneHomeHoldTest {
     private fun tile(
         id: String,
         name: String,
-    ) = Tile(id = id, kind = "series", name = name, posterShape = "poster", releaseInfo = "S1:E2 · 36 min left")
+        video: String? = null,
+    ) = Tile(
+        id = id,
+        kind = "series",
+        name = name,
+        posterShape = "poster",
+        releaseInfo = "S1:E2 · 36 min left",
+        progress = 0.4f.takeIf { video != null },
+        videoId = video,
+    )
+
+    private val opened = mutableListOf<Tile>()
+    private val played = mutableListOf<Tile>()
 
     private val removed = mutableListOf<Tile>()
 
@@ -94,7 +106,7 @@ class PhoneHomeHoldTest {
                         "Continue Watching",
                         "",
                         RowState.Ready,
-                        listOf(tile("tt1", "Severance")),
+                        listOf(tile("tt1", "Severance", "tt1:1:2")),
                     ),
                     popular
                         ?: HomeRow(
@@ -121,7 +133,14 @@ class PhoneHomeHoldTest {
         val home = HomeView(client, scope)
         compose.setContent {
             MarqueeTheme(Form.Phone) {
-                PhoneHome(home, onOpen = {}, onPlay = {}, onSetup = {}, onAddons = {}, onRemove = { removed += it })
+                PhoneHome(
+                    home,
+                    onOpen = { opened += it },
+                    onPlay = { played += it },
+                    onSetup = {},
+                    onAddons = {},
+                    onRemove = { removed += it },
+                )
             }
         }
         compose.waitForIdle()
@@ -141,6 +160,23 @@ class PhoneHomeHoldTest {
         compose.onNodeWithContentDescription("Severance").performSemanticsAction(SemanticsActions.OnLongClick)
         compose.onNodeWithText(TileCopy.REMOVE_CONTINUE).performClick()
         compose.runOnIdle { assertEquals(listOf("tt1"), removed.map { it.id }) }
+    }
+
+    @Test
+    fun `a Continue Watching tile plays, its name opens the title, another row's tile opens its title`() {
+        show()
+        compose.onNodeWithContentDescription("Severance").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(listOf("tt1:1:2"), played.map { it.videoId })
+            assertEquals(emptyList(), opened.map { it.id })
+        }
+        compose.onNodeWithContentDescription("Details for Severance").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(listOf("tt1"), opened.map { it.id }) }
+        compose.onNodeWithContentDescription("Andor").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(listOf("tt1", "tt2"), opened.map { it.id })
+            assertEquals(1, played.size)
+        }
     }
 
     @Test

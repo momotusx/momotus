@@ -528,7 +528,7 @@ for (const form of ["tv", "desktop", "phone"] as const) {
     }
     // A title, then its Versions, each naming nothing; the phone's page starts at its top.
     await go(page, "/");
-    const tile = page.locator(".row a.tile[data-route]").first();
+    const tile = page.locator('.row a.tile[data-route^="/title/"]').first();
     await expect(tile).toBeVisible({ timeout: 30_000 });
     if (form === "phone") {
       await page.evaluate(() => window.scrollTo(0, 600));

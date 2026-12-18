@@ -172,8 +172,11 @@ test("TV without native inert: a second OK right after opening a title opens not
   const focused = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.f ?? "");
   await page.goto("/?form=tv");
   await expect.poll(focused, { timeout: 30_000 }).toBe("hero:play");
+  // A catalog's tile: Continue Watching's plays on OK.
   await page.keyboard.press("ArrowDown");
   await expect.poll(focused).toMatch(/^tile:/);
+  if ((await focused()).startsWith("tile:home:continue-watching:")) await page.keyboard.press("ArrowDown");
+  await expect.poll(focused).toMatch(/^tile:home:(?!continue-watching:)/);
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/title\//);

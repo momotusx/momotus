@@ -174,7 +174,7 @@ struct HomeScreen: View {
             // The card sits under Continue Watching, or first without it.
             if !model.rows.contains(where: { $0.rowId == continueRow }) { offerCard }
             ForEach(model.rows, id: \.rowId) { row in
-                RowView(row: row, retry: { model.retry(row) }, startScope: start == .row(row.rowId) ? startScopeID : nil, removal: model.removal)
+                RowView(row: row, retry: { model.retry(row) }, startScope: start == .row(row.rowId) ? startScopeID : nil, removal: model.removal, play: start)
                 if row.rowId == continueRow { offerCard }
             }
             if model.needsSetup { setup.padding(.horizontal, metrics.gutter) }
@@ -186,7 +186,11 @@ struct HomeScreen: View {
     private func playHero(_ hero: Hero) {
         guard let play = hero.play else { return }
         let tile = hero.tile
-        let target = PlayTargetInfo(kind: tile.kind, itemId: tile.id, videoId: play.videoId, title: tile.name, poster: tile.plainPoster, resumeMs: play.resumeMs)
+        start(PlayTargetInfo(kind: tile.kind, itemId: tile.id, videoId: play.videoId, title: tile.name, poster: tile.plainPoster, resumeMs: play.resumeMs))
+    }
+
+    /// The hero's Play and a Continue Watching card's: the player at once, or Versions with why nothing plays.
+    private func start(_ target: PlayTargetInfo) {
         let versions = heroVersions?.target == target ? heroVersions! : VersionsModel(target: target, core: core)
         versions.start()
         heroVersions = versions

@@ -5,20 +5,42 @@ import SwiftUI
 /// Apple's white progress line, then the name and the core's caption under it.
 struct ContinueCard: View {
     let tile: Tile
+    /// Off TV, a card that plays: the art plays and the name under it opens the title page, two targets. Nil is one
+    /// target (a link, or TV's button), its caller's.
+    var play: (() -> Void)?
+    /// What the card's one target says when it plays (TV), "Resume" or "Play" before the title.
+    var verb: String?
     @Environment(\.metrics) private var metrics
 
     var body: some View {
-        VStack(alignment: .leading, spacing: metrics.wide ? 10 : 6) {
-            ArtImage(url: tile.background ?? tile.plainPoster, maxPixels: ArtSize.backdrop / 2, fallback: tile.name, alignment: tile.background == nil ? .top : .center)
-                .overlay(alignment: .bottom) {
-                    if let progress = tile.progress { EdgeProgress(value: progress) }
+        if let play {
+            VStack(alignment: .leading, spacing: metrics.wide ? 10 : 6) {
+                Button(action: play) { art }
+                    .buttonStyle(CardButtonStyle())
+                    .accessibilityLabel("\(tile.playVerb) \(tile.name), \(spokenCodes(caption))")
+                NavigationLink(value: TitleRoute(tile)) {
+                    CardCaption(name: tile.name, info: caption).frame(width: size.width).contentShape(Rectangle())
                 }
-                .frame(width: size.width, height: size.height)
-                .cardArt(radius: radius)
-            CardCaption(name: tile.name, info: caption).frame(width: size.width)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Details for \(tile.name)")
+            }
+        } else {
+            VStack(alignment: .leading, spacing: metrics.wide ? 10 : 6) {
+                art
+                CardCaption(name: tile.name, info: caption).frame(width: size.width)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel([verb, "\(tile.name), \(spokenCodes(caption))"].compactMap { $0 }.joined(separator: " "))
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(tile.name), \(spokenCodes(caption))")
+    }
+
+    private var art: some View {
+        ArtImage(url: tile.background ?? tile.plainPoster, maxPixels: ArtSize.backdrop / 2, fallback: tile.name, alignment: tile.background == nil ? .top : .center)
+            .overlay(alignment: .bottom) {
+                if let progress = tile.progress { EdgeProgress(value: progress) }
+            }
+            .frame(width: size.width, height: size.height)
+            .cardArt(radius: radius)
     }
 
     /// 16:9 lockups: TV's 410, tv.apple.com's 256 on the Mac, the iPhone's 239.

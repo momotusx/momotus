@@ -824,6 +824,17 @@ struct PlayTargetInfo: Hashable, Sendable {
     }
 }
 
+extension Tile {
+    /// What a Continue Watching or Next Up card plays: its video, where the core saved it (the player reads the
+    /// position from the core, as the title page's Resume does). Nil for a tile with no video.
+    var playTarget: PlayTargetInfo? {
+        videoId.map { PlayTargetInfo(kind: kind, itemId: id, videoId: $0, title: name, poster: plainPoster, resumeMs: nil) }
+    }
+
+    /// The word a playing card says before its title: Resume part way through, Play for Next Up.
+    var playVerb: String { progress == nil ? "Play" : "Resume" }
+}
+
 /// Opens a playback view for one version.
 struct PlayRoute: Hashable, Identifiable {
     let versionsSub: UInt64

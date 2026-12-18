@@ -164,6 +164,11 @@
 .tile-slot:hover .tile-x, .tile-slot:focus-within .tile-x { opacity: 1; }
 .tile-x:focus-visible { outline: var(--focus-ring) solid var(--key); outline-offset: 2px; }
 @media (hover: none) { .tile-x { opacity: 1; } }
+/* Continue Watching off TV: the still plays, the name opens the title page. This link lies over the caption (under the
+ * art, its top set from the art's height), so the tile keeps one layout; its name underlines as a link's does. */
+.tile-name { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; border-radius: var(--radius-s, 6px); }
+.tile-name:focus-visible { outline: var(--focus-ring) solid var(--key); outline-offset: 2px; }
+@media (hover: hover) { .tile-slot:has(.tile-name:hover) .cap b { text-decoration: underline; } }
 /* The box is 48 x 48 at the still's corner (a hit area from a pseudo-element did not hold: the row clips it and QA measured the
  * box); the 32 px disc is drawn inside it, 6 px from the corner, the X centered on it (the padding is the 4 px the disc sits off). */
 [data-form="phone"] .tile-x { opacity: 1; top: 0; right: 0; width: 48px; height: 48px; padding: 0 4px 4px 0; box-sizing: border-box;
