@@ -4,21 +4,24 @@ import android.text.Layout
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.text.Cue
 import androidx.media3.ui.SubtitleView
@@ -39,8 +42,9 @@ fun LookPreview(
     val context = LocalContext.current
     val typeface = remember(look.font) { look.typeface(context) }
     val style = remember(look, typeface) { look.captionStyle(typeface) }
-    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(STILL_RATIO)) {
-        val px = with(LocalDensity.current) { maxWidth.toPx() to maxHeight.toPx() }
+    // Its size as laid out, for the cues' fit; no subcomposition, so a grid may ask its height first.
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    Box(modifier.fillMaxWidth().aspectRatio(STILL_RATIO).onSizeChanged { size = it }) {
         Image(
             painterResource(R.drawable.subtitle_look_still),
             contentDescription = null,
@@ -74,7 +78,18 @@ fun LookPreview(
             update = {
                 it.setStyle(style)
                 it.setFractionalTextSize(frame.text)
-                it.setCues(fitted(listOf(wrapLines(cue, look.limit)), frame, style, px.first, px.second, look))
+                if (size.height > 0) {
+                    it.setCues(
+                        fitted(
+                            listOf(wrapLines(cue, look.limit)),
+                            frame,
+                            style,
+                            size.width.toFloat(),
+                            size.height.toFloat(),
+                            look,
+                        ),
+                    )
+                }
             },
             modifier = Modifier.fillMaxSize(),
         )
