@@ -415,6 +415,49 @@ for (const form of ["desktop", "phone"] as const) {
   });
 }
 
+// plans/2026-12-18-subtitle-menu-versions-panel.md 2.6: Subtitle look, twelve tiles each drawing its look on the same
+// still, written to the profile at once.
+for (const form of ["tv", "desktop", "phone"] as const) {
+  test(`${form}: Subtitle look lists the twelve looks with a preview each, the default first, and a pick writes subtitleLook`, async ({ browser }) => {
+    const c = new Client(`ws://127.0.0.1:${PORTS.bridge}/ws`);
+    const was = (await prefsNow(c)).subtitleLook;
+    await c.req("setPrefs", { patch: { subtitleLook: "standard" } });
+    const { context, page } = await open(browser, form);
+    try {
+      await page.goto(`/settings/subtitles?form=${form}`);
+      const group = page.locator('[data-fgroup="pref-look"]');
+      await expect(group).toBeVisible({ timeout: 30_000 });
+      await expect(group).toHaveAttribute("role", "radiogroup");
+      const tiles = group.locator('[role="radio"]');
+      await expect(tiles).toHaveCount(12);
+      await expect(tiles.first()).toHaveAttribute("data-f", "look:standard");
+      await expect(tiles.first()).toHaveAttribute("aria-checked", "true");
+      // Each preview draws its own look: Classic's line has its box, the default none.
+      const bg = (id: string) => group.locator(`[data-f="look:${id}"] .lookcue .cue`).evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(await bg("standard")).toBe("rgba(0, 0, 0, 0)");
+      expect(await bg("classic")).toBe("rgba(0, 0, 0, 0.6)");
+      // Every preview's still loads once in sight (they load lazily).
+      for (let i = 0; i < 12; i++) await tiles.nth(i).scrollIntoViewIfNeeded();
+      await expect.poll(() => group.locator("img").evaluateAll((im) => im.every((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
+      await tiles.first().scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${SHOTS}/settings-looks-${form}.png` });
+      if (form === "tv") {
+        await tiles.first().focus();
+        await page.keyboard.press("ArrowRight");
+        await expect(tiles.nth(1)).toBeFocused();
+        await page.keyboard.press("Enter");
+      } else await tiles.nth(1).click();
+      const id = (await tiles.nth(1).getAttribute("data-f"))!.slice("look:".length);
+      await expect.poll(async () => (await prefsNow(c)).subtitleLook).toBe(id);
+      await expect(tiles.nth(1)).toHaveAttribute("aria-checked", "true");
+      await expect(tiles.first()).toHaveAttribute("aria-checked", "false");
+    } finally {
+      await context.close();
+      await c.req("setPrefs", { patch: { subtitleLook: was } }).finally(() => c.close());
+    }
+  });
+}
+
 test("TV: the remote goes from the menu into Subtitles and audio and walks to the Second line and its rows", async ({ browser }) => {
   const { c, restore } = await subtitlePrefs({ subtitleLanguages: ["eng"], secondSubtitle: null });
   const { context, page } = await open(browser, "tv");
