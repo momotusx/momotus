@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { LargerHidden } from "../core/generated/LargerHidden";
 import type { VersionRow } from "../core/generated/VersionRow";
-import { emptiedLine, filterRows, footLine, holdOrder, openFilter, panelFilters, panelRows, sharedBy } from "./versions-panel";
+import { emptiedLine, filterRows, footLine, holdOrder, openFilter, panelFilters, panelRows, sharedBy, showingLine } from "./versions-panel";
 
 const row = (key: string, more: Partial<VersionRow> = {}): VersionRow =>
   ({ key, quality: "1080p", features: [], sizeBytes: 2 * 1024 ** 3, status: { kind: "torrent", seeds: 40 }, kind: "torrent", pick: false, ...more }) as VersionRow;
@@ -84,4 +84,10 @@ test("the order a panel showed holds; newcomers go after it in the core's order"
   expect(keys(holdOrder([row("n1"), row("c"), row("b"), row("n2"), row("a")], seen))).toEqual(["a", "b", "c", "n1", "n2"]);
   // A row gone stays gone; the rest keep their places.
   expect(keys(holdOrder([row("n2"), row("a"), row("c")], seen))).toEqual(["a", "c", "n2"]);
+});
+
+test("2.4.5: while Show them lists them, the foot names the cap; nothing otherwise or with no cap", () => {
+  expect(showingLine(true, 10 * GB)).toBe("Versions over 10 GB are listed");
+  expect(showingLine(false, 10 * GB)).toBeNull();
+  expect(showingLine(true, null)).toBeNull();
 });
