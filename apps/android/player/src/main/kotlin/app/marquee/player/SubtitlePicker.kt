@@ -133,7 +133,7 @@ fun LanguageFlag(
 
 /** The English name, and the language's own name quietly after it when both fit; else the own name is left out, never cut. */
 @Composable
-private fun LanguageName(
+internal fun LanguageName(
     language: SubtitleLanguage,
     color: Color,
     quiet: Color,
@@ -173,10 +173,12 @@ private fun LanguageName(
 
 /** "Search languages": English name, own name or code. On a TV it is a button until selected, then the keyboard opens. */
 @Composable
-private fun SearchLanguages(
+internal fun SearchLanguages(
     query: String,
     onQuery: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** The field's words while it is empty, and its spoken name. */
+    placeholder: String = SEARCH_LANGUAGES,
 ) {
     val tv = Marquee.form == Form.Tv
     var focused by remember { mutableStateOf(false) }
@@ -195,8 +197,8 @@ private fun SearchLanguages(
         FieldInput(
             query,
             onQuery,
-            SEARCH_LANGUAGES,
-            SEARCH_LANGUAGES,
+            placeholder,
+            placeholder,
             TextStyle(color = Marquee.colors.text, fontSize = Marquee.type.callout, fontFamily = MarqueeFonts.text),
             onFocus = { focused = it },
             modifier = Modifier.weight(1f),
@@ -1129,7 +1131,7 @@ private fun Heading(text: String) =
     )
 
 /** The words' colors and weight on a TV row: white on the menu, black on the focused white row. */
-private class RowInk(
+internal class RowInk(
     val text: Color,
     val quiet: Color,
     val weight: FontWeight,
@@ -1147,7 +1149,7 @@ private fun TvCheck(
  * inverts a focused row, design/DECISION.md "TV focus"). Its content is told the words' [RowInk].
  */
 @Composable
-private fun TvRow(
+internal fun TvRow(
     on: Boolean,
     onClick: () -> Unit,
     spoken: String,

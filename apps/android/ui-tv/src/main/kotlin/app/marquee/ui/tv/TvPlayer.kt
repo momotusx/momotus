@@ -34,6 +34,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -46,6 +47,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -79,7 +81,7 @@ import app.marquee.player.Scrim
 import app.marquee.player.Scrubber
 import app.marquee.player.SkipButton
 import app.marquee.player.Strip
-import app.marquee.player.SubtitleStrip
+import app.marquee.player.SubtitleMenu
 import app.marquee.player.TvSubtitlePicker
 import app.marquee.player.UpNextCard
 import app.marquee.player.ZapControls
@@ -91,6 +93,7 @@ import app.marquee.player.clockText
 import app.marquee.player.endsAt
 import app.marquee.player.footScrim
 import app.marquee.player.loadingLines
+import app.marquee.player.menuOpensOn
 import app.marquee.player.nextName
 import app.marquee.player.nextSpeed
 import app.marquee.player.rememberBarWidths
@@ -157,6 +160,8 @@ fun TvPlayer(
     onSubtitlePosition: (Int) -> Unit = {},
     /** A zap (plans/zap.md 2.3): What is this?, Zap again and the dial; no Versions, Episodes or Choose another. */
     zap: ZapControls? = null,
+    /** The versions panel is open over the player ([onVersions]); once it closes, the focus is back on Versions. */
+    versionsOpen: Boolean = false,
 ) {
     val safe = Marquee.safe
     // What is this?'s panel, and the button that opens it (focus returns there when it closes).
@@ -192,6 +197,9 @@ fun TvPlayer(
     var strip by remember { mutableStateOf<Strip?>(null) }
     var style by remember { mutableStateOf(false) }
     var adjusting by remember { mutableStateOf(false) }
+    // The subtitle menu's open language (2.2.3), and where the menu sits, which the cues keep left of.
+    var menuOpen by remember { mutableStateOf<String?>(null) }
+    var menuBox by remember { mutableStateOf<Rect?>(null) }
     val ended = stage == Stage.Ended
     val showControls = osd && live && !ended && !opening
     // The loading screen over the paused picture while it waits for data.
@@ -212,6 +220,7 @@ fun TvPlayer(
     // Where focus goes when the controls come back, when not play and pause (the bar, after a seek).
     var enterOn by remember { mutableStateOf<FocusRequester?>(null) }
     val audioAction = remember { FocusRequester() }
+    val versionsAction = remember { FocusRequester() }
     val subtitlesAction = remember { FocusRequester() }
     // The open strip's checked chip (else its first): where a remote enters the strip.
     val stripFirst = remember { FocusRequester() }
@@ -302,6 +311,7 @@ fun TvPlayer(
         strip = null
         style = false
         adjusting = false
+        menuBox = null
     }
     // A list or strip does not stay open over a failure, the end card or any state without controls.
     LaunchedEffect(live, ended) {
@@ -338,7 +348,20 @@ fun TvPlayer(
         style = false
         adjusting = false
         strip = opening
+        if (opening == Strip.Subtitles) menuOpen = menuOpensOn(controller.text)
         wake++
+    }
+    // The versions panel closed (2.3.5): the controls show, the focus on Versions.
+    var hadPanel by remember { mutableStateOf(false) }
+    LaunchedEffect(versionsOpen) {
+        if (versionsOpen) {
+            hadPanel = true
+        } else if (hadPanel) {
+            osd = true
+            withFrameNanos { }
+            withFrameNanos { }
+            runCatching { versionsAction.requestFocus() }
+        }
     }
     // A strip opened by remote takes the focus on its checked chip, else its first (section 6).
     LaunchedEffect(strip) {
@@ -368,6 +391,10 @@ fun TvPlayer(
 
             style -> {
                 style = false
+            }
+
+            strip == Strip.Subtitles && menuOpen != null -> {
+                menuOpen = null
             }
 
             strip != null -> {
@@ -487,7 +514,8 @@ fun TvPlayer(
             .focusable(),
     ) {
         // While the controls show, the cues' foot sits 8 dp over their band, or over an open strip, as on the phone.
-        val stripCover = if (strip != null) stripHeight + stripLift() else 0.dp
+        // The subtitle menu is a panel at the side: the lines keep left of it instead ([menuBox]).
+        val stripCover = if (strip == Strip.Audio) stripHeight + stripLift() else 0.dp
         PlayerVideo(
             controller.player,
             Modifier.fillMaxSize(),
@@ -500,6 +528,7 @@ fun TvPlayer(
             secondOnPause = controller.secondOnPause,
             subtitleTop = if (showControls) headerFoot else 0.dp,
             subtitlePosition = controller.subtitlePosition,
+            subtitleCorner = menuBox.takeIf { strip == Strip.Subtitles },
             subtitleLook = controller.subtitleLook,
             tv = true,
         )
@@ -604,6 +633,7 @@ fun TvPlayer(
                 play = play,
                 scrub = scrub,
                 audioAction = audioAction,
+                versionsAction = versionsAction,
                 subtitlesAction = subtitlesAction,
                 stripFirst = stripFirst,
                 strip = strip,
@@ -632,25 +662,42 @@ fun TvPlayer(
                     .onSizeChanged { stripHeight = with(density) { it.height.toDp() } }
             when (strip) {
                 Strip.Subtitles -> {
-                    SubtitleStrip(
+                    SubtitleMenu(
                         controller,
+                        opened = menuOpen,
+                        onOpen = {
+                            menuOpen = it
+                            wake++
+                        },
                         style = style,
                         onStyle = {
                             style = it
                             wake++
                         },
-                        onMore = {
+                        onSize = onSubtitleSize,
+                        onPosition = onSubtitlePosition,
+                        onAllOptions = {
                             dropStrip()
                             picker = true
                         },
-                        onClose = ::closeStrip,
-                        onSize = onSubtitleSize,
-                        onPosition = onSubtitlePosition,
-                        modifier = Modifier.align(Alignment.BottomEnd).then(placed),
+                        onSecondLine =
+                            {
+                                dropStrip()
+                                controller.secondTab = true
+                                picker = true
+                            }.takeIf { controller.secondOffered },
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .then(placed)
+                                .onGloballyPositioned { menuBox = it.boundsInRoot() },
                         first = stripFirst,
-                        opener = subtitlesAction,
-                        adjusting = adjusting,
-                        onAdjust = { adjusting = it },
+                        maxHeight =
+                            with(density) {
+                                LocalWindowInfo.current.containerSize.height
+                                    .toDp()
+                            } -
+                                controlsHeight - stripLift() - cardLift - safe.top,
                     )
                 }
 
@@ -802,6 +849,7 @@ private fun Controls(
     play: FocusRequester,
     scrub: FocusRequester,
     audioAction: FocusRequester,
+    versionsAction: FocusRequester,
     subtitlesAction: FocusRequester,
     stripFirst: FocusRequester,
     strip: Strip?,
@@ -928,7 +976,15 @@ private fun Controls(
                         if (zap != null) {
                             ActionButton(Icons.Shuffle, ZapCopy.AGAIN, null, zap.onAgain, upLeft, words = left.words)
                         } else {
-                            ActionButton(Icons.Layers, names.VERSIONS, version, onVersions, upLeft, words = left.words)
+                            ActionButton(
+                                Icons.Layers,
+                                names.VERSIONS,
+                                version,
+                                onVersions,
+                                upLeft,
+                                focusRequester = versionsAction,
+                                words = left.words,
+                            )
                         }
                     }
                     Row(

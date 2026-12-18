@@ -1125,14 +1125,6 @@ private fun AppNav(
                                         val top = backStack.lastOrNull() == route
                                         if (top) backStack.removeAt(backStack.lastIndex)
                                     },
-                                    // Over the player, which waits paused: Back returns to it, a choice takes its place.
-                                    onVersions = {
-                                        if (backStack.lastOrNull() == route) {
-                                            backStack.add(
-                                                Route.Versions(route.kind, route.id, route.videoId, route.title),
-                                            )
-                                        }
-                                    },
                                     // A zap has no Episodes: the title page would name it.
                                     onTitle =
                                         if (route.zapAt == null &&

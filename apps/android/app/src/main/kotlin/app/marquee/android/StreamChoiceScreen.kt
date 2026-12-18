@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +48,7 @@ import app.marquee.design.MqText
 import app.marquee.design.SecondaryButton
 import app.marquee.design.Status
 import app.marquee.design.StatusWord
+import app.marquee.design.SwitchRow
 import app.marquee.design.TextRole
 
 class StreamChoiceHolder(
@@ -118,6 +121,7 @@ private fun Rows(
     val learnFocus = remember { FocusRequester() }
     Column(verticalArrangement = Arrangement.spacedBy(Marquee.space.s)) {
         Choices(StreamChoiceCopy.SIZE, { it == s.sizeLimitBytes }) { page.setSize(it) }
+        HideLarger(s.hideLarger, s.hideOverBytes) { page.set("hideLarger", it) }
         Hairline()
         Choices(StreamChoiceCopy.SEEDERS, { it == s.minSeeders }) { page.set("minSeeders", it) }
         Hairline()
@@ -221,6 +225,30 @@ private fun <T> Choices(
                 selected = on(choice.value),
                 onClick = { onPick(choice.value) },
             )
+        }
+    }
+}
+
+/**
+ * Under File size (2.4.7): the switch that leaves versions over the cap in use out of the list, its help line naming
+ * that cap; at Any size ([hideOverBytes] null) it says nothing is left out and the switch is dimmed.
+ */
+@Composable
+private fun HideLarger(
+    on: Boolean,
+    hideOverBytes: Long?,
+    onSet: (Boolean) -> Unit,
+) {
+    val words = StreamChoiceCopy.HideLarger
+    SwitchRow(
+        on,
+        { onSet(!on) },
+        Modifier.fillMaxWidth().alpha(if (hideOverBytes == null) 0.5f else 1f),
+        shape = RoundedCornerShape(Marquee.radius.m),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            MqText(words.LABEL, role = TextRole.Callout, weight = FontWeight.SemiBold)
+            MqText(words.help(hideOverBytes), role = TextRole.Caption, color = Marquee.colors.muted)
         }
     }
 }

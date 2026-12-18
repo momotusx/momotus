@@ -4,6 +4,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.util.Util
 import app.marquee.core.StreamChoiceCopy
+import app.marquee.core.model.SourceFamily
 import app.marquee.core.model.SubtitleNote
 import app.marquee.core.model.SubtitleProblem
 import app.marquee.core.model.SubtitleTrack
@@ -33,6 +34,12 @@ data class TrackChoice(
     val madeForFps: Float? = null,
     /** The release text the addon names for the track, for the detail line. */
     val release: String? = null,
+    /** For the hard of hearing ("Hard of hearing" in the subtitle menu). */
+    val hearingImpaired: Boolean = false,
+    /** It names a release of the playing file's source family ("Same source, WEB"); null when not known or not. */
+    val sameSource: SourceFamily? = null,
+    /** Drawn at the core's automatic timing, its ratio ("Timing adjusted", "Converted from 25 fps"); null when not. */
+    val automaticRatio: Float? = null,
 )
 
 const val TRACK_OFF = "off"
@@ -122,6 +129,9 @@ internal fun subtitleRows(
                 hashMatch = t.hashMatch,
                 madeForFps = t.madeForFps,
                 release = t.release?.takeIf { it != name },
+                hearingImpaired = t.hearingImpaired,
+                sameSource = t.sameSource,
+                automaticRatio = t.ratio.takeIf { LineTiming(t.delayMs.toLong(), t.ratio, t.timing).automatic },
             )
         }
     val rows = coreRows + inFile

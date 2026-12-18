@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -161,22 +160,9 @@ fun stripLanguages(
     return (all.filter { it.chosen } + all.filterNot { it.chosen }).take(cap)
 }
 
-/**
- * Whether Off is where a remote enters the subtitle strip ([languages] its chips): it is checked, or the track on has
- * no chip (captions in the video that name no language), so the strip always has a way in.
- */
-fun offIsEntry(
-    rows: List<TrackChoice>,
-    languages: List<SubtitleLanguage>,
-): Boolean = rows.none { it.selected && it.id != TRACK_OFF } || languages.none { it.chosen }
-
 /** Next's spoken name: "Next episode, S1:E3 In Perpetuity" (section 8). */
 fun nextName(next: NextEpisode): String =
     Names.NEXT_EPISODE.replace("{episode}", "${Format.episodeLabel(next.season, next.episode)} ${next.title}".trim())
-
-/** How many language chips a strip shows: 3 on phones, 5 on TV (D5). */
-@Composable
-private fun chipCap(): Int = if (Marquee.form == Form.Tv) 5 else 3
 
 /**
  * A foot scrim tall enough that [cover] (from the screen's foot to the top of the bar, or of an open strip and its
@@ -607,123 +593,6 @@ private fun stripGap(): Dp = if (Marquee.form == Form.Tv) 15.dp else 8.dp
 fun stripLift(): Dp = if (Marquee.form == Form.Tv) 24.dp else 8.dp
 
 /**
- * The subtitle strip, right-aligned over the bar's right end (section 5): "Subtitles", Off and the language chips
- * ([stripLanguages]), More languages (the full picker), the quick shift while a subtitle can be timed (on TV with a
- * Reset chip while it is not 0, D22), Style (not for picture subtitles) and Close. Style adds a row above: Size
- * and Position, applied live and kept as the profile's ([onSize], [onPosition]); the look is Settings' (2.1.5).
- * Nothing here hides the controls.
- *
- * On TV [first] is the checked chip (else Off), which takes the focus when the strip opens by remote; Down from the
- * strip goes back to [opener] (section 6).
- */
-@Composable
-fun SubtitleStrip(
-    controller: PlaybackController,
-    style: Boolean,
-    onStyle: (Boolean) -> Unit,
-    onMore: () -> Unit,
-    onClose: () -> Unit,
-    onSize: (SubtitleSize) -> Unit,
-    onPosition: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    shiftWords: Boolean = true,
-    first: FocusRequester? = null,
-    opener: FocusRequester? = null,
-    adjusting: Boolean = false,
-    onAdjust: (Boolean) -> Unit = {},
-) {
-    val tv = Marquee.form == Form.Tv
-    val rows = controller.text
-    val languages = stripLanguages(rows, chipCap())
-    val off = rows.none { it.selected && it.id != TRACK_OFF }
-    val down = Modifier.focusProperties { opener?.let { down = it } }
-    val styleFocus = remember { FocusRequester() }
-    val styleChip = remember { FocusRequester() }
-    val shiftFocus = remember { FocusRequester() }
-    // A remote that closes the Style row (Back) lands back on Style (section 6).
-    var styled by remember { mutableStateOf(false) }
-    LaunchedEffect(style) {
-        if (style) {
-            styled = true
-        } else if (styled && tv) {
-            withFrameNanos { }
-            runCatching { styleChip.requestFocus() }
-        }
-    }
-    val offFirst = offIsEntry(rows, languages)
-    Column(
-        modifier.semantics { paneTitle = Names.SUBTITLES }.testTag(STRIP_TAG),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(stripGap()),
-    ) {
-        if (style) StyleRow(controller, onSize, onPosition, styleFocus)
-        StripRow(tv, pinned = {
-            if (!controller.subtitlePicture) {
-                StripRule()
-                StripChip(
-                    Bar.STYLE,
-                    { onStyle(!style) },
-                    down.focusRequester(styleChip),
-                    ghost = true,
-                    expanded = style,
-                    icon = Icons.Type,
-                )
-            }
-            StripChip(Bar.CLOSE, onClose, down, ghost = true, icon = Icons.X, spoken = Bar.CLOSE)
-        }) {
-            StripLabel(Icons.Captions, Names.SUBTITLES)
-            Row(
-                Modifier.selectableGroup().semantics { contentDescription = Names.SUBTITLE_LANGUAGE },
-                horizontalArrangement = Arrangement.spacedBy(stripGap()),
-            ) {
-                StripChip(
-                    Bar.OFF,
-                    { if (!off) controller.selectText(TRACK_OFF) },
-                    down.then(if (offFirst && first != null) Modifier.focusRequester(first) else Modifier),
-                    checked = off,
-                )
-                // Keyed, so a language arriving ahead of the focused chip leaves the focus on its language.
-                languages.forEach { lang ->
-                    key(lang.key) {
-                        StripChip(
-                            lang.name,
-                            { if (!lang.chosen) controller.selectText(lang.best.id) },
-                            down.then(if (lang.chosen && first != null) Modifier.focusRequester(first) else Modifier),
-                            checked = lang.chosen,
-                            leading = { LanguageFlag(lang.key, pillIcon()) },
-                        )
-                    }
-                }
-            }
-            if (rows.size <= 1 && controller.subtitlesPending) {
-                MqText(Bar.STILL_SEARCHING, role = pillText(), color = Marquee.colors.muted, maxLines = 1)
-            }
-            StripChip(Bar.MORE_LANGUAGES, onMore, down, ghost = true, trailing = Icons.ChevronRight)
-            controller.quickShift?.let { delay ->
-                StripRule()
-                QuickShift(
-                    delay,
-                    controller::setSubtitleDelay,
-                    { controller.resetTiming() },
-                    words = shiftWords,
-                    valueFocus = if (tv) shiftFocus else null,
-                    adjusting = adjusting,
-                    onAdjust = onAdjust,
-                    valueModifier = down,
-                )
-                if (tv && !delay.atRest) {
-                    // Reset goes with its press: the focus moves to the value first, never into nothing.
-                    StripChip(Bar.RESET, {
-                        runCatching { shiftFocus.requestFocus() }
-                        controller.resetTiming()
-                    }, down, spoken = "${Bar.RESET}, ${resetHint(delay)}")
-                }
-            }
-        }
-    }
-}
-
-/**
  * A strip's row: [content] (the label, the chips, the shift) scrolls sideways when the row is wider than the screen,
  * and [pinned] (Style, Close) stays at its end in reach, never past the screen's edge (Pixel walk 2026-11-09 L21).
  */
@@ -754,7 +623,7 @@ private fun StripRow(
 
 /** The Style row (section 5): Size and Position, on a glass pill over the strip's row. */
 @Composable
-private fun StyleRow(
+internal fun StyleRow(
     controller: PlaybackController,
     onSize: (SubtitleSize) -> Unit,
     onPosition: (Int) -> Unit,

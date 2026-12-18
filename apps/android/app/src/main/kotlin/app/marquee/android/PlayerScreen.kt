@@ -3,12 +3,17 @@ package app.marquee.android
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -49,6 +54,7 @@ import app.marquee.player.PlaybackController.Stage
 import app.marquee.player.PlayerHost
 import app.marquee.player.PlayerLifecycle
 import app.marquee.player.ProfileSetting
+import app.marquee.player.VersionsPanel
 import app.marquee.player.ZapControls
 import app.marquee.player.dialPress
 import app.marquee.player.zapMissed
@@ -473,7 +479,6 @@ class PlayerHolder(
  * The Player route: the player of the current form with the window effects it needs, and the way
  * out. Leaving pauses first, so the sound stops with the tap and not after the fade.
  *
- * @param onVersions the Versions screen of this video, over the player, which pauses.
  * @param onTitle the title page of a series, for its episodes; null for a movie.
  * @param onNext the next episode (it replaces the player); true when the app's own autoplay opened it.
  * @param onOffer the version the failure card offers, by its key (it replaces the player).
@@ -486,7 +491,6 @@ fun PlayerScreen(
     form: Form,
     active: Boolean,
     onBack: () -> Unit,
-    onVersions: () -> Unit,
     onTitle: (() -> Unit)?,
     onNext: (NextEpisode, String?, Boolean) -> Unit,
     onOffer: (String) -> Unit,
@@ -518,9 +522,12 @@ fun PlayerScreen(
         controller.pause()
         onBack()
     }
+    // The versions panel (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3): every way into versions from the
+    // player opens it over the paused film; a version chosen there plays in this player's place.
+    var panel by rememberSaveable { mutableStateOf(false) }
     val versions = {
         controller.pause()
-        onVersions()
+        panel = true
     }
     // A press, or the app's own autoplay at the end ([nextRoute]'s auto): the loading deck tells them apart.
     val nextBy = { auto: Boolean ->
@@ -546,46 +553,62 @@ fun PlayerScreen(
             onReplace(ZapCopy.next(route, auto = true))
         }
     }
-    if (form == Form.Tv) {
-        TvPlayer(
-            controller,
-            holder.autoplayNext,
-            versions,
-            onTitle,
-            next,
-            leave,
-            active = active,
-            onAutoNext = nextBy(true),
-            onOffer = offer,
-            onSubtitleSize = holder::setSubtitleSize,
-            onSubtitleLayout = holder::setSubtitleLayout,
-            onSecondOnPause = holder::setSecondOnPause,
-            onSpokenKept = holder::keepSpoken,
-            onSettings = onSettings,
-            onSubtitlePosition = holder::setSubtitlePosition,
-            zap = zap,
-        )
-    } else {
-        PhonePlayer(
-            controller,
-            holder.autoplayNext,
-            window.inPip,
-            versions,
-            onTitle,
-            next,
-            window::enterPip,
-            leave,
-            onAutoNext = nextBy(true),
-            onOffer = offer,
-            onSubtitleSize = holder::setSubtitleSize,
-            onSubtitleLayout = holder::setSubtitleLayout,
-            onSecondOnPause = holder::setSecondOnPause,
-            onSpokenKept = holder::keepSpoken,
-            onSettings = onSettings,
-            brightness = window.brightness,
-            onSubtitlePosition = holder::setSubtitlePosition,
-            zap = zap,
-        )
+    Box(Modifier.fillMaxSize()) {
+        if (form == Form.Tv) {
+            TvPlayer(
+                controller,
+                holder.autoplayNext,
+                versions,
+                onTitle,
+                next,
+                leave,
+                active = active,
+                onAutoNext = nextBy(true),
+                onOffer = offer,
+                onSubtitleSize = holder::setSubtitleSize,
+                onSubtitleLayout = holder::setSubtitleLayout,
+                onSecondOnPause = holder::setSecondOnPause,
+                onSpokenKept = holder::keepSpoken,
+                onSettings = onSettings,
+                onSubtitlePosition = holder::setSubtitlePosition,
+                zap = zap,
+                versionsOpen = panel,
+            )
+        } else {
+            PhonePlayer(
+                controller,
+                holder.autoplayNext,
+                window.inPip,
+                versions,
+                onTitle,
+                next,
+                window::enterPip,
+                leave,
+                onAutoNext = nextBy(true),
+                onOffer = offer,
+                onSubtitleSize = holder::setSubtitleSize,
+                onSubtitleLayout = holder::setSubtitleLayout,
+                onSecondOnPause = holder::setSecondOnPause,
+                onSpokenKept = holder::keepSpoken,
+                onSettings = onSettings,
+                brightness = window.brightness,
+                onSubtitlePosition = holder::setSubtitlePosition,
+                zap = zap,
+            )
+        }
+        if (panel) {
+            BackHandler { panel = false }
+            val key = playKey(route)
+            val heading =
+                key.episode?.let { "${route.title}, ${Format.episodeLabel(key.season ?: 0, it)}" } ?: route.title
+            VersionsPanel(
+                heading,
+                app.versions.view(key),
+                controller.playingKey,
+                onPlay = offer,
+                onClose = { panel = false },
+            )
+        }
     }
 }
 
