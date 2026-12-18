@@ -662,17 +662,24 @@ test.describe("phone", () => {
           expect(t.h, `${t.key} height`).toBeGreaterThanOrEqual(48);
         }
         await shot(page, `phone-${width}`);
-        // The menu opens over Subtitles by a tap, 48 px rows, whole on screen: upright over the bar, sideways the full
-        // height at the right (a 360 or 390 px screen leaves too few rows over the bar); an outside tap only closes it.
+        // The menu opens over Subtitles by a tap, 48 px rows, whole on screen: upright a bottom sheet at most half the
+        // screen high with the picture in the half above, sideways the full height at the right (a 360 or 390 px screen
+        // leaves too few rows over the bar); an outside tap only closes it.
         await page.locator('[data-f="player:subs"]').tap();
         const menu = page.locator(".smenu");
         await expect(menu).toBeVisible();
         await expect(menu.locator('[data-f^="menu:lang:"]')).toHaveCount(8);
         for (const t of await boxes(page, ".smenu :is(.smrow, .smf, .sub-step, .sub-val, .qb)")) expect(t.h, `${t.key} height`).toBeGreaterThanOrEqual(48);
-        const [m, osd] = [(await boxes(page, ".smenu"))[0]!, (await boxes(page, ".osd"))[0]!];
+        const m = (await boxes(page, ".smenu"))[0]!;
         expect(m.x >= 0 && m.right <= width && m.y >= 0 && m.bottom <= height).toBe(true);
-        if (rows === "upright") expect(m.bottom).toBeLessThanOrEqual(osd.y + 1);
-        else expect(m.x).toBeGreaterThan(width / 4);
+        if (rows === "upright") {
+          const scr = (await boxes(page, ".player-scr"))[0]!;
+          expect([m.x, m.right, m.bottom]).toEqual([0, width, scr.bottom]);
+          expect(m.h).toBeLessThanOrEqual(scr.h / 2 + 1);
+          expect((await boxes(page, "video"))[0]!.bottom).toBeLessThanOrEqual(m.y + 1);
+        } else {
+          expect(m.x).toBeGreaterThan(width / 4);
+        }
         // The foot (timing, Style, Second line, All subtitle options, Close) stays whole on screen; the list scrolls.
         for (const t of await boxes(page, '.smfoot [data-f]')) expect([t.key, t.x >= 0 && t.right <= width && t.bottom <= height]).toEqual([t.key, true]);
         await shot(page, `phone-${width}-menu`);
@@ -680,6 +687,42 @@ test.describe("phone", () => {
         await expect(menu).toHaveCount(0);
         await expect(page.locator(".osd")).toBeVisible();
         if (BENCH) writeFileSync(`${BENCH}/phone-${width}.json`, JSON.stringify(b));
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  // 360 x 640 leaves the band under the picture too short for the lines: they go over its foot, still over the sheet.
+  for (const [width, height] of [[390, 844], [360, 640]] as const) {
+    test(`${width} x ${height} upright: with Style open the picture and its line sit in the half over the sheet, the line in sight as it is tuned`, async ({ browser }) => {
+      const { page, close } = await open(browser, FILM, "phone", phone(width, height));
+      try {
+        await expect(page.locator(".cues .cue").first()).toBeVisible();
+        expect((await boxes(page, "video"))[0]!.bottom).toBe((await boxes(page, ".player-scr"))[0]!.bottom);
+        await page.locator('[data-f="player:subs"]').tap();
+        await page.locator('[data-f="strip:style"]').tap();
+        await expect(page.locator('[data-f="strip:larger"]')).toBeVisible();
+        const m = (await boxes(page, ".smenu"))[0]!;
+        const scr = (await boxes(page, ".player-scr"))[0]!;
+        expect([m.x, m.right, m.bottom]).toEqual([0, width, scr.bottom]);
+        expect(m.h).toBeLessThanOrEqual(scr.h / 2 + 1);
+        expect((await boxes(page, "video"))[0]!.bottom).toBeLessThanOrEqual(m.y + 1);
+        const inSight = async () => {
+          const lines = await boxes(page, ".cues .cue");
+          return lines.length > 0 && lines.every((l) => l.y >= 0 && l.bottom <= m.y);
+        };
+        await expect.poll(inSight).toBe(true);
+        await page.locator('[data-f="strip:larger"]').tap();
+        await expect(page.locator(".smstyle .si output").first()).toHaveText("125%");
+        await expect.poll(inSight).toBe(true);
+        await shot(page, `menu-phone-${width}x${height}`);
+        await page.locator('[data-f="strip:smaller"]').tap();
+        await expect(page.locator(".smstyle .si output").first()).toHaveText("100%");
+        // Closed, the picture has the whole screen back.
+        await page.touchscreen.tap(5, height * 0.4);
+        await expect(page.locator(".smenu")).toHaveCount(0);
+        await expect.poll(async () => (await boxes(page, "video"))[0]!.h - (await boxes(page, ".player-scr"))[0]!.h).toBe(0);
       } finally {
         await close();
       }
@@ -1083,24 +1126,23 @@ test.describe("the menu shows every control", () => {
 });
 
 // plans/2026-12-18-subtitle-menu-versions-panel.md 2.3: the versions panel over the paused film. The film's one version
-// is 1080p and plays; the core's list is put in at the socket: two 4K versions, one 720p, and five over 10 GB left out
-// (three 4K, two Other, so Other lists nothing).
+// is SD and plays; the core's list is put in at the socket: two 4K versions, one 720p, and five over 10 GB left out
+// (three 4K, two Other, so Other lists nothing). Sections as the core makes them: SD sits with 720p in "720p and below".
 test.describe("versions panel", () => {
   const GB10 = 10 * 1024 ** 3;
   let shown = false;
   const list = (s: Json): Json => {
     const first = s?.rows?.[0] ?? s?.recommended;
     if (!first) return s;
-    const uhd = [0, 1].map((i) => ({ ...first, key: `${first.key}#4k${i}`, quality: "2160p", pick: false, sizeBytes: 6 * 1024 ** 3 }));
+    const uhd = [0, 1].map((i) => ({ ...first, key: `${first.key}#4k${i}`, quality: "4K", pick: false, sizeBytes: 6 * 1024 ** 3 }));
     const hd = { ...first, key: `${first.key}#hd`, quality: "720p", pick: false };
     return {
       ...s,
       recommended: first,
       rows: [first, ...uhd, hd],
       sections: [
-        { quality: "fhd", keys: [first.key] },
         { quality: "uhd", keys: uhd.map((r) => r.key) },
-        { quality: "hd", keys: [hd.key] },
+        { quality: "hd", keys: [first.key, hd.key] },
       ],
       largerHidden: shown ? null : { count: 5, overBytes: GB10, byQuality: { uhd: 3, fhd: 0, hd: 0, other: 2 }, direct: 0 },
       showingLarger: shown,
@@ -1123,14 +1165,17 @@ test.describe("versions panel", () => {
       expect(box.right).toBeCloseTo(1440, -1);
       expect(box.x).toBeGreaterThan(300);
       const chip = (id: string) => panel.locator(`[data-f="vpf:${id}"]`);
-      await expect(chip("fhd")).toHaveAttribute("aria-pressed", "true");
+      // The playing row's own section is chosen, and the row says the same quality: SD under "720p and below".
+      await expect(chip("hd")).toHaveAttribute("aria-pressed", "true");
+      await expect(chip("fhd")).toHaveCount(0);
       await expect(chip("all")).toContainText("4");
       await expect(chip("uhd")).toContainText("2");
-      await expect(chip("hd")).toContainText("1");
+      await expect(chip("hd")).toContainText("2");
       await expect(chip("other")).toContainText("0");
       await expect(chip("uhd")).toHaveAccessibleName("4K, 2 versions");
-      await expect(panel.locator(".vprow")).toHaveCount(1);
+      await expect(panel.locator(".vprow")).toHaveCount(2);
       await expect(panel.locator(".vprow.playing")).toContainText("Playing");
+      await expect(panel.locator(".vprow.playing")).toContainText("SD");
       await expect(panel.locator(".vprow.playing")).toHaveAccessibleName(/, Playing$/);
       await shot(page, "panel-desktop");
       await chip("uhd").click();
@@ -1189,7 +1234,9 @@ test.describe("versions panel", () => {
       expect(box.w).toBeCloseTo(1260, -1);
       await shot(page, "panel-tv");
       await press("ArrowUp");
-      expect(await focused(page)).toBe("vpf:fhd");
+      expect(await focused(page)).toBe("vpf:hd");
+      await expect(page.locator('[data-f="vpf:hd"]')).toHaveAttribute("aria-pressed", "true");
+      await expect(panel.locator(".vprow.playing")).toContainText("SD");
       await press("ArrowLeft");
       expect(await focused(page)).toBe("vpf:uhd");
       await press("Enter");
@@ -1221,6 +1268,11 @@ test.describe("versions panel", () => {
         for (const t of await boxes(page, ".vpanel :is(.chip3, .vprow, .vpshow, .qb)")) expect(t.h, `${t.key} height`).toBeGreaterThanOrEqual(48);
         const b = (await boxes(page, ".vpanel"))[0]!;
         expect(b.x >= 0 && b.right <= width + 0.5 && b.y >= 0 && b.bottom <= height + 0.5).toBe(true);
+        // Upright it is a bottom sheet half the screen high, the paused picture in the half above it.
+        if (height > width) {
+          expect(b.h).toBeLessThanOrEqual(height / 2 + 1);
+          expect((await boxes(page, "video"))[0]!.bottom).toBeLessThanOrEqual(b.y + 1);
+        }
         await shot(page, `panel-${name}`);
         await panel.locator('[data-f="vpanel:close"]').tap();
         await expect(panel).toHaveCount(0);
