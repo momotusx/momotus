@@ -35,8 +35,8 @@ import app.marquee.player.CUE_LINE
 import app.marquee.player.CUE_LINES
 import app.marquee.player.CUE_RISE
 import app.marquee.player.PlaybackController
-import app.marquee.player.STRIP_TAG
 import app.marquee.player.SUBTITLES_TAG
+import app.marquee.player.SUBTITLE_MENU_TAG
 import app.marquee.player.lookText
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -287,12 +287,11 @@ class PhonePlayerLayoutTest {
     }
 
     /**
-     * Pixel walk 2026-11-09 L23: with the strip and its Style row open the lift put the lines on the transport, so
-     * they could not be read while the viewer tuned them. They go over the transport instead, under the title bar,
-     * and stay clear of the strip.
+     * Pixel walk 2026-11-09 L23: with Style open the lines are read while the viewer tunes them. With the subtitle
+     * menu (2.2) they stay over the transport and keep left of the menu, never under it.
      */
     @Test
-    fun `with the strip and Style open the lines go over the transport, never under it`() {
+    fun `with the menu and Style open the lines go over the transport and beside the menu, never under it`() {
         playing()
         compose.onNode(hasContentDescription("Subtitles", substring = true) and hasClickAction()).performClick()
         compose.onNodeWithText("Style").performClick()
@@ -303,12 +302,15 @@ class PhonePlayerLayoutTest {
         val back = bounds("Back 10 seconds")
         val play = bounds("Pause")
         val transport = minOf(back.top, play.top) to maxOf(back.bottom, play.bottom)
-        val strip = compose.onNodeWithTag(STRIP_TAG).fetchSemanticsNode().boundsInRoot
+        val menu = compose.onNodeWithTag(SUBTITLE_MENU_TAG).fetchSemanticsNode().boundsInRoot
         assertTrue(
             shown.foot <= transport.first || shown.top >= transport.second,
             "the lines ${shown.top} to ${shown.foot} meet the transport ${transport.first} to ${transport.second}",
         )
-        assertTrue(shown.foot <= strip.top - 4f, "the lines' foot ${shown.foot} reaches the strip at ${strip.top}")
+        assertTrue(
+            shown.right <= menu.left || shown.foot <= menu.top,
+            "the lines ${shown.left}..${shown.right}, ${shown.top}..${shown.foot} reach the menu $menu",
+        )
     }
 
     private companion object {

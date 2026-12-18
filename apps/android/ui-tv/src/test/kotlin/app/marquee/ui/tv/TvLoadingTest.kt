@@ -138,10 +138,10 @@ class TvLoadingTest {
         return PlaybackView(client, scope, JsonObject(emptyMap())).also { it.open() }
     }
 
-    /** The full picker: Subtitles opens its strip, More languages the picker (plans/player-bar.md D5). */
+    /** The full picker: Subtitles opens its menu, All subtitle options the picker (2.2.4). */
     private fun openPicker(subtitles: String = "Subtitles, Off, 2 languages") {
         compose.onNodeWithContentDescription(subtitles, substring = true).performClick()
-        compose.onNodeWithText("More languages").performClick()
+        compose.onNodeWithText("All subtitle options").performClick()
         compose.waitForIdle()
     }
 
@@ -198,7 +198,7 @@ class TvLoadingTest {
     }
 
     @Test
-    fun `More languages opens the picker with the focus in it, and Back gives the focus back to Subtitles`() {
+    fun `All subtitle options opens the picker with the focus in it, and Back gives the focus back to Subtitles`() {
         compose.setContent { MarqueeTheme(Form.Tv) { TvPlayer(controller, false, {}, null, { _, _ -> }, {}) } }
         compose.runOnIdle { player.open() }
         compose.waitUntil(10_000) { controller.stage == PlaybackController.Stage.Playing }
