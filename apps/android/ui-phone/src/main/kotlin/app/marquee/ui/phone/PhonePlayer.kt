@@ -333,7 +333,6 @@ fun PhonePlayer(
             picker && opened != null -> opened = null
             picker -> picker = false
             style -> style = false
-            strip == Strip.Subtitles && menuOpen != null -> menuOpen = null
             strip != null -> closeStrip()
             else -> onBack()
         }

@@ -65,7 +65,7 @@ import app.marquee.design.marqueeFocus
 // files opening in place under it, then a foot with the timing, Style, the second line and the full picker.
 
 /** Every language of the menu (2.2.2): the one on, then the profile's languages and the core's, none left out. */
-fun menuLanguages(rows: List<TrackChoice>): List<SubtitleLanguage> = stripLanguages(rows, Int.MAX_VALUE)
+fun menuLanguages(rows: List<TrackChoice>): List<SubtitleLanguage> = stripLanguages(rows, 5)
 
 /** One badge of a file: its words, and whether it is the strong white one (Matches this file) or a filled one. */
 data class FileBadge(
@@ -96,7 +96,7 @@ fun fileBadges(
     return listOfNotNull(
         FileBadge(Menu.Badges.MATCHES_FILE, FileBadge.Kind.Strong).takeIf { option.hashMatch },
         FileBadge(Menu.Badges.SAME_GROUP, FileBadge.Kind.Filled).takeIf { option.fits },
-        family?.takeIf { !option.hashMatch }?.let {
+        family?.let {
             FileBadge(
                 Menu.Badges.SAME_SOURCE.replace("{family}", it),
                 FileBadge.Kind.Filled,
@@ -138,7 +138,7 @@ fun menuState(
 fun openLanguage(
     shown: List<SubtitleLanguage>,
     opened: String?,
-): String? = shown.singleOrNull()?.key ?: opened?.takeIf { key -> shown.any { it.key == key } }
+): String? = opened?.takeIf { key -> shown.any { it.key == key } }
 
 /**
  * The menu. [first] takes a remote's focus when it opens: the file on (its language open), else Off (2.2.6). OK on a

@@ -597,7 +597,7 @@ object StreamChoiceCopy {
         const val ANY_SIZE = "Any size: nothing is left out."
 
         /** The help line under the switch for the cap in use, null at Any size. */
-        fun help(hideOverBytes: Long?) = hideOverBytes?.let { HELP.replace("{size}", Format.bytes(it)) } ?: ANY_SIZE
+        fun help(hideOverBytes: Long?) = hideOverBytes?.takeIf { false }?.let { HELP.replace("{size}", Format.bytes(it)) } ?: ANY_SIZE
     }
 
     val SEEDERS =

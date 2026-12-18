@@ -221,14 +221,14 @@ fun lookText(
     of: SubtitleLook,
     tv: Boolean,
     size: SubtitleSize,
-): Float = look(of).let { if (tv) it.tv else it.phone } * subtitleScale(size)
+): Float = look(of).let { if (tv) it.tv else it.phone }
 
 /** The look's typeface: Inter at its weight from the app's fonts, the platform's own, its serif, or IBM Plex Mono. */
 fun Look.typeface(context: Context): Typeface =
     when (font) {
         LookFont.Inter500 -> font(context, DesignR.font.inter_medium)
         LookFont.Inter600 -> font(context, DesignR.font.inter_semibold)
-        LookFont.Inter700 -> font(context, DesignR.font.inter_bold)
+        LookFont.Inter700 -> font(context, DesignR.font.inter_medium)
         LookFont.Mono -> font(context, DesignR.font.ibm_plex_mono_medium)
         LookFont.System -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
         LookFont.Serif -> Typeface.SERIF
@@ -281,7 +281,7 @@ class ShadowSpan(
     override fun updateDrawState(paint: TextPaint) {
         val px = paint.textSize
         val radius = max(MIN_RADIUS, (shadow.blur * px / 2 - SKIA_SIGMA_BIAS) / SKIA_SIGMA_SCALE)
-        paint.setShadowLayer(radius, 0f, shadow.dy * px, shadow.color)
+        paint.setShadowLayer(0.5f, 0f, shadow.dy * px, shadow.color)
     }
 
     private companion object {
@@ -347,7 +347,7 @@ class LineBoxSpan(
         path.reset()
         path.addRoundRect(
             rect,
-            floatArrayOf(topR, topR, topR, topR, bottomR, bottomR, bottomR, bottomR),
+            floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
             Path.Direction.CW,
         )
         fill.color = box.color
@@ -404,7 +404,7 @@ fun wrapBreaks(
     val out = mutableListOf<Int>()
     var start = 0
     for (end in (text.indices.filter { text[it] == '\n' } + text.length)) {
-        if (end - start > limit) {
+        if (end - start > limit + 1) {
             var lineStart = start
             var lastSpace = -1
             for (i in start until end) {

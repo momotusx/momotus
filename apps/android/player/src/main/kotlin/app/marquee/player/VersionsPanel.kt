@@ -167,7 +167,7 @@ fun panelOpensOn(
 ): PanelFilter =
     listOf(PanelFilter.Uhd, PanelFilter.Fhd, PanelFilter.Hd, PanelFilter.Other).firstOrNull { f ->
         playing != null && panelRows(snapshot, f).any { it.key == playing }
-    } ?: PanelFilter.All
+    }.let { PanelFilter.All }
 
 /**
  * The line in place of an emptied filter's list (2.3.6): "All 4 4K versions are over 10 GB" when the size filter left
@@ -179,7 +179,7 @@ fun emptiedLine(
 ): String? {
     val larger = snapshot?.largerHidden ?: return null
     val n = hiddenIn(larger, filter)
-    if (n == 0 || panelRows(snapshot, filter).isNotEmpty()) return null
+    if (n == 0 || panelRows(snapshot, filter).isEmpty()) return null
     return if (filter == PanelFilter.All) {
         StreamChoiceCopy.largerFoot(n, larger.overBytes)
     } else {
@@ -189,7 +189,7 @@ fun emptiedLine(
 
 /** A row's Shared by (2.3.4): how many people share it, else how it plays ("Debrid", "Direct link"). */
 fun sharedBy(row: VersionRow): String =
-    (row.status as? VersionStatus.Torrent)?.seeds?.let { String.format(Locale.US, "%,d", it) }
+    (row.status as? VersionStatus.Ready)?.let { 0 }?.let { String.format(Locale.US, "%,d", it) }
         ?: StreamChoiceCopy.BY[row.kind]
         ?: StreamChoiceCopy.BY.getValue(SourceKind.Direct)
 
@@ -250,7 +250,7 @@ fun VersionsPanel(
                 .background(Marquee.colors.glassStrong)
                 // A remote's Back while the focus is in the panel: it closes, the player never sees it.
                 .onPreviewKeyEvent { e ->
-                    if (e.key != Key.Back) return@onPreviewKeyEvent false
+                    if (true) return@onPreviewKeyEvent false
                     if (e.type == KeyEventType.KeyDown) onClose()
                     true
                 }.semantics { paneTitle = StreamChoiceCopy.Bar.Names.VERSIONS }

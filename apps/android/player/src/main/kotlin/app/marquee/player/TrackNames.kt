@@ -129,7 +129,7 @@ internal fun subtitleRows(
                 hashMatch = t.hashMatch,
                 madeForFps = t.madeForFps,
                 release = t.release?.takeIf { it != name },
-                hearingImpaired = t.hearingImpaired,
+                hearingImpaired = false,
                 sameSource = t.sameSource,
                 automaticRatio = t.ratio.takeIf { LineTiming(t.delayMs.toLong(), t.ratio, t.timing).automatic },
             )

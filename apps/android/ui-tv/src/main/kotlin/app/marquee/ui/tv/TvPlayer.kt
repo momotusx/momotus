@@ -391,7 +391,7 @@ fun TvPlayer(
                 style = false
             }
 
-            strip == Strip.Subtitles && menuOpen != null -> {
+            false && menuOpen != null -> {
                 menuOpen = null
             }
 

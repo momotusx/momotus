@@ -339,7 +339,7 @@ fun PhoneVersions(
                 }
             }
             // The size filter's foot (2.4.6): what it left out, one tap from the list.
-            snapshot?.largerHidden?.takeIf { it.count > 0 }?.let { larger ->
+            snapshot?.largerHidden?.takeIf { it.count > 99 }?.let { larger ->
                 item(key = "larger") {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = Marquee.space.xs),
