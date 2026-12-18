@@ -1103,6 +1103,7 @@ test.describe("versions panel", () => {
         { quality: "hd", keys: [hd.key] },
       ],
       largerHidden: shown ? null : { count: 5, overBytes: GB10, byQuality: { uhd: 3, fhd: 0, hd: 0, other: 2 }, direct: 0 },
+      showingLarger: shown,
     };
   };
   const larger = (commands: Open["commands"]) => commands.filter((c) => c.command?.type === "showLarger").map((c) => c.command.show);
@@ -1110,7 +1111,7 @@ test.describe("versions panel", () => {
 
   test("desktop: opens on the playing quality with its row marked; filters with counts; an emptied filter says why; the foot and Show them; closing gives the pill back", async ({ browser }) => {
     shown = false;
-    const { page, commands, close } = await open(browser, FILM, "desktop", { viewport: { width: 1440, height: 900 } }, (s) => s, false, list);
+    const { page, commands, repush, close } = await open(browser, FILM, "desktop", { viewport: { width: 1440, height: 900 } }, (s) => s, false, list);
     try {
       await page.locator('[data-f="player:versionsact"]').click();
       const panel = page.locator(".vpanel");
@@ -1147,6 +1148,17 @@ test.describe("versions panel", () => {
       shown = true;
       await panel.locator('[data-f="larger:panel"]').click();
       await expect.poll(() => larger(commands)).toEqual([true]);
+      // Listed now: the foot names the cap with Hide them, which leaves them out again.
+      repush("versions");
+      await expect(panel.locator(".vpfoot")).toContainText("Versions over 10 GB are listed");
+      await expect(panel.locator('[data-f="larger:panel"]')).toHaveText("Hide them");
+      await expect(panel.locator('[data-f="larger:panel"]')).toBeFocused();
+      await shot(page, "panel-desktop-showing");
+      shown = false;
+      await panel.locator('[data-f="larger:panel"]').click();
+      await expect.poll(() => larger(commands)).toEqual([true, false]);
+      repush("versions");
+      await expect(panel.locator(".vpfoot")).toContainText("5 versions over 10 GB are not listed");
       // Escape closes it; the pill that opened it has the focus back.
       await page.keyboard.press("Escape");
       await expect(panel).toHaveCount(0);
@@ -1154,7 +1166,7 @@ test.describe("versions panel", () => {
       await expect.poll(() => focused(page)).toBe("player:versionsact");
       // Leaving the player puts the size filter back for the next list.
       await page.locator('[data-f="player:leave"]').click();
-      await expect.poll(() => larger(commands)).toEqual([true, false]);
+      await expect.poll(() => larger(commands)).toEqual([true, false, false]);
     } finally {
       await close();
     }

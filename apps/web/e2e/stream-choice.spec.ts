@@ -329,8 +329,14 @@ test.describe("Versions", () => {
     await expect(foot.locator('[data-f="larger:page"]')).toHaveText("Show them");
     shown = true;
     await foot.locator('[data-f="larger:page"]').click();
-    await expect.poll(() => sent.filter((m) => m.op === "command" && (m.command as { type?: string }).type === "showLarger").map((m) => (m.command as { show: boolean }).show)).toEqual([true]);
+    const asked = () => sent.filter((m) => m.op === "command" && (m.command as { type?: string }).type === "showLarger").map((m) => (m.command as { show: boolean }).show);
+    await expect.poll(asked).toEqual([true]);
+    // The core lists them: the foot names the cap, and Hide them leaves them out again.
+    await expect(foot).toContainText(/^Versions over .+ are listed/);
+    await expect(foot.locator('[data-f="larger:page"]')).toHaveText("Hide them");
     await shot(page, "versions-larger-foot", "desktop");
+    await foot.locator('[data-f="larger:page"]').click();
+    await expect.poll(asked).toEqual([true, false]);
     await page.context().close();
   });
 

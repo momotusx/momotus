@@ -82,6 +82,12 @@ export function emptiedLine(s: Snap, f: Filter): string | null {
   return pair(page.larger.emptied, n).replace("{quality}", quality).replace("  ", " ").replace("{size}", bytes(s.largerHidden.overBytes));
 }
 
+/** The foot while Show them lists them (`showingLarger`): "Versions over 10 GB are listed", the profile's cap; null
+ * otherwise, or with no cap to name. */
+export function showingLine(showing: boolean | undefined, cap: number | null | undefined): string | null {
+  return showing && cap != null ? page.larger.showing.replace("{size}", bytes(cap)) : null;
+}
+
 /** 2.4.6: the foot under every versions list, "11 versions over 10 GB are not listed", while the filter left any out. */
 export function footLine(h: LargerHidden | null | undefined): string | null {
   return h && h.count > 0 ? pair(page.larger.foot, h.count).replace("{size}", bytes(h.overBytes)) : null;
