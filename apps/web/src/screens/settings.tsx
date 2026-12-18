@@ -314,7 +314,7 @@ function LookChooser(props: { value: SubtitleLook; onPick: (v: SubtitleLook) => 
                 </Show>
                 <span class="lookcue">
                   <span class="cue-blk">
-                    <span class="cue">{lookWords(l).name}</span>
+                    <span class="cue">{choiceWords.looks.sample}</span>
                   </span>
                 </span>
               </span>

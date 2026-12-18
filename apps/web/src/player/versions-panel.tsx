@@ -8,6 +8,7 @@
 
 import Check from "lucide-solid/icons/check";
 import CircleCheck from "lucide-solid/icons/circle-check";
+import Eye from "lucide-solid/icons/eye";
 import EyeOff from "lucide-solid/icons/eye-off";
 import OctagonAlert from "lucide-solid/icons/octagon-alert";
 import TriangleAlert from "lucide-solid/icons/triangle-alert";
@@ -15,13 +16,13 @@ import X from "lucide-solid/icons/x";
 import Zap from "lucide-solid/icons/zap";
 import { createEffect, createSignal, For, on, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { showLarger } from "../core/client";
+import { prefsView, showLarger } from "../core/client";
 import type { VersionRow } from "../core/generated/VersionRow";
 import type { VersionsSnapshot } from "../core/generated/VersionsSnapshot";
 import { focusEl } from "../focus/dom";
 import { form } from "../form";
 import { bytes } from "../lib/format";
-import { emptiedLine, type Filter, filterRows, footLine, holdOrder, openFilter, panelFilters, sharedBy } from "../lib/versions-panel";
+import { emptiedLine, type Filter, filterRows, footLine, holdOrder, openFilter, panelFilters, sharedBy, showingLine } from "../lib/versions-panel";
 import { choiceWords, languageName, lineWords, qualityCell, qualityText, versionsWords } from "../lib/words";
 
 const page = choiceWords.page;
@@ -36,17 +37,27 @@ export function ShowThem(props: { at: string }) {
   );
 }
 
-/** The size filter's foot (2.4.6): every versions list shows it while the filter left a version out. */
-export function LargerFoot(props: { snap: Pick<VersionsSnapshot, "largerHidden"> | null; at: string }) {
+/** The size filter's foot (2.4.6): every versions list shows it while the filter left a version out, with Show them;
+ * once they are listed (`showingLarger`), the cap with Hide them in its place. */
+export function LargerFoot(props: { snap: Pick<VersionsSnapshot, "largerHidden" | "showingLarger"> | null; at: string }) {
+  const prefs = prefsView();
+  const hidden = () => footLine(props.snap?.largerHidden);
+  const showing = () => !hidden() && showingLine(props.snap?.showingLarger, prefs.state.data?.streams.hideOverBytes);
   return (
-    <Show when={footLine(props.snap?.largerHidden)}>
-      {(line) => (
-        <div class="vpfoot" role="group" aria-label={line()}>
+    <Show when={hidden() ?? showing()}>
+      {(l) => (
+        <div class="vpfoot" role="group" aria-label={l()}>
           <span class="vpfl">
-            <EyeOff aria-hidden />
-            {line()}
+            <Show when={showing()} fallback={<EyeOff aria-hidden />}>
+              <Eye aria-hidden />
+            </Show>
+            {l()}
           </span>
-          <ShowThem at={props.at} />
+          <Show when={showing()} fallback={<ShowThem at={props.at} />}>
+            <button class="btn vpshow" data-f={`larger:${props.at}`} onClick={() => void showLarger(false)?.catch(() => undefined)}>
+              {page.larger.hide}
+            </button>
+          </Show>
         </div>
       )}
     </Show>
@@ -76,8 +87,8 @@ export function VersionsPanel(props: { snap: VersionsSnapshot | null; playing: s
   onMount(() => queueMicrotask(() => entry()?.focus({ preventScroll: false })));
   // Rows that arrive after the open: the focus still goes to the playing row once, if nothing took it.
   createEffect(on(() => rows().length, () => !box.contains(document.activeElement) && queueMicrotask(() => entry()?.focus()), { defer: true }));
-  // Show them took the foot away: the focus stays in the list.
-  createEffect(on(() => props.snap?.largerHidden?.count ?? 0, (n, was) => !n && was && !box.contains(document.activeElement) && queueMicrotask(() => entry()?.focus()), { defer: true }));
+  // Show them or Hide them swapped the foot's button: the focus goes to the new one (else the list).
+  createEffect(on(() => props.snap?.showingLarger ?? false, () => !box.contains(document.activeElement) && queueMicrotask(() => (at("[data-f^='larger:']") ?? entry())?.focus()), { defer: true }));
 
   const keys = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !e.key.startsWith("Arrow")) return;
