@@ -645,8 +645,8 @@ private const val BAND_SPARE = 0.01f
 private const val BAND_MARGIN = 0.005f
 
 /** The large look's floor: its height, of the picture's, and its darkest at the foot. */
-private const val FLOOR_SHARE = 0.38f
-private const val FLOOR_ALPHA = 0.62f
+internal const val FLOOR_SHARE = 0.38f
+internal const val FLOOR_ALPHA = 0.62f
 
 /** One box's fill under a look without a box of its own: the classic look's. */
 private val ONE_BOX = AndroidColor.argb(153, 0, 0, 0)
