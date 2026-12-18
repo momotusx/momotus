@@ -186,7 +186,10 @@ class PhoneVersionsTest {
     private val sent = CopyOnWriteArrayList<String>()
 
     /** The screen on a view whose core answers the subscribe with [snapshot]. */
-    private fun show(snapshot: VersionsSnapshot) {
+    private fun show(
+        snapshot: VersionsSnapshot,
+        hideCap: Long? = null,
+    ) {
         client.attach { text ->
             sent += text
             val msg = CoreJson.parseToJsonElement(text).jsonObject
@@ -210,6 +213,7 @@ class PhoneVersionsTest {
                     onAddSource = { sources++ },
                     onBack = { backs++ },
                     onUndo = { undone += it },
+                    hideCap = hideCap,
                 )
             }
         }
@@ -242,6 +246,17 @@ class PhoneVersionsTest {
         compose.onNodeWithText("3 versions over 10 GB are not listed").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Show them").performScrollTo().performClick()
         compose.waitUntil(5_000) { sent.any { "\"showLarger\"" in it && "\"show\":true" in it } }
+    }
+
+    @Test
+    fun `while the larger versions are listed the foot says so, and Hide them asks the core to leave them out`() {
+        show(
+            snapshot(row("best", ReasonLine.Ready("TorBox", gib)), emptyList()).copy(showingLarger = true),
+            hideCap = 10 * gib,
+        )
+        compose.onNodeWithText("Versions over 10 GB are listed").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Hide them").performScrollTo().performClick()
+        compose.waitUntil(5_000) { sent.any { "\"showLarger\"" in it && "\"show\":false" in it } }
     }
 
     @Test

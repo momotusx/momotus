@@ -210,6 +210,8 @@ class StreamChoiceCopyTest {
                                     JsonArray(listOf(LARGER_EMPTIED.first, LARGER_EMPTIED.second).map(::JsonPrimitive)),
                                 )
                                 put("show", LARGER_SHOW)
+                                put("showing", LARGER_SHOWING)
+                                put("hide", LARGER_HIDE)
                             },
                         )
                     },
@@ -357,6 +359,7 @@ class StreamChoiceCopyTest {
                                 },
                             )
                         }
+                        put("sample", Looks.SAMPLE)
                         put("credit", Looks.CREDIT)
                     },
                 )
@@ -470,6 +473,7 @@ class StreamChoiceCopyTest {
         assertEquals("3 versions over 10 GB are not listed", StreamChoiceCopy.largerFoot(3, 10 * gib))
         assertEquals("The 4K version is over 20 GB", StreamChoiceCopy.largerEmptied(1, "4K", 20 * gib))
         assertEquals("All 4 4K versions are over 20 GB", StreamChoiceCopy.largerEmptied(4, "4K", 20 * gib))
+        assertEquals("Versions over 10 GB are listed", StreamChoiceCopy.largerShowing(10 * gib))
         assertEquals("Versions over 10 GB are left out of the list.", StreamChoiceCopy.HideLarger.help(10 * gib))
         assertEquals("Any size: nothing is left out.", StreamChoiceCopy.HideLarger.help(null))
         assertEquals("Search 1 language", StreamChoiceCopy.Menu.search(1))

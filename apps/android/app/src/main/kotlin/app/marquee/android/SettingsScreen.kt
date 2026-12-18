@@ -1149,8 +1149,8 @@ private fun SubtitlesAudio(
 }
 
 /**
- * Subtitle look (2.6): a grid of the looks, each previewed by the player's own renderer over the still, its name and
- * its one line under it; the one on is outlined and said as selected.
+ * Subtitle look (2.6): a grid of the looks, each the sample line drawn by the player's own renderer over the still,
+ * its name under it; its one line is said with the name, and the one on is outlined, checked and said as selected.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1186,21 +1186,21 @@ internal fun LookChooser(
                     }.padding(bottom = Marquee.space.xs),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                LookPreview(look, name)
-                MqText(
-                    name,
-                    Modifier.padding(horizontal = Marquee.space.xs),
-                    role = TextRole.Callout,
-                    weight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-                MqText(
-                    line,
-                    Modifier.padding(horizontal = Marquee.space.xs),
-                    role = TextRole.Caption,
-                    color = Marquee.colors.muted,
-                    maxLines = 2,
-                )
+                LookPreview(look, words.SAMPLE)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Marquee.space.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Marquee.space.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MqText(
+                        name,
+                        Modifier.weight(1f),
+                        role = TextRole.Callout,
+                        weight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    if (selected) MqIcon(Icons.Check, tint = Marquee.colors.text, size = if (tv) 22.dp else 16.dp)
+                }
             }
         }
     }
