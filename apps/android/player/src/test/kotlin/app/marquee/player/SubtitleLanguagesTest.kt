@@ -289,6 +289,6 @@ class SubtitleLanguagesTest {
             stepSize(SubtitleSize.Unknown, 1),
             "a size from a newer core steps from Medium",
         )
-        assertEquals(listOf("75%", "100%", "130%", "160%"), SubtitleSize.entries.dropLast(1).map(::sizeWords))
+        assertEquals(listOf("80%", "100%", "125%", "150%"), SubtitleSize.entries.dropLast(1).map(::sizeWords))
     }
 }

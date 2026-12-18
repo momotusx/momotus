@@ -184,6 +184,31 @@ class StreamChoiceCopyTest {
                         put("sharper", SHARPER)
                         put("sections", buildJsonObject { for ((q, w) in SECTIONS) put(q.wire, w) })
                         put("done", DONE)
+                        put(
+                            "columns",
+                            buildJsonObject {
+                                put("features", StreamChoiceCopy.Columns.FEATURES)
+                                put("sharedBy", StreamChoiceCopy.Columns.SHARED_BY)
+                                put("starts", StreamChoiceCopy.Columns.STARTS)
+                                put("size", StreamChoiceCopy.Columns.SIZE)
+                            },
+                        )
+                        put("by", buildJsonObject { for ((k, w) in BY) put(k.wire, w) })
+                        put("playing", PLAYING)
+                        put(
+                            "larger",
+                            buildJsonObject {
+                                put(
+                                    "foot",
+                                    JsonArray(listOf(LARGER_FOOT.first, LARGER_FOOT.second).map(::JsonPrimitive)),
+                                )
+                                put(
+                                    "emptied",
+                                    JsonArray(listOf(LARGER_EMPTIED.first, LARGER_EMPTIED.second).map(::JsonPrimitive)),
+                                )
+                                put("show", LARGER_SHOW)
+                            },
+                        )
                     },
                 )
                 put(
@@ -291,6 +316,45 @@ class StreamChoiceCopyTest {
                             },
                         )
                         put("subtitleNotes", buildJsonObject { for ((k, w) in SUBTITLE_NOTES) put(k, w) })
+                        put(
+                            "menu",
+                            buildJsonObject {
+                                put("search", Menu.SEARCH)
+                                put("noMatch", Menu.NO_MATCH)
+                                put("stillLooking", Menu.STILL_LOOKING)
+                                put("none", Menu.NONE)
+                                put("allOptions", Menu.ALL_OPTIONS)
+                                put(
+                                    "badges",
+                                    buildJsonObject {
+                                        put("matchesFile", Menu.Badges.MATCHES_FILE)
+                                        put("sameGroup", Menu.Badges.SAME_GROUP)
+                                        put("sameSource", Menu.Badges.SAME_SOURCE)
+                                        put("timingAdjusted", Menu.Badges.TIMING_ADJUSTED)
+                                        put("convertedFrom", Menu.Badges.CONVERTED_FROM)
+                                        put("hearingImpaired", Menu.Badges.HEARING_IMPAIRED)
+                                        put("forced", Menu.Badges.FORCED)
+                                    },
+                                )
+                                put("families", buildJsonObject { for ((f, w) in Menu.FAMILIES) put(f.wire, w) })
+                            },
+                        )
+                    },
+                )
+                put(
+                    "looks",
+                    buildJsonObject {
+                        put("title", Looks.TITLE)
+                        for ((look, w) in Looks.ALL) {
+                            put(
+                                look.wire,
+                                buildJsonObject {
+                                    put("name", w.first)
+                                    put("text", w.second)
+                                },
+                            )
+                        }
+                        put("credit", Looks.CREDIT)
                     },
                 )
                 put(
@@ -327,7 +391,19 @@ class StreamChoiceCopyTest {
                         put("title", TITLE)
                         put("lede", LEDE)
                         put("summary", SUMMARY)
-                        put("size", setting(SIZE))
+                        put(
+                            "size",
+                            setting(SIZE) {
+                                put(
+                                    "hideLarger",
+                                    buildJsonObject {
+                                        put("label", HideLarger.LABEL)
+                                        put("help", HideLarger.HELP)
+                                        put("anySize", HideLarger.ANY_SIZE)
+                                    },
+                                )
+                            },
+                        )
                         put("seeders", setting(SEEDERS))
                         put("resolution", setting(RESOLUTION))
                         put("hdr", setting(HDR))
@@ -383,6 +459,18 @@ class StreamChoiceCopyTest {
         // Settings is the empty states' own action word.
         assertEquals(StreamChoiceCopy.SETTINGS, StreamChoiceCopy.EMPTY.getValue(EmptyKind.NoSource).second)
         assertEquals("Show all 12", StreamChoiceCopy.showAll(12))
+    }
+
+    @Test
+    fun `the size filter's lines count, name the cap and pick the plural`() {
+        assertEquals("1 version over 10 GB is not listed", StreamChoiceCopy.largerFoot(1, 10 * gib))
+        assertEquals("3 versions over 10 GB are not listed", StreamChoiceCopy.largerFoot(3, 10 * gib))
+        assertEquals("The 4K version is over 20 GB", StreamChoiceCopy.largerEmptied(1, "4K", 20 * gib))
+        assertEquals("All 4 4K versions are over 20 GB", StreamChoiceCopy.largerEmptied(4, "4K", 20 * gib))
+        assertEquals("Versions over 10 GB are left out of the list.", StreamChoiceCopy.HideLarger.help(10 * gib))
+        assertEquals("Any size: nothing is left out.", StreamChoiceCopy.HideLarger.help(null))
+        assertEquals("Search 1 language", StreamChoiceCopy.Menu.search(1))
+        assertEquals("Search 12 languages", StreamChoiceCopy.Menu.search(12))
     }
 
     private fun line(l: ReasonLine) = StreamChoiceCopy.line(l)

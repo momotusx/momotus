@@ -25,6 +25,7 @@ import androidx.media3.common.text.Cue
 import androidx.media3.ui.SubtitleView
 import app.marquee.core.model.Segment
 import app.marquee.core.model.SegmentKind
+import app.marquee.core.model.SubtitleLook
 import app.marquee.core.model.SubtitleSize
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
@@ -36,7 +37,7 @@ import app.marquee.player.CUE_RISE
 import app.marquee.player.PlaybackController
 import app.marquee.player.STRIP_TAG
 import app.marquee.player.SUBTITLES_TAG
-import app.marquee.player.subtitleScale
+import app.marquee.player.lookText
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -160,8 +161,8 @@ class PhonePlayerLayoutTest {
         return Cues(foot - CUE_LINES * CUE_LINE * text * height, foot, text, left, right)
     }
 
-    /** The cues' size with the controls hidden: the system caption size (1 here) times the profile's. */
-    private fun full(size: SubtitleSize) = SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleScale(size)
+    /** The cues' size with the controls hidden: the default look's on a phone times the profile's (the system caption size 1 here). */
+    private fun full(size: SubtitleSize) = lookText(SubtitleLook.Standard, tv = false, size)
 
     @Test
     fun `the transport in the middle, one slim bar at the foot with the scrubber between the pill groups`() {

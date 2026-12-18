@@ -1508,11 +1508,13 @@ private fun About() {
                 color = Marquee.colors.muted,
             )
             MqText(
-                "Type: Inter and Unbounded (SIL Open Font License). " +
+                "Type: Inter, Unbounded and IBM Plex Mono (SIL Open Font License). " +
                     "Icons: Lucide (ISC). Flags: circle-flags (MIT).",
                 role = TextRole.Caption,
                 color = Marquee.colors.muted,
             )
+            // The Subtitle look previews' still (2.6).
+            MqText(StreamChoiceCopy.Looks.CREDIT, role = TextRole.Caption, color = Marquee.colors.muted)
             // TMDB's terms: its logo and this line wherever its data shows.
             Row(
                 horizontalArrangement = Arrangement.spacedBy(Marquee.space.xs),

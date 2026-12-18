@@ -54,7 +54,6 @@ import app.marquee.core.ZapCopy
 import app.marquee.core.client.snapshotValues
 import app.marquee.core.model.EmptyKind
 import app.marquee.core.model.NextEpisode
-import app.marquee.core.model.SubtitleBackground
 import app.marquee.core.model.SubtitleLayout
 import app.marquee.core.model.SubtitleSize
 import app.marquee.design.Icons
@@ -154,9 +153,8 @@ fun TvPlayer(
     onSpokenKept: () -> Unit = {},
     /** The failure card's Settings: the addons (noSource). */
     onSettings: ((EmptyKind) -> Unit)? = null,
-    /** The strip's Style: the profile's subtitle position and background, as Size. */
+    /** The strip's Style: the profile's subtitle position, as Size. */
     onSubtitlePosition: (Int) -> Unit = {},
-    onSubtitleBackground: (SubtitleBackground) -> Unit = {},
     /** A zap (plans/zap.md 2.3): What is this?, Zap again and the dial; no Versions, Episodes or Choose another. */
     zap: ZapControls? = null,
 ) {
@@ -502,7 +500,8 @@ fun TvPlayer(
             secondOnPause = controller.secondOnPause,
             subtitleTop = if (showControls) headerFoot else 0.dp,
             subtitlePosition = controller.subtitlePosition,
-            subtitleBackground = controller.subtitleBackground,
+            subtitleLook = controller.subtitleLook,
+            tv = true,
         )
 
         // The loading screen until the picture comes, and over the paused picture while it stalls.
@@ -647,7 +646,6 @@ fun TvPlayer(
                         onClose = ::closeStrip,
                         onSize = onSubtitleSize,
                         onPosition = onSubtitlePosition,
-                        onBackground = onSubtitleBackground,
                         modifier = Modifier.align(Alignment.BottomEnd).then(placed),
                         first = stripFirst,
                         opener = subtitlesAction,

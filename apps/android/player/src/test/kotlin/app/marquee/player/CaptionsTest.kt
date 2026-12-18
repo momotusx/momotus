@@ -1,9 +1,8 @@
 package app.marquee.player
 
-import android.graphics.Color
+import android.graphics.Typeface
 import android.view.accessibility.CaptioningManager
-import androidx.media3.ui.CaptionStyleCompat
-import app.marquee.core.model.SubtitleBackground
+import app.marquee.core.model.SubtitleLook
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,28 +38,12 @@ class CaptionsTest {
     }
 
     @Test
-    fun `Box is today's look, Outline and Shadow draw a black edge on no box`() {
-        assertEquals(CaptionStyleCompat.DEFAULT, captionStyle(null, SubtitleBackground.Box))
-        assertEquals(CaptionStyleCompat.DEFAULT, captionStyle(null, SubtitleBackground.Unknown))
-        val outline = captionStyle(null, SubtitleBackground.Outline)
-        assertEquals(CaptionStyleCompat.EDGE_TYPE_OUTLINE, outline.edgeType)
-        val shadow = captionStyle(null, SubtitleBackground.Shadow)
-        assertEquals(CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, shadow.edgeType)
-        for (style in listOf(outline, shadow)) {
-            assertEquals(Color.TRANSPARENT, style.backgroundColor)
-            assertEquals(Color.TRANSPARENT, style.windowColor)
-            assertEquals(Color.WHITE, style.foregroundColor)
-            assertEquals(Color.BLACK, style.edgeColor)
-        }
-    }
-
-    @Test
-    fun `a caption style the device has on wins over the profile's background`() {
+    fun `a caption style the device has on wins over the profile's look`() {
         val context = RuntimeEnvironment.getApplication()
         val manager = context.getSystemService(CaptioningManager::class.java)
         assertNull(captions(context).system, "captions off: the profile's look")
         shadowOf(manager).setEnabled(true)
         val system = assertNotNull(captions(context).system)
-        for (background in SubtitleBackground.entries) assertSame(system, captionStyle(system, background))
+        for (of in SubtitleLook.entries) assertSame(system, cueStyle(system, look(of), Typeface.DEFAULT))
     }
 }

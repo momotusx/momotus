@@ -1,6 +1,7 @@
 package app.marquee.player
 
 import android.content.Context
+import android.graphics.Typeface
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -10,8 +11,12 @@ import android.text.style.RelativeSizeSpan
 import android.view.accessibility.CaptioningManager
 import androidx.annotation.ColorInt
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +27,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -41,8 +47,8 @@ import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import app.marquee.core.StreamChoiceCopy
-import app.marquee.core.model.SubtitleBackground
 import app.marquee.core.model.SubtitleLayout
+import app.marquee.core.model.SubtitleLook
 import app.marquee.core.model.SubtitleSize
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
@@ -90,8 +96,10 @@ fun PlayerVideo(
     subtitleTop: Dp = 0.dp,
     /** The profile's position: the plain cues' foot, percent of the picture over its foot ([cueFoot]). */
     subtitlePosition: Int = DEFAULT_POSITION,
-    /** The profile's background, unless the device's caption style is on ([captionStyle]). */
-    subtitleBackground: SubtitleBackground = SubtitleBackground.Box,
+    /** The profile's look ([look]), unless the device's caption style is on, which wins for everything but the size. */
+    subtitleLook: SubtitleLook = SubtitleLook.Standard,
+    /** A TV: the look's TV size ([Look.tv]), else its phone size. */
+    tv: Boolean = false,
 ) {
     BoxWithConstraints(modifier.background(Color.Black)) {
         ContentFrame(
@@ -144,13 +152,21 @@ fun PlayerVideo(
                 }
             }
         }
-        // The system caption size (as setUserDefaultTextSize reads it) times the profile's size.
+        // The look's share of the picture's height, times the profile's size and the system caption size (as
+        // setUserDefaultTextSize reads it), as a share of the view's height.
         val captions = rememberCaptions()
-        val style = captionStyle(captions.system, subtitleBackground)
-        val text = SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * captions.scale * subtitleScale(subtitleSize)
-        val box = boxColor(style)
+        val context = LocalContext.current
+        val chosen = look(subtitleLook)
+        val typeface = remember(context, chosen.font) { chosen.typeface(context) }
+        val style = cueStyle(captions.system, chosen, typeface)
+        // The device's caption style on: it draws as it says, without the look's shadow, boxes, floor or place.
+        val dressed = chosen.takeIf { captions.system == null }
         val height = if (constraints.hasBoundedHeight) constraints.maxHeight.toFloat() else 0f
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else 0f
+        val picture = if (videoRatio > 0f) min(height, width / videoRatio) else height
+        val text =
+            lookText(subtitleLook, tv, subtitleSize) * captions.scale * (if (height > 0f) picture / height else 1f)
+        val box = if (captions.system != null) boxColor(style) else chosen.box?.color ?: ONE_BOX
         val top =
             with(LocalDensity.current) {
                 val bar = if (subtitleTop > 0.dp) (subtitleTop + CUE_GAP).toPx() else 0f
@@ -164,23 +180,40 @@ fun PlayerVideo(
             }
         // Not one frame of a line the controller no longer draws: [second] empties only after the effect runs.
         val shown = if (secondCues != null && secondShows(secondOnPause, playing)) second else emptyList()
-        val drawn = remember(cues, shown, subtitleLayout, top, box) { twoLines(cues, shown, subtitleLayout, top, box) }
+        val lines =
+            remember(cues, shown, subtitleLayout, top, box, chosen.limit) {
+                twoLines(
+                    cues.map { wrapLines(it, chosen.limit) },
+                    shown.map { wrapLines(it, chosen.limit) },
+                    subtitleLayout,
+                    top,
+                    box,
+                )
+            }
         val frame =
             with(LocalDensity.current) {
                 val gap = CUE_GAP.toPx()
                 if (height <= 0f || width <= 0f) {
                     CueFrame(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION, text)
                 } else {
+                    val position = dressed?.foot?.takeIf { subtitlePosition == DEFAULT_POSITION } ?: subtitlePosition
+                    val plain =
+                        cueFoot(
+                            height,
+                            width,
+                            videoRatio,
+                            lifted = (height - subtitleLift.toPx() - gap).takeIf { subtitleLift > 0.dp },
+                            position = position,
+                        )
+                    val band =
+                        if (dressed?.band == true && subtitleLift <= 0.dp) {
+                            bandFoot(height, picture, cueLines(lines, text * height, width) * CUE_LINE * text * height)
+                        } else {
+                            null
+                        }
                     val (foot, ceiling) =
                         cueSpan(
-                            foot =
-                                cueFoot(
-                                    height,
-                                    width,
-                                    videoRatio,
-                                    lifted = (height - subtitleLift.toPx() - gap).takeIf { subtitleLift > 0.dp },
-                                    position = subtitlePosition,
-                                ),
+                            foot = band ?: plain,
                             ceiling = if (subtitleCeiling > 0.dp) (subtitleCeiling + CUE_CLEARANCE).toPx() else 0f,
                             over = (subtitleOver.toPx() - gap).takeIf { subtitleOver > 0.dp },
                             top = if (subtitleTop > 0.dp) (subtitleTop + CUE_CLEARANCE).toPx() else 0f,
@@ -193,12 +226,27 @@ fun PlayerVideo(
                         ceiling = ceiling,
                         text = text,
                         corner = subtitleCorner?.let { Rect(it.left - gap, it.top - gap, it.right, it.bottom) },
-                        lines = { span -> cueLines(drawn, text * height, span) },
+                        lines = { span -> cueLines(lines, text * height, span) },
                     )
                 }
             }
+        // The large look's floor: a dark gradient up from the picture's foot over its lowest 38% while a line shows.
+        if (dressed?.floor == true && height > 0f && lines.any { !it.text.isNullOrEmpty() }) {
+            val density = LocalDensity.current
+            val foot = with(density) { ((height + picture) / 2).toDp() }
+            val rise = with(density) { (picture * FLOOR_SHARE).toDp() }
+            Box(
+                Modifier
+                    .padding(top = foot - rise)
+                    .fillMaxWidth()
+                    .height(rise)
+                    .background(
+                        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = FLOOR_ALPHA))),
+                    ).testTag(FLOOR_TAG),
+            )
+        }
         // The view keeps the whole picture area, so the cues keep their size and a picture cue (PGS) its shape.
-        Subtitles(drawn, frame, style, width, height, Modifier.fillMaxSize().testTag(SUBTITLES_TAG))
+        Subtitles(lines, frame, style, dressed, width, height, Modifier.fillMaxSize().testTag(SUBTITLES_TAG))
     }
 }
 
@@ -430,30 +478,12 @@ internal data class Captions(
 
 internal fun captions(context: Context) = Captions(systemStyle(context), captionScale(context))
 
-/**
- * The style cues draw in: the device's caption style while it is on, which outranks an app look (plans/player-bar.md
- * D8); else the profile's [background]. Box is today's look (Media3's default: white on a black box); Outline and
- * Shadow draw white with a black edge and no box.
- */
-internal fun captionStyle(
+/** The style cues draw in: the device's caption style while it is on, which outranks the look (plans/player-bar.md D8). */
+internal fun cueStyle(
     system: CaptionStyleCompat?,
-    background: SubtitleBackground,
-): CaptionStyleCompat =
-    system ?: when (background) {
-        SubtitleBackground.Outline -> edged(CaptionStyleCompat.EDGE_TYPE_OUTLINE)
-        SubtitleBackground.Shadow -> edged(CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW)
-        SubtitleBackground.Box, SubtitleBackground.Unknown -> CaptionStyleCompat.DEFAULT
-    }
-
-private fun edged(edge: Int) =
-    CaptionStyleCompat(
-        AndroidColor.WHITE,
-        AndroidColor.TRANSPARENT,
-        AndroidColor.TRANSPARENT,
-        edge,
-        AndroidColor.BLACK,
-        null,
-    )
+    look: Look,
+    typeface: Typeface,
+): CaptionStyleCompat = system ?: look.captionStyle(typeface)
 
 /**
  * The system captions, followed while the player shows: a change in the system settings draws at once, not only
@@ -542,12 +572,12 @@ private val CUE_GAP = 8.dp
 /** Between two lines of cues and the controls over them. */
 private val CUE_CLEARANCE = 4.dp
 
-/** The profile's subtitle size as a factor on the system caption size (Medium leaves it as it is). */
+/** The profile's subtitle size as a factor on the look's size (2.1.3; Medium leaves it as it is). */
 fun subtitleScale(size: SubtitleSize): Float =
     when (size) {
-        SubtitleSize.Small -> 0.75f
-        SubtitleSize.Large -> 1.3f
-        SubtitleSize.ExtraLarge -> 1.6f
+        SubtitleSize.Small -> 0.8f
+        SubtitleSize.Large -> 1.25f
+        SubtitleSize.ExtraLarge -> 1.5f
         SubtitleSize.Medium, SubtitleSize.Unknown -> 1f
     }
 
@@ -556,6 +586,7 @@ private fun Subtitles(
     cues: List<Cue>,
     frame: CueFrame,
     style: CaptionStyleCompat,
+    look: Look?,
     width: Float,
     height: Float,
     modifier: Modifier,
@@ -565,19 +596,23 @@ private fun Subtitles(
         update = {
             it.setStyle(style)
             it.setFractionalTextSize(frame.text)
-            it.setCues(fitted(cues, frame, style, width, height))
+            it.setCues(fitted(cues, frame, style, width, height, look))
         },
         modifier = modifier,
     )
 }
 
-/** The cues as the view draws them: in the [frame] ([CueFrame.fit]), One box's block fitted to its lines ([hugged]). */
+/**
+ * The cues as the view draws them: in the [frame] ([CueFrame.fit]), One box's block and the mono look's fitted to
+ * their lines ([hugged]), in the [look] ([Look.styled]; null while the device's caption style draws them).
+ */
 internal fun fitted(
     cues: List<Cue>,
     frame: CueFrame,
     style: CaptionStyleCompat,
     width: Float,
     height: Float,
+    look: Look? = null,
 ): List<Cue> {
     // Media3's painter measures at the view's text size in the style's typeface.
     val paint =
@@ -588,8 +623,36 @@ internal fun fitted(
             typeface = style.typeface
         }
     // Fitted to its lines first: the frame's narrowing beside a corner control then keeps the smaller of the two.
-    return cues.map { cue -> frame.fit(cue.hugged(paint, width)) }
+    val block = look?.box?.left == true
+    return cues.map { cue -> frame.fit(cue.hugged(paint, width, block)).let { look?.styled(it) ?: it } }
 }
+
+/**
+ * The band look's foot, px from the top: the lines centred in the black band under the picture when it holds their
+ * [block] (px) with a point of the screen to spare, else null (they sit over the picture as every look's do).
+ */
+internal fun bandFoot(
+    height: Float,
+    picture: Float,
+    block: Float,
+): Float? {
+    val band = (height - picture) / 2
+    if (band <= block + height * BAND_SPARE) return null
+    return height - max(height * BAND_MARGIN, (band - block) / 2)
+}
+
+private const val BAND_SPARE = 0.01f
+private const val BAND_MARGIN = 0.005f
+
+/** The large look's floor: its height, of the picture's, and its darkest at the foot. */
+private const val FLOOR_SHARE = 0.38f
+private const val FLOOR_ALPHA = 0.62f
+
+/** One box's fill under a look without a box of its own: the classic look's. */
+private val ONE_BOX = AndroidColor.argb(153, 0, 0, 0)
+
+/** The large look's floor, for tests. */
+const val FLOOR_TAG = "subtitleFloor"
 
 /**
  * One box's block (a foot cue with a window of its own) sized to its widest line, so its box fits both lines
@@ -601,9 +664,11 @@ internal fun fitted(
 internal fun Cue.hugged(
     paint: TextPaint,
     width: Float,
+    /** A block whose lines keep left inside it (the mono look), fitted to them as One box's is. */
+    block: Boolean = false,
 ): Cue {
     val words = text
-    if (!windowColorSet || words.isNullOrEmpty() || linesOverFoot(this) == null) return this
+    if (!(windowColorSet || block) || words.isNullOrEmpty() || linesOverFoot(this) == null) return this
     // Media3's SubtitlePainter: lines wrap in the view's width less an eighth of the text size on each side.
     val room = width - 2 * (paint.textSize * PAINTER_PADDING + 0.5f).toInt()
     if (room <= 0f) return this
@@ -624,7 +689,7 @@ private const val PAINTER_PADDING = 0.125f
  * dialogue line), n for a line counted up from the bottom (-1 - n: WebVTT, and what Media3 hands over for most
  * subtitles). Null for a picture cue (PGS) or a cue its file placed anywhere else, which stays where it is.
  */
-private fun linesOverFoot(cue: Cue): Float? =
+internal fun linesOverFoot(cue: Cue): Float? =
     when {
         cue.bitmap != null -> null
         cue.line == Cue.DIMEN_UNSET -> 0f
