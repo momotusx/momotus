@@ -337,3 +337,17 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+================================================================
+
+Tears of Steel (https://mango.blender.org)
+
+The still behind the subtitle look previews in Settings: one frame, resized to 960 px wide
+(apps/shared/subtitle-look-still.jpg).
+
+================================================================
+
+(CC) Blender Foundation | mango.blender.org
+
+Licensed under the Creative Commons Attribution 3.0 Unported license (CC BY 3.0):
+https://creativecommons.org/licenses/by/3.0/
