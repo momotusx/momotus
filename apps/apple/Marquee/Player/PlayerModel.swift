@@ -585,12 +585,12 @@ final class PlayerModel {
     /// The profile's subtitle position and background (plans/player-bar.md D7, D8), synced; an older core sends
     /// neither (8 and Box, today's look).
     var subtitlePosition: Int { prefs.snapshot?.subtitlePosition ?? PlayerLayout.defaultPosition }
-    var subtitleBackground: SubtitleBackground { prefs.snapshot?.subtitleBackground ?? .box }
+    /// The profile's subtitle look (plans/2026-12-18-subtitle-menu-versions-panel.md 2.1); Default from an older core.
+    var subtitleLook: SubtitleLook { prefs.snapshot?.subtitleLook ?? .standard }
 
-    /// The strip's Style row writes the profile's values on each press, as Settings does, and they show at once.
+    /// The subtitle menu's Style row writes the profile's values on each press, as Settings does, and they show at once.
     func setSubtitleSize(_ size: SubtitleSize) { setPrefs(["subtitleSize": size.rawValue]) }
     func setSubtitlePosition(_ position: Int) { setPrefs(["subtitlePosition": position]) }
-    func setSubtitleBackground(_ background: SubtitleBackground) { setPrefs(["subtitleBackground": background.rawValue]) }
 
     /// The quick shift (D2): the timing on moved by `by`, sent and said as the picker's stepper does.
     func shiftSubtitles(by: Double, spoken: Bool = true) {

@@ -311,11 +311,19 @@ struct PlayerScreen: View {
         if first != nil || (second != nil && !split), model.playback?.phase != "failed" {
             GeometryReader { geo in
                 let place = subtitlePlace(geo.size)
+                let picture = fittedHeight(geo.size)
+                // Large: a soft dark floor over the picture's lowest 38% while a line shows (2.1.1).
+                if SubtitleLooks.spec(model.subtitleLook).floor, !model.captionInsists {
+                    LinearGradient(colors: [.clear, .black.opacity(0.62)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: picture * 0.38)
+                        .frame(width: geo.size.width, height: (geo.size.height + picture) / 2, alignment: .bottom)
+                        .accessibilityHidden(true)
+                }
                 // Its foot stays put; a larger caption style or a second line grows upward. Scaled as one, so
                 // the shrink near the controls takes both lines.
                 SubtitleBlock(
-                    first: first, second: split ? nil : second, size: model.subtitleSize, background: model.subtitleBackground,
-                    insists: model.captionInsists,
+                    first: first, second: split ? nil : second, size: model.subtitleSize, look: model.subtitleLook,
+                    insists: model.captionInsists, pictureHeight: picture, phone: phoneIdiom,
                     oneBox: model.subtitleLayout == .oneBox, firstHidden: model.subtitle == nil)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { subtitleBox = $0 }
                     .scaleEffect(place.scale, anchor: .bottom)
@@ -327,7 +335,8 @@ struct PlayerScreen: View {
         }
         if split, let second, model.playback?.phase != "failed" {
             GeometryReader { geo in
-                SubtitleBlock(first: nil, second: second, size: model.subtitleSize, background: model.subtitleBackground, insists: model.captionInsists, scale: 1)
+                SubtitleBlock(first: nil, second: second, size: model.subtitleSize, look: model.subtitleLook, insists: model.captionInsists,
+                              pictureHeight: fittedHeight(geo.size), phone: phoneIdiom, scale: 1)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { secondBox = $0 }
                     .padding(.top, subtitleTop(geo.size))
                     .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
@@ -692,6 +701,15 @@ struct PlayerScreen: View {
         #endif
     }
 
+    /// An iPhone: the subtitle looks take their phone share of the picture (2.1.3).
+    private var phoneIdiom: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        false
+        #endif
+    }
+
     /// The iPhone's controls are up: the waiting spinner turns in their Play circle.
     private var phoneControls: Bool {
         #if os(iOS)
@@ -732,13 +750,19 @@ struct PlayerScreen: View {
                 screenHeight: size.height, pictureHeight: fittedHeight(size), safeBottom: safeBottom,
                 controlsShown: controlsShown, scrubberTop: size.height - safeBottom - controlsHeight, boxHeight: subtitleBox,
                 pillTop: pillHeight.map { size.height - safeBottom - PlayerLayout.overlayBottom(controlsShown: controlsShown, controlsHeight: controlsHeight) - $0 },
-                position: model.subtitlePosition,
+                position: SubtitleLooks.position(model.subtitleLook, model.subtitlePosition),
                 stripUnder: controlsShown && model.strip != nil ? topBarFoot : nil)
         }
         #endif
+        let look = model.subtitleLook
+        // Black band: centred in the film's lower band while it holds the lines and the controls are down.
+        if SubtitleLooks.spec(look).band, !controlsShown, !model.captionInsists,
+           let foot = SubtitleLooks.bandFoot(screenHeight: size.height, pictureHeight: fittedHeight(size), boxHeight: subtitleBox) {
+            return (foot, 1)
+        }
         let foot = PlayerLayout.subtitleFoot(
             screenHeight: size.height, pictureHeight: fittedHeight(size), safeBottom: safeBottom,
-            controlsShown: controlsShown, controlsHeight: controlsHeight, position: model.subtitlePosition)
+            controlsShown: controlsShown, controlsHeight: controlsHeight, position: SubtitleLooks.position(look, model.subtitlePosition))
         // Hidden, the foot is the rule's (8% of the picture over its foot); shown, it keeps 10 pt more over the
         // controls, as it had.
         return (controlsShown ? foot - 10 : foot, 1)
@@ -908,61 +932,74 @@ private struct BareStyle: ButtonStyle {
 #endif
 
 /// The drawn subtitle lines: the first, and the second over it at 85% (plans/dual-subtitles.md 4), 0.25 em apart,
-/// each in its own caption box, or both in one (One box). VoiceOver reads only the first: two languages read in a
-/// row are noise. `scale` is the second line's size (Split draws it at full size, alone).
-private struct SubtitleBlock: View {
+/// each in its own box, or both in one (One box). VoiceOver reads only the first: two languages read in a row are
+/// noise. `scale` is the second line's size (Split draws it at full size, alone). They draw in the profile's look
+/// (plans/2026-12-18-subtitle-menu-versions-panel.md 2.1), or in the viewer's caption style for Classic and while
+/// that style insists on its own background.
+struct SubtitleBlock: View {
     let first: String?
     let second: String?
     let size: SubtitleSize
-    /// The profile's background (D8), unless the viewer's caption settings decide it.
-    let background: SubtitleBackground
+    let look: SubtitleLook
     /// The viewer's caption settings decide the background (`PlayerModel.captionInsists`).
     let insists: Bool
+    /// The picture's own height: the look's size is a share of it (2.1.3).
+    let pictureHeight: CGFloat
+    /// An iPhone: the look's phone share.
+    let phone: Bool
     var oneBox = false
     /// The player's own file subtitles were never spoken line by line, so the file's are not; an addon track's
     /// lines stay readable, as they were.
     var firstHidden = false
     var scale = PlayerLayout.secondScale
-    /// The gap grows with Dynamic Type as the lines do.
-    @ScaledMetric(relativeTo: .title3) private var unit: CGFloat = 1
+    /// Settings' previews: their own size (the tile's), and a narrow side margin.
+    var fixedPoints: CGFloat?
+    var side = Theme.Space.l
 
     var body: some View {
-        let style = CaptionStyle.current.with(background, systemInsists: insists)
-        VStack(spacing: SubtitleLine.points(style, size) * 0.25 * unit) {
+        let style = CaptionStyle.current
+        let drawn = SubtitleLooks.drawn(look, systemInsists: insists)
+        let points = fixedPoints ?? SubtitleLooks.dynamicType(
+            SubtitleLooks.points(look, pictureHeight: pictureHeight, phone: phone, size: size, captionScale: style.scale))
+        VStack(spacing: points * 0.25) {
             if let second {
-                SubtitleLine(text: second, style: style, size: size, scale: scale, boxed: !oneBox)
+                line(second, style: style, points: points * scale, drawn: drawn)
                     .accessibilityHidden(true)
             }
             if let first {
-                SubtitleLine(text: first, style: style, size: size, boxed: !oneBox)
+                line(first, style: style, points: points, drawn: drawn)
                     .accessibilityHidden(firstHidden)
             }
         }
-        // One box: one caption box behind both lines and the gap between them.
-        .modifier(CaptionBox(on: oneBox, style: style, fill: style.oneBoxFill))
-        .padding(.horizontal, Theme.Space.l)
+        // One box: one box behind both lines and the gap between them.
+        .modifier(CaptionBox(on: oneBox && !drawn, style: style, fill: style.oneBoxFill))
+        .modifier(LookOneBox(on: oneBox && drawn, look: look, points: points))
+        .padding(.horizontal, side)
+    }
+
+    @ViewBuilder private func line(_ text: String, style: CaptionStyle, points: CGFloat, drawn: Bool) -> some View {
+        if drawn {
+            LookLines(text: text, look: look, points: points, face: style.face, unboxed: oneBox)
+        } else {
+            SubtitleLine(text: CueWrap.wrap(text, limit: SubtitleLooks.spec(look).limit), style: style, points: points, boxed: !oneBox)
+        }
     }
 }
 
-/// Subtitle text in the viewer's caption style: by default white on a dark
-/// box so it reads on any picture.
+/// Subtitle text in the viewer's caption style (Classic, and any look while the style insists): by default white on
+/// a dark box so it reads on any picture.
 private struct SubtitleLine: View {
     let text: String
     let style: CaptionStyle
-    let size: SubtitleSize
-    var scale: CGFloat = 1
+    /// After the look's share, the Size step, the caption scale and Dynamic Type.
+    let points: CGFloat
     /// Its own caption box and the style's colour behind its glyphs; in One box the block's one box stands in for
     /// both, so nothing draws twice.
     var boxed = true
 
-    static func points(_ style: CaptionStyle, _ size: SubtitleSize) -> CGFloat {
-        (Theme.type.headline + 3) * style.scale * CaptionStyle.factor(size)
-    }
-
     var body: some View {
-        let points = Self.points(style, size) * scale
         Text(text)
-            .font(style.face.map { .custom($0, size: points, relativeTo: .title3) } ?? .text(points, weight: .semibold, relativeTo: .title3))
+            .font(style.face.map { .custom($0, fixedSize: points) } ?? .system(size: points, weight: .semibold))
             .foregroundStyle(style.text)
             .modifier(CaptionEdge(edge: style.edge))
             .background(boxed ? style.highlight : .clear)
