@@ -34,6 +34,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -496,3 +497,14 @@ const val SUBTITLE_MENU_TAG = "subtitle-menu"
 
 /** The language the menu opens with: the one on, so a remote lands on its file (2.2.6). */
 fun menuOpensOn(rows: List<TrackChoice>): String? = subtitleLanguages(rows).firstOrNull { it.chosen }?.key
+
+/**
+ * An upright phone: there the subtitle menu and the versions panel are bottom sheets of at most half the screen, and
+ * the picture moves above them, so the line stays in sight while its look changes.
+ */
+@Composable
+fun uprightPhone(): Boolean =
+    Marquee.form == Form.Phone && LocalWindowInfo.current.containerSize.let { it.height > it.width }
+
+/** The most of the screen's height a sheet takes on an upright phone; the picture keeps the rest. */
+const val SHEET_SHARE = 0.5f

@@ -1,5 +1,7 @@
 package app.marquee.player
 
+import app.marquee.core.StreamChoiceCopy
+import app.marquee.core.StreamChoiceCopy.LargerFoot
 import app.marquee.core.model.Group
 import app.marquee.core.model.HiddenSummary
 import app.marquee.core.model.LargerHidden
@@ -134,5 +136,28 @@ class VersionsPanelTest {
         assertEquals(true, said.endsWith(", Playing"), said)
         assertEquals(true, "Shared by 1,204" in said, said)
         assertEquals(false, panelSpoken(fhd[0], playing = false).endsWith("Playing"))
+    }
+
+    @Test
+    fun `the foot offers Show them while some are left out, Hide them while they are listed, none without a cap`() {
+        val larger = LargerHidden(3, 10 * gib, QualityCounts(1, 2, 0, 0), 0)
+        assertEquals(
+            LargerFoot("3 versions over 10 GB are not listed", hide = false),
+            StreamChoiceCopy.largerFoot(snapshot(larger), 10 * gib),
+        )
+        assertEquals("Show them", StreamChoiceCopy.largerFoot(snapshot(larger), null)?.button)
+        val listing = snapshot().copy(showingLarger = true)
+        assertEquals(
+            LargerFoot("Versions over 10 GB are listed", hide = true),
+            StreamChoiceCopy.largerFoot(
+                listing,
+                10 * gib,
+            ),
+        )
+        assertEquals("Hide them", StreamChoiceCopy.largerFoot(listing, 10 * gib)?.button)
+        assertNull(StreamChoiceCopy.largerFoot(listing, null))
+        assertNull(StreamChoiceCopy.largerFoot(snapshot(), 10 * gib))
+        assertNull(StreamChoiceCopy.largerFoot(snapshot(larger.copy(count = 0)), 10 * gib))
+        assertNull(StreamChoiceCopy.largerFoot(null, 10 * gib))
     }
 }

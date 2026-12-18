@@ -135,6 +135,8 @@ fun PhoneVersions(
     modifier: Modifier = Modifier,
     held: Boolean = false,
     download: Boolean = false,
+    /** The profile's `streams.hideOverBytes`, for the foot while the larger versions are listed. */
+    hideCap: Long? = null,
 ) {
     val side = Marquee.safe.side
     val action = if (download) Action(DOWNLOAD_THIS, Icons.ArrowDownToLine) else Action(PLAY_THIS, PlayFilled)
@@ -338,21 +340,16 @@ fun PhoneVersions(
                     }
                 }
             }
-            // The size filter's foot (2.4.6): what it left out, one tap from the list.
-            snapshot?.largerHidden?.takeIf { it.count > 0 }?.let { larger ->
+            // The size filter's foot (2.4.6): what it left out, one tap from the list, or that it lists them.
+            StreamChoiceCopy.largerFoot(snapshot, hideCap)?.let { foot ->
                 item(key = "larger") {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = Marquee.space.xs),
                         horizontalArrangement = Arrangement.spacedBy(Marquee.space.s),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MqText(
-                            StreamChoiceCopy.largerFoot(larger.count, larger.overBytes),
-                            Modifier.weight(1f),
-                            role = TextRole.Callout,
-                            color = colors.muted,
-                        )
-                        SecondaryButton(StreamChoiceCopy.LARGER_SHOW, { versions?.showLarger() })
+                        MqText(foot.line, Modifier.weight(1f), role = TextRole.Callout, color = colors.muted)
+                        SecondaryButton(foot.button, { versions?.showLarger(!foot.hide) })
                     }
                 }
             }

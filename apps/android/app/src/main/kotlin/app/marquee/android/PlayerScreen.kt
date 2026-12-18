@@ -193,6 +193,9 @@ class PlayerHolder(
     /** Start the next episode by itself when one ends. A zap never does: the core offers it no next (zap.md 1.2). */
     val autoplayNext: Boolean get() = prefs.snapshot?.autoplayNext == true
 
+    /** The profile's size cap, for the versions panel's foot while it lists the larger versions. */
+    val hideCap: Long? get() = prefs.snapshot?.streams?.hideOverBytes
+
     /** The dial as pressed, until the profile's setting says it back; null shows the profile's. */
     private var pressedDial: Dial? by mutableStateOf(null)
 
@@ -594,6 +597,7 @@ fun PlayerScreen(
                 brightness = window.brightness,
                 onSubtitlePosition = holder::setSubtitlePosition,
                 zap = zap,
+                versionsOpen = panel,
             )
         }
         if (panel) {
@@ -607,6 +611,7 @@ fun PlayerScreen(
                 controller.playingKey,
                 onPlay = offer,
                 onClose = { panel = false },
+                hideCap = holder.hideCap,
             )
         }
     }
