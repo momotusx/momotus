@@ -132,10 +132,10 @@ enum VersionsPanelRules {
     enum Foot: Equatable {
         /// "3 versions over 10 GB are not listed", and Show them.
         case hidden(String)
-        /// "Versions over 10 GB are listed" (nil while the cap is unknown), and Hide them.
-        case listed(String?)
+        /// "Versions over 10 GB are listed", and Hide them.
+        case listed(String)
 
-        var line: String? {
+        var line: String {
             switch self {
             case .hidden(let line): line
             case .listed(let line): line
@@ -147,9 +147,10 @@ enum VersionsPanelRules {
     }
 
     /// The foot: while `showingLarger`, the profile's cap (`streams.hideOverBytes`) and Hide them; else the count and
-    /// the cap the filter used, and Show them; nil when the filter hid none.
+    /// the cap the filter used, and Show them; nil when the filter hid none, and while listed with no cap to name (Any
+    /// size, or the profile not read yet), since Hide them alone would not say what it hides.
     static func foot(_ s: VersionsSnapshot?, cap: Int64?) -> Foot? {
-        if s?.showingLarger == true { return .listed(StreamChoice.fill(words.page.larger.showing, ["size": cap.map(StreamChoice.bytes)])) }
+        if s?.showingLarger == true { return StreamChoice.fill(words.page.larger.showing, ["size": cap.map(StreamChoice.bytes)]).map(Foot.listed) }
         guard let hidden = s?.largerHidden, hidden.count > 0 else { return nil }
         return StreamChoice.pair(words.page.larger.foot, hidden.count, ["size": StreamChoice.bytes(hidden.overBytes)]).map(Foot.hidden)
     }
