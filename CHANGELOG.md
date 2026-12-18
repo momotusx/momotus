@@ -1,5 +1,90 @@
 # Changelog
 
+## [0.17.0](https://github.com/momotusx/momotus/compare/v0.16.2...v0.17.0) (2026-12-18)
+
+
+### Features
+
+* **android:** send the played audio for subtitle timing ([c1a4b51](https://github.com/momotusx/momotus/commit/c1a4b51e98e7ab3fcfb732d9ce16996e62b0ed1d))
+* **apple:** progress carries the playback speed ([bb552c2](https://github.com/momotusx/momotus/commit/bb552c29aba605ed4a8bc5b095adbabff0995563))
+* **apple:** speech tap sends the played audio to the subtitle timing ([d067c66](https://github.com/momotusx/momotus/commit/d067c661c0859c0582195fe0f5276d335c131e04))
+* **apps:** Android and web send the playback speed with progress ([1acc77e](https://github.com/momotusx/momotus/commit/1acc77e5f1ff7846e068c19def93e4e5cacf311d))
+* **core:** a late subtitle timing is rechecked at publish ([1da2ec4](https://github.com/momotusx/momotus/commit/1da2ec4e5f64c48e8539055f96e9167e52c7f381))
+* **core:** audio timing core: speech timeline, scorer and speech op ([6d51f90](https://github.com/momotusx/momotus/commit/6d51f9077a8bfebdf602c3c1fa8101987228ee76))
+* **core:** decide a subtitle's timing against a partial reference ([f57d50d](https://github.com/momotusx/momotus/commit/f57d50d398eb3aa6da11039e93e776e393f296a1))
+* **core:** follow a growing subtitle reference, publish in a gap, withdraw ([b7ba937](https://github.com/momotusx/momotus/commit/b7ba9379fb2d34c6bf6fb20203d46ecff6ac3b05))
+* **core:** listen field for the audio timing, false for now ([8deb5e9](https://github.com/momotusx/momotus/commit/8deb5e9884fdd37440ca3635255f818a40eb3719))
+* **core:** MP4 tx3g text tracks as a subtitle timing reference ([ea860f1](https://github.com/momotusx/momotus/commit/ea860f15f08632e380bf32a7cdb594e9afaddc8b))
+* **core:** only PGS and DVB shows count in streamed blocks ([c058bd9](https://github.com/momotusx/momotus/commit/c058bd974785011836d469b63fc63cda264b272b))
+* **core:** PGS and DVB shows from streamed blocks apply ([fb13f3d](https://github.com/momotusx/momotus/commit/fb13f3dc022ae20f06332b794fcd1f0a70fb24f4))
+* **core:** picture and hash majority subtitle references ([4564094](https://github.com/momotusx/momotus/commit/456409404ad3e5666e48691a8b1985cdd2e42feb))
+* **core:** read subtitle block times from served Matroska bytes ([acd52cf](https://github.com/momotusx/momotus/commit/acd52cf8b66a1f22835d0101a7afa427188ad518))
+* **core:** subtitles are timed against an Anchor reference ([f93a6fa](https://github.com/momotusx/momotus/commit/f93a6fa99b9d679161abc4afb5845d8dd0540feb))
+* **core:** the gap clock runs at the rate the player says it plays ([05988a1](https://github.com/momotusx/momotus/commit/05988a1c26adee7ba7a8f3ef49e967ed925991ca))
+* **core:** the played audio feeds the subtitle reference, in shadow ([044342c](https://github.com/momotusx/momotus/commit/044342c95f8e1c0ce769a389bdf6b6140e4278b6))
+* **core:** time subtitles against blocks read from the served bytes ([6f362dd](https://github.com/momotusx/momotus/commit/6f362ddc5a6b8c68ce6d48a6b39881975b7f22c9))
+* **core:** VobSub picture references apply, PGS and DVB stay in shadow ([9545a51](https://github.com/momotusx/momotus/commit/9545a51977475677479b6ed1568421987ded33ab))
+* **web:** speech tap sends the played audio to the subtitle timing ([4dd162a](https://github.com/momotusx/momotus/commit/4dd162a587d50ddb3b83168bc473b127311aafac))
+
+
+### Bug Fixes
+
+* **android:** speech commands are dropped while the view has no subscription ([dca14ce](https://github.com/momotusx/momotus/commit/dca14ce0cf553268d646e125e73e2d4ddca66dd1))
+* **android:** the one-time unavailable waits for the subscription ([1bbdae9](https://github.com/momotusx/momotus/commit/1bbdae973e2f4087ee58cedffee2262e82ea7484))
+* **android:** the speech tap drops a stale reason and says when it broke ([d7450fb](https://github.com/momotusx/momotus/commit/d7450fb2b8c47fe9051ffb6110368aae1182fd17))
+* **android:** the speech tap restarts its epoch on a drop and survives ([e5c6ed6](https://github.com/momotusx/momotus/commit/e5c6ed663b66d37ee1ce4fbde6c83b5ad3844347))
+* **apple:** native speech stamps use the playhead clock's own mapping ([3687331](https://github.com/momotusx/momotus/commit/3687331eb19bdb45d8c40886e22d47f8449b6cc9))
+* **apple:** no speech tap while the core's audio is in shadow ([de5d887](https://github.com/momotusx/momotus/commit/de5d887416cd6d764e4760577d8d993d9b3350b8))
+* **apple:** the second engine's speech taps no software path and follows the display axis ([b2a8e30](https://github.com/momotusx/momotus/commit/b2a8e307efb2e351301bcab16d7da4b677fdb34e))
+* **apple:** the speech drift check counts from the epoch's first stamp ([4d35758](https://github.com/momotusx/momotus/commit/4d3575801423d38fb1c7b2d763687db03fa8f766))
+* **apple:** the speech ring holds seconds of small tap callbacks ([701de1e](https://github.com/momotusx/momotus/commit/701de1e2567d1fee0b931941134dc71190f3f968))
+* **apple:** the subtitle timing taps an item only while the core listens ([a8aa531](https://github.com/momotusx/momotus/commit/a8aa531a8e0d5953043325ade5cdc298a7205397))
+* **apps:** every speech tap resamples exactly as ffmpeg does ([3ed29c5](https://github.com/momotusx/momotus/commit/3ed29c5fd7b6d69b1951eea26f262b1f9ae6c563))
+* **bridge:** an overflow report names its view and why ([c6a0364](https://github.com/momotusx/momotus/commit/c6a036407b75a7fb1e34b01f7f13cf174d4e8d47))
+* **bridge:** speech op refuses oversized pcm before decoding it ([83e5983](https://github.com/momotusx/momotus/commit/83e5983fa0319c1673a8f65b2a1a8eeb601dce0e))
+* **core:** a commit holds its growing source only while its line shows ([b9a9094](https://github.com/momotusx/momotus/commit/b9a90949e44fa3e7e556a8a0925b956a64351951))
+* **core:** a contradiction cancels a fix still waiting for its gap ([74e50f5](https://github.com/momotusx/momotus/commit/74e50f5ed90ac4dc3ac2fcf62bc386af31cd69f0))
+* **core:** a dropped streamed source never replaces the reference ([9e00e6d](https://github.com/momotusx/momotus/commit/9e00e6d3f7a066fb207bb07d8d0992ba22690b99))
+* **core:** a fix for a line not yet drawn applies at once, a dense one after 30 s of play ([52d458f](https://github.com/momotusx/momotus/commit/52d458f4a37b8e09147db268dec8d137ae6779d6))
+* **core:** a growing reference's verdict line names its source ([698d95b](https://github.com/momotusx/momotus/commit/698d95bf79da66cc417c699a025132a31ef5b58f))
+* **core:** a late reference waits for a gap, after the evidence ([4c9885b](https://github.com/momotusx/momotus/commit/4c9885b36ba101d60b924d2c6045d038b9c66ff8))
+* **core:** a late subtitle change waits for a gap in what is drawn ([87c9295](https://github.com/momotusx/momotus/commit/87c929512b255be7ec9f8759e186c590ec68fdf2))
+* **core:** a new gen restarts an audio scorer run in flight ([1c54c78](https://github.com/momotusx/momotus/commit/1c54c780852f39673deab32fda5fe03531be05c0))
+* **core:** a short skip while playing gives the subtitle playhead no rate ([e506746](https://github.com/momotusx/momotus/commit/e506746f83eac3478f9a32c8f02e0b4b54a919a6))
+* **core:** a skip after a skip gives the subtitle playhead no rate ([c7c012b](https://github.com/momotusx/momotus/commit/c7c012b59cd84866da3c28150d3d2d4390ef0da6))
+* **core:** a stall holds the subtitle playhead ([686a1ec](https://github.com/momotusx/momotus/commit/686a1ec20b3ffb5b501032f1b0d633747ae27b9a))
+* **core:** a tap that hears audio starts the source with its own clocks ([73b59bf](https://github.com/momotusx/momotus/commit/73b59bfb0e1f7bc42ef67eb4bcaa16a3450e71c5))
+* **core:** a track with unread boxes is no MP4 text reference ([4c7162b](https://github.com/momotusx/momotus/commit/4c7162bf53ceee28dd5ab4247fa793f7267726cf))
+* **core:** audio keeps decision 3's playing-time limits and per-track stops ([24dadd8](https://github.com/momotusx/momotus/commit/24dadd8e739d21fe5f3f5394bfdaaf1dbcbea5b7))
+* **core:** audio maps compared on their common support ([0bccd92](https://github.com/momotusx/momotus/commit/0bccd92e5ae447e854905bea575d6e0df9fa22fa))
+* **core:** hash rows group into sources pairwise and count every row ([2bdf68c](https://github.com/momotusx/momotus/commit/2bdf68cf962466fc91c034e304d9cb5e0ca2750d))
+* **core:** speech clock counts samples in u64, unavailable logs plain words ([b13313d](https://github.com/momotusx/momotus/commit/b13313d0dcdd39d4b27f760fe0acdebd984c5b04))
+* **core:** streamed blocks count after the head and rebuild boundedly ([600dd6a](https://github.com/momotusx/momotus/commit/600dd6a0fc408aece1cc6073fa22c7f6a5a682b3))
+* **core:** streamed windows ten minutes apart count from their first lines ([a3e7e4f](https://github.com/momotusx/momotus/commit/a3e7e4fc819b3d657bc384efa8c64b7cdc3873e1))
+* **core:** the audio line keeps listening through untappable tracks ([2fed489](https://github.com/momotusx/momotus/commit/2fed489f005bcbb55a3bd1f95e8d479fee55af36))
+* **core:** the MKV reader bounds what it retains and joins fragments ([4d55923](https://github.com/momotusx/momotus/commit/4d559230080ceda510186b3d190c18ad6f7a94ad))
+* **core:** the streamed MKV reader holds and parses a bounded amount ([88c7211](https://github.com/momotusx/momotus/commit/88c72117daa9df763dda26f9fe882affd8d7a9da))
+* **core:** the streamed reader counts bytes read once and asks rarely ([327d261](https://github.com/momotusx/momotus/commit/327d2618a91aa43fc1f84c731c9a279e01c94a6b))
+* **core:** the streamed source publishes what it read before it hands over ([53bafa7](https://github.com/momotusx/momotus/commit/53bafa770fc355006cebb3c8a5473eb7a3b4feb3))
+* **media:** an mp4 text track with unread boxes cannot prove it has no edits ([ae44ee4](https://github.com/momotusx/momotus/commit/ae44ee470a6c33c3e1d0c00083d1097694990448))
+* **media:** MP4 text reference refuses an unread edit list and caps samples on 32-bit ([b83503d](https://github.com/momotusx/momotus/commit/b83503ddc5862046c67777b10691239a7146419b))
+* **media:** streamed clusters count only for bytes read after the head ([0e56721](https://github.com/momotusx/momotus/commit/0e56721cc097eedc934ed7f725556baecceceac2))
+* **media:** stts sample cap checked on the counts before allocating ([c58cad3](https://github.com/momotusx/momotus/commit/c58cad3194d19fb2882fe729a7bc941d467f2fcb))
+* **media:** the MKV reader joins Void-separated clusters of a resumed play ([d82b0ba](https://github.com/momotusx/momotus/commit/d82b0bac5392154545198a5bce70caa65b43251e))
+* **runtime:** a failover ends the old source's listening and speech ([7458c8b](https://github.com/momotusx/momotus/commit/7458c8b33d4b77ace9093da7ec0ae1520b55aefc))
+* **web:** the speech tap listens only on a graph a Sound choice made ([85a86c6](https://github.com/momotusx/momotus/commit/85a86c69a5caca2afe6fcd76ffec38ebe64099ee))
+* **web:** the speech tap stops cleanly, skips seeks and allows a busy page ([3288831](https://github.com/momotusx/momotus/commit/32888313e479a115b768b73c1a7ace4a2247ed37))
+
+
+### Performance Improvements
+
+* **core:** a late subtitle change waits on the playhead while paused ([3df5dff](https://github.com/momotusx/momotus/commit/3df5dff7aa9b3620630fcf1b65e3e65bf7206752))
+* **core:** the audio scorer copies only the frames it heard ([07c7255](https://github.com/momotusx/momotus/commit/07c725527b748e3e9b856eff9c4971382f9442e1))
+* **core:** the audio scorer holds only the frames it heard ([5cf5da9](https://github.com/momotusx/momotus/commit/5cf5da960753e46177632952334c406d48917b16))
+* **core:** the streamed limits read the parser's running observed time ([a7d741c](https://github.com/momotusx/momotus/commit/a7d741cef116098363a995d09dec4b1b62917186))
+* **core:** the streamed reader holds merged spans, not every cluster ([193d73e](https://github.com/momotusx/momotus/commit/193d73e40a7e485757834511c92ee146e509abb9))
+* **core:** the streamed reader stops on bytes with no Matroska head ([d2e7115](https://github.com/momotusx/momotus/commit/d2e7115c18fb75bb285316e499e531f1c52c3f52))
+
 ## [0.16.2](https://github.com/momotusx/momotus/compare/v0.16.1...v0.16.2) (2026-12-17)
 
 
