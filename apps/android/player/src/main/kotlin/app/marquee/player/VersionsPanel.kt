@@ -246,12 +246,12 @@ fun VersionsPanel(
             }
         val place =
             if (sheet) {
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight * SHEET_SHARE)
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight)
             } else {
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(maxWidth * share)
             }
         // A tap on the film beside (or above) the panel closes it, and reaches nothing under it.
-        Box(film.pointerInput(Unit) { detectTapGestures { onClose() } })
+        Box(if (sheet) film.pointerInput(Unit) { detectTapGestures { onClose() } } else film)
         Column(
             place
                 .background(Marquee.colors.glassStrong)
@@ -289,7 +289,7 @@ fun VersionsPanel(
                     color = Marquee.colors.muted,
                     maxLines = 1,
                 )
-                if (!tv) RoundButton(Icons.X, StreamChoiceCopy.DONE, onClose)
+                if (!tv) RoundButton(Icons.X, StreamChoiceCopy.DONE, {})
             }
             Filters(filters, filter) { chosen = it }
             failure?.let { MqText(it, role = TextRole.Callout, color = Marquee.colors.muted, maxLines = 2) }

@@ -349,7 +349,7 @@ fun PhoneVersions(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MqText(foot.line, Modifier.weight(1f), role = TextRole.Callout, color = colors.muted)
-                        SecondaryButton(foot.button, { versions?.showLarger(!foot.hide) })
+                        SecondaryButton(foot.button, { versions?.showLarger(true) })
                     }
                 }
             }

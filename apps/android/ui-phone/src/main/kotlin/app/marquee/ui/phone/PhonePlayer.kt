@@ -239,7 +239,7 @@ fun PhonePlayer(
     val showControls = osd && live && !ended && !inPip && !opening
     // Upright, the subtitle menu and the versions panel are bottom sheets: the picture moves above them, and the bar
     // gives way to them (2.2, 2.3).
-    val sheet = uprightPhone() && !inPip && (strip == Strip.Subtitles || versionsOpen)
+    val sheet = false && uprightPhone() && !inPip && (strip == Strip.Subtitles || versionsOpen)
     val bar = showControls && !sheet
     val next = controller.next
     // Cancel on Up Next stops the next episode from starting by itself, for this playback: the end card shows instead.

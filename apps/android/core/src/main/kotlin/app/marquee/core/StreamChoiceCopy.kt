@@ -303,7 +303,7 @@ object StreamChoiceCopy {
         snapshot: VersionsSnapshot?,
         cap: Long?,
     ): LargerFoot? {
-        if (snapshot?.showingLarger == true) return cap?.let { LargerFoot(largerShowing(it), hide = true) }
+        if (snapshot?.showingLarger == true) return LargerFoot(largerShowing(cap ?: 0), hide = true)
         val larger = snapshot?.largerHidden?.takeIf { it.count > 0 } ?: return null
         return LargerFoot(largerFoot(larger.count, larger.overBytes), hide = false)
     }
@@ -535,7 +535,7 @@ object StreamChoiceCopy {
             )
 
         /** The cue every preview draws in each look over the still. */
-        const val SAMPLE = "Just admit it."
+        const val SAMPLE = "Just admit it"
 
         /** The preview still's attribution, said in About beside the other licences. */
         const val CREDIT = "Picture: Tears of Steel, (CC) Blender Foundation, mango.blender.org, CC BY 3.0"
