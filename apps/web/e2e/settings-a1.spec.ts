@@ -439,7 +439,23 @@ for (const form of ["tv", "desktop", "phone"] as const) {
       // Every preview's still loads once in sight (they load lazily).
       for (let i = 0; i < 12; i++) await tiles.nth(i).scrollIntoViewIfNeeded();
       await expect.poll(() => group.locator("img").evaluateAll((im) => im.every((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
-      await tiles.first().scrollIntoViewIfNeeded();
+      // Every look's sample whole in its tile, its box around all of it: a narrow tile draws it smaller, never cut.
+      const cut = () =>
+        group.locator(".lookpv").evaluateAll((pvs) =>
+          pvs
+            .filter((pv) => {
+              const cue = pv.querySelector(".cue")!;
+              const text = document.createRange();
+              text.selectNodeContents(cue);
+              const [t, c, b, p] = [text.getBoundingClientRect(), cue.getBoundingClientRect(), pv.querySelector(".cue-blk")!.getBoundingClientRect(), pv.getBoundingClientRect()];
+              return t.left < c.left - 0.5 || t.right > c.right + 0.5 || b.left < p.left || b.right > p.right;
+            })
+            .map((pv) => (pv as HTMLElement).dataset.sublook),
+        );
+      await expect.poll(cut).toEqual([]);
+      // A phone shows Broadcast bars, the widest line, in its narrow tile.
+      if (form === "phone") await group.locator('[data-f="look:bars"]').evaluate((el) => el.scrollIntoView({ block: "center" }));
+      else await tiles.first().scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${SHOTS}/settings-looks-${form}.png` });
       if (form === "tv") {
         await tiles.first().focus();

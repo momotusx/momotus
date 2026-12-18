@@ -235,9 +235,9 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 @media (hover: hover) {
   [data-form="desktop"] .smenu :is(.smrow, .smf, .stb:not(:disabled), .qb, .sub-step):hover { background-color: rgba(255, 255, 255, .14); }
 }
-/* Phone: anchored over Subtitles at the right, 44 px rows (WEB-20), it scrolls. Sideways a 390 px screen leaves the list
+/* Phone: anchored over Subtitles at the right, 48 px rows, it scrolls. Sideways a 390 px screen leaves the list
  * three rows over the bar, so it takes the full height at the right, the bar's left half in sight (it is inert under the
- * menu anyway); upright it sits over the bar across the width. */
+ * menu anyway); upright it is a bottom sheet at most half the screen high over the bar, the picture in the half above. */
 [data-form="phone"] .smenu { --u: .54px; --at: calc(var(--safe-bottom) + var(--osd-h, 120px) + 6px); right: calc(12px + env(safe-area-inset-right)); width: min(440px, calc(100% - 24px));
   max-width: none; max-height: calc(100% - var(--at) - 8px - env(safe-area-inset-top)); padding: 8px 6px; border-radius: 18px; font-size: 15px; }
 [data-form="phone"] .smrow, [data-form="phone"] .smf { min-height: 48px; }
@@ -250,7 +250,7 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="phone"] .smstyle { font-size: 14px; }
 [data-form="phone"] .smstyle .svr { display: none; }
 @media (orientation: portrait) {
-  [data-form="phone"] .smenu { left: calc(12px + env(safe-area-inset-left)); width: auto; }
+  [data-form="phone"] .smenu { --at: 0px; left: 0; right: 0; width: auto; max-height: 50%; padding-bottom: calc(8px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
 }
 @media (orientation: landscape) {
   [data-form="phone"] .smenu { --at: calc(8px + env(safe-area-inset-bottom)); }
@@ -323,7 +323,7 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 /* Upright, five columns do not fit 390 px: each version on two lines, its badges, size and Playing, then how it starts
  * and who shares it; the header row goes (every row says its own words). */
 @media (orientation: portrait) {
-  [data-form="phone"] .vpanel { width: 100%; top: auto; height: 86%; border-radius: 20px 20px 0 0; padding-top: 14px; }
+  [data-form="phone"] .vpanel { width: 100%; top: auto; height: 50%; border-radius: 20px 20px 0 0; padding-top: 14px; }
   [data-form="phone"] .vpcols { display: none; }
   [data-form="phone"] .vprow { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "b sz on" "st st sh"; gap: 6px 10px; height: auto; padding: 8px 12px; }
   [data-form="phone"] .vprow .vpb { grid-area: b; }
@@ -447,6 +447,10 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 
 /* Phone: compact controls along the bottom. */
 [data-form="phone"] .player-scr { position: fixed; inset: 0; }
+/* Upright, while the subtitle menu or the versions panel (bottom sheets, half the screen) is open, the picture and the
+ * lines its file placed move into the top half, so the line stays in sight while the viewer tunes it. */
+[data-form="phone"] .player-scr.sheet .video { height: 50%; }
+[data-form="phone"] .player-scr.sheet .cues-at { bottom: 50%; }
 [data-form="phone"] .osd-top { height: 120px; }
 /* Only a little taller than the controls at the foot, so a line lifted above
  * them stays bright. */
