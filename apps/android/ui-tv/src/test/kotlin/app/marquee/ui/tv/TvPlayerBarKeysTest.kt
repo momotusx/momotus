@@ -1,10 +1,12 @@
 package app.marquee.ui.tv
 
 import android.os.SystemClock
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.pressKey
+import app.marquee.core.client.saveShot
 import app.marquee.core.model.NextEpisode
 import app.marquee.core.model.Segment
 import app.marquee.core.model.SegmentKind
@@ -317,6 +320,23 @@ class TvPlayerBarKeysTest {
         compose.runOnIdle { assertEquals(1_000L, controller.subtitleDelayMs) }
         hold(300)
         compose.runOnIdle { assertEquals(1_250L, controller.subtitleDelayMs) }
+    }
+
+    /** The menu over a line on a 1920 by 1080 screen, saved for the eye (android-shots). */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun `the menu sits at the right over the bar, the line left of it`() {
+        playing()
+        compose.runOnIdle { play.player.say("You're a fool for traveling alone\nso completely unprepared") }
+        openMenu()
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val box = compose.onNode(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            box.right <= root.right && box.center.x > root.center.x,
+            "the menu $box is not at the right of $root",
+        )
+        saveShot(compose.onRoot().captureToImage().asAndroidBitmap(), "menu-tv-1920x1080")
     }
 
     @Test
