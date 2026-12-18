@@ -1,0 +1,96 @@
+/** The B11 versions panel's rules and the size filter's foot (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3,
+ * 2.4): its filters and their counts, the filter it opens on, each filter's rows, the line of a filter the size filter
+ * emptied, and the foot every versions list shows. player/versions-panel.tsx and screens/versions.tsx draw them. */
+
+import type { LargerHidden } from "../core/generated/LargerHidden";
+import type { SectionQuality } from "../core/generated/SectionQuality";
+import type { VersionRow } from "../core/generated/VersionRow";
+import type { VersionsSnapshot } from "../core/generated/VersionsSnapshot";
+import { bytes } from "./format";
+import { choiceWords, counted } from "./words";
+
+export type Filter = "all" | SectionQuality | "direct";
+const QUALITIES: SectionQuality[] = ["uhd", "fhd", "hd", "other"];
+const page = choiceWords.page;
+
+type Snap = Pick<VersionsSnapshot, "recommended" | "rows" | "sections" | "plugins" | "archive" | "largerHidden">;
+
+/** Every row the panel lists, once each: the addons' (the pick among them), then the plugins' and the Archive's. */
+export function panelRows(s: Snap): VersionRow[] {
+  const out = new Map<string, VersionRow>();
+  if (s.recommended) out.set(s.recommended.key, s.recommended);
+  for (const r of [...s.rows, ...s.plugins.rows, ...s.archive.rows]) if (!out.has(r.key)) out.set(r.key, r);
+  // The pick sits where the core ranks it among the rows; first only when no row holds it.
+  const ranked = [...s.rows, ...s.plugins.rows, ...s.archive.rows].map((r) => r.key);
+  return [...out.values()].sort((a, b) => rank(ranked, a.key) - rank(ranked, b.key));
+}
+const rank = (keys: string[], key: string) => {
+  const i = keys.indexOf(key);
+  return i < 0 ? -1 : i;
+};
+
+/** Over the player the list keeps the order it showed, so a row never moves under the focus: rows seen before keep
+ * their place, newcomers go after them in the core's order. `seen` is the panel's own and grows. */
+export function holdOrder(rows: VersionRow[], seen: string[]): VersionRow[] {
+  for (const r of rows) if (!seen.includes(r.key)) seen.push(r.key);
+  return [...rows].sort((a, b) => seen.indexOf(a.key) - seen.indexOf(b.key));
+}
+
+/** How many versions over the cap a filter would show (`largerHidden`). */
+const hiddenIn = (h: LargerHidden | null, f: Filter) => (!h ? 0 : f === "all" ? h.count : f === "direct" ? h.direct : h.byQuality[f]);
+
+/** A filter's rows: All every one, a quality its section's (the core's `sections`, addons' rows), Direct links each
+ * row a direct link plays. ponytail: plugin and Archive rows show under All and Direct only (no section from the core). */
+export function filterRows(s: Snap, f: Filter): VersionRow[] {
+  const all = panelRows(s);
+  if (f === "all") return all;
+  if (f === "direct") return all.filter((r) => r.kind === "direct");
+  const keys = new Set(s.sections.find((x) => x.quality === f)?.keys ?? []);
+  return all.filter((r) => keys.has(r.key));
+}
+
+export type FilterChip = { id: Filter; label: string; count: number; a11y: string };
+
+/** 2.3.3: All, 4K, 1080p, 720p and below, Other, then Direct links; a quality or Direct shows while it lists a row or
+ * the size filter left one of its versions out (its emptied line says so). */
+export function panelFilters(s: Snap): FilterChip[] {
+  const label = (f: Filter) => (f === "all" ? choiceWords.kind.all : f === "direct" ? choiceWords.kind.direct : page.sections[f]);
+  return (["all", ...QUALITIES, "direct"] as Filter[])
+    .map((id) => ({ id, count: filterRows(s, id).length }))
+    .filter(({ id, count }) => id === "all" || count > 0 || hiddenIn(s.largerHidden, id) > 0)
+    .map(({ id, count }) => ({
+      id,
+      count,
+      label: label(id),
+      a11y: choiceWords.kind.a11y.replace("{kind}", label(id)).replace("{versions}", counted("versions", count)),
+    }));
+}
+
+/** 2.3.3: the playing version's quality section, else All (a section that lists nothing, a row in none). */
+export function openFilter(s: Snap, playing: string | null): Filter {
+  const q = s.sections.find((x) => playing && x.keys.includes(playing))?.quality;
+  return q && filterRows(s, q).length ? q : "all";
+}
+
+const pair = (p: string[], n: number) => (p[n === 1 ? 0 : 1] ?? "").replaceAll("{n}", n.toLocaleString("en-US"));
+
+/** 2.3.6: a filter the size filter emptied: "All 3 4K versions are over 10 GB", Show them beside it; null otherwise. */
+export function emptiedLine(s: Snap, f: Filter): string | null {
+  const n = hiddenIn(s.largerHidden, f);
+  if (!s.largerHidden || filterRows(s, f).length || !n) return null;
+  const quality = f === "all" ? "" : f === "direct" ? choiceWords.kind.direct.toLowerCase() : page.sections[f];
+  return pair(page.larger.emptied, n).replace("{quality}", quality).replace("  ", " ").replace("{size}", bytes(s.largerHidden.overBytes));
+}
+
+/** 2.4.6: the foot under every versions list, "11 versions over 10 GB are not listed", while the filter left any out. */
+export function footLine(h: LargerHidden | null | undefined): string | null {
+  return h && h.count > 0 ? pair(page.larger.foot, h.count).replace("{size}", bytes(h.overBytes)) : null;
+}
+
+/** 2.3.4: the Shared by cell, its people count, else what kind of source it is. */
+export function sharedBy(r: VersionRow): { text: string; spoken: string } {
+  const seeds = r.status.kind === "torrent" ? r.status.seeds : null;
+  if (seeds !== null) return { text: seeds.toLocaleString("en-US"), spoken: page.source.shared.replace("{people}", counted("people", seeds)) };
+  const word = page.by[r.kind];
+  return { text: word, spoken: word };
+}

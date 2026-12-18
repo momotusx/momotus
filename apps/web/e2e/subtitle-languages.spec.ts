@@ -386,8 +386,8 @@ test("TV: two columns, the right one follows the focused language, Right moves i
   await expect.poll(() => focusedKey(page)).toMatch(/^sub:http/);
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${SHOTS}/subtitle-options-tv.png` });
-  // Enter on an option turns it on and closes the picker; the remote goes back to the subtitle strip it opened from
-  // (on the playing file's card after a change, on All languages when the pick was the file already on).
+  // Enter on an option turns it on and closes the picker; the remote goes back to the subtitle menu it opened from
+  // (on the playing file after a change, on All subtitle options when the pick was the file already on).
   await page.keyboard.press("ArrowUp");
   await expect.poll(() => focusedKey(page)).toMatch(/^sub:http/);
   const picked = (await focusedKey(page)).replace(/^sub:/, "");
@@ -395,10 +395,10 @@ test("TV: two columns, the right one follows the focused language, Right moves i
   const wasOn = (await optOn.count()) > 0 && (await optOn.getAttribute("data-f")) === `sub:${picked}`;
   await page.keyboard.press("Enter");
   await expect(page.locator(".subp")).toHaveCount(0);
-  await expect(page.locator(".sstrip")).toBeVisible();
-  // Exactly: a new file's card (its language's files shown, that card pressed), or All languages for the file already on.
-  await expect.poll(() => focusedKey(page)).toBe(wasOn ? "strip:all" : `card:${picked}`);
-  await expect(page.locator(`.sstrip [data-f="card:${picked}"]`)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".smenu")).toBeVisible();
+  // Exactly: a new file (its language open, that file pressed), or All subtitle options for the file already on.
+  await expect.poll(() => focusedKey(page)).toBe(wasOn ? "strip:all" : `menu:file:${picked}`);
+  await expect(page.locator(`.smenu [data-f="menu:file:${picked}"]`)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");
   // Timing on the remote: the value holds the focus, Left and Right step it (held, they repeat), Enter resets.
   await openSubtitlePicker(page, true);

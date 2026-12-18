@@ -340,7 +340,7 @@ test("the loading screen offers Choose another version when the core does: laid 
     const depth = () => page.evaluate(() => (history.state as { _depth?: number } | null)?._depth ?? 0);
     const paused = () => page.evaluate(() => document.querySelector("video")?.paused ?? null);
     const start = await depth();
-    const layer = page.locator(".vlayer");
+    const layer = page.locator(".vpanel");
     const openLayer = async () => {
       // A new play shows it once the core offers it (here at once); an arrow before that moves nothing.
       await expect(button).toBeVisible();
@@ -354,7 +354,8 @@ test("the loading screen offers Choose another version when the core does: laid 
       // An entry of its own above the play's, so Back closes it.
       expect(await depth()).toBe(start + 1);
       expect(await page.locator(".player-scr").evaluate((p) => (p as HTMLElement).inert)).toBe(true);
-      if (form === "tv") await expect.poll(active).toBe("versions:play");
+      // The panel opens on the playing row (else the first).
+      if (form === "tv") await expect.poll(active).toMatch(/^v:/);
     };
     // Back on the remote, or the browser's own Back.
     const back = async () => {
@@ -374,7 +375,7 @@ test("the loading screen offers Choose another version when the core does: laid 
     // A choice on Versions replaces the player: the old attempt ends and leaves no entry behind.
     await openLayer();
     from = commands.length;
-    await page.locator('[data-f="versions:play"]').click();
+    await page.locator(".vprow").first().click();
     await expect(layer).toHaveCount(0);
     await expect(page).not.toHaveURL(/versions/);
     await expect(page.locator(".ld.on")).toBeVisible();
@@ -426,19 +427,18 @@ test("Versions over a binge play: it shares the play's versions view, its order 
   const depth = () => page.evaluate(() => (history.state as { _depth?: number } | null)?._depth ?? 0);
   const playDepth = await depth();
   await button.click();
-  const layer = page.locator(".vlayer");
+  const layer = page.locator(".vpanel");
   await expect(layer).toBeVisible();
   await expect(page).toHaveURL(/binge=grp.*versions|versions.*binge=grp/);
   // The same view as the play's: opening the layer closes no versions view.
-  await page.locator(".vrow").first().waitFor();
+  await page.locator(".vprow").first().waitFor();
   expect(commands.slice(from).filter((c) => c.view === "versions" && c.command === null)).toEqual([]);
-  // The order holds while the layer is open; the newcomer goes after the rows already shown.
-  const order = () => page.locator(".vrow").evaluateAll((rs) => rs.map((r) => (r as HTMLElement).dataset.f?.split("#")[1] ?? "pick"));
-  expect(await order()).toEqual(["0", "1", "2"]);
+  // The order holds while the panel is open (the core's pick first, as it listed it); newcomers go after the rows shown.
+  const order = () => page.locator(".vprow").evaluateAll((rs) => rs.map((r) => (r as HTMLElement).dataset.f?.split("#")[1] ?? "pick"));
+  expect(await order()).toEqual(["pick", "0", "1", "2"]);
   flip = true;
   repush("versions");
-  await expect.poll(order).toEqual(["0", "1", "2", "new", "pick"]);
-  await expect(page.locator(".pick h2")).toHaveText("SD");
+  await expect.poll(order).toEqual(["pick", "0", "1", "2", "pick2", "new"]);
   // A reload on the layer: no entry of ours under it, so Back closes it in place and stays on the play,
   // and the browser's own Back after that leaves the play as usual.
   await page.reload();
@@ -454,14 +454,14 @@ test("Versions over a binge play: it shares the play's versions view, its order 
   const deep = await context.newPage();
   await deep.goto("/play/movie/mqlo/mqlo?form=desktop&binge=grp&versions=");
   await mute(deep);
-  const deepLayer = deep.locator(".vlayer");
+  const deepLayer = deep.locator(".vpanel");
   await expect(deepLayer).toBeVisible({ timeout: 30_000 });
   await deep.keyboard.press("Escape");
   await expect(deepLayer).toHaveCount(0);
   await expect(deep).toHaveURL(/\/play\/movie\/mqlo\/mqlo\?form=desktop&binge=grp$/);
   await deep.goto("/play/movie/mqlo/mqlo?form=desktop&binge=grp&versions=");
-  const chosen = (await deep.locator(".vrow").first().getAttribute("data-f", { timeout: 30_000 }))?.slice(2);
-  await deep.locator(".vrow").first().click();
+  const chosen = (await deep.locator(".vprow").first().getAttribute("data-f", { timeout: 30_000 }))?.slice(2);
+  await deep.locator(".vprow").first().click();
   await expect(deepLayer).toHaveCount(0);
   await expect(deep).toHaveURL(/\/play\/movie\/mqlo\/mqlo\?(form=desktop&)?binge=grp$/);
   expect(await deep.evaluate(() => (history.state as { key?: string } | null)?.key)).toBe(chosen);
@@ -502,10 +502,10 @@ test("a stall mid-play is told to the core; over a stalled frame the core's offe
   await expect(page.locator('[data-f="player:toggle"]')).toBeVisible();
   // It opens Versions over the play, paused; Back plays on.
   await page.keyboard.press("Enter");
-  await expect(page.locator(".vlayer")).toBeVisible();
+  await expect(page.locator(".vpanel")).toBeVisible();
   expect(await paused()).toBe(true);
   await page.keyboard.press("Escape");
-  await expect(page.locator(".vlayer")).toHaveCount(0);
+  await expect(page.locator(".vpanel")).toHaveCount(0);
   await expect.poll(paused).toBe(false);
   // The wait ends: the core hears that too.
   await page.evaluate(() => document.querySelector("video")?.dispatchEvent(new Event("playing")));
@@ -565,7 +565,8 @@ test("desktop and phone: over a stalled frame the core's offer stays in sight be
       });
     expect(await seen()).toBe(true);
     await button.click();
-    await expect(page.locator(".vlayer")).toBeVisible();
+    // The panel, or the Versions page's own empty state when nothing can play.
+    await expect(page.locator(":is(.vpanel, .vlayer)")).toBeVisible();
     release();
     await context.close();
   }
