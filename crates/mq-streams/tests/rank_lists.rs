@@ -260,6 +260,8 @@ fn saved() -> (u32, u32, u32, Vec<String>, Vec<u32>) {
                     last_binge_group: None,
                     kids: None,
                     conditions: &conditions,
+                    hide_over_bytes: None,
+                    pins: &[],
                 };
                 let ranked = rank(streams.clone(), &input);
                 let pick = ranked.best();
@@ -373,6 +375,8 @@ fn fresh(set: &str) -> BTreeMap<String, u32> {
             last_binge_group: None,
             kids: None,
             conditions: &conditions,
+            hide_over_bytes: None,
+            pins: &[],
         };
         let ranked = rank(parsed(listed, "torrentio"), &input);
         let good = ranked.best().is_some_and(|pick| {

@@ -57,7 +57,7 @@ struct StreamChoiceScreen: View {
     @ViewBuilder private func rows(_ p: Prefs) -> some View {
         let s = p.streams
         ChoiceRow(label: w.size.label, items: w.size.choices.map { ($0.value, $0.label) },
-                  isOn: { $0 == s.sizeLimitBytes }, focus: $focus, id: "size") { patch(["sizeLimitBytes": $0.map { $0 as any Sendable } ?? NSNull()]) }
+                  isOn: { $0 == s.sizeLimitBytes }, focus: $focus, id: "size") { patch(["sizeLimitBytes": -e.map { -e as any Sendable } ?? NSNull(), "sizeChosen": true]) }
         divider
         ChoiceRow(label: w.seeders.label, help: w.seeders.help, items: w.seeders.choices.compactMap { c in c.value.map { ($0, c.label) } },
                   isOn: { $0 == s.minSeeders }, focus: $focus, id: "seeders") { patch(["minSeeders": $0]) }

@@ -18,6 +18,15 @@ pub struct RankInput<'a> {
     /// and adult terms hide. `None` for an open profile.
     pub kids: Option<&'a [String]>,
     pub conditions: &'a Conditions,
+    /// The size filter's cap (plans/2026-12-18-subtitle-menu-versions-panel.md
+    /// 2.4.3): a version whose file is larger is hidden as `OverCap`, unless
+    /// pinned. None hides nothing; `max_size_bytes` stays its own rule.
+    pub hide_over_bytes: Option<u64>,
+    /// Stream keys the cap never hides: the playing version, the frozen
+    /// pick, the one a Resume plays. Matched by release identity, so a
+    /// pinned version keeps every source folded into it; the binge group
+    /// (`last_binge_group`) pins too.
+    pub pins: &'a [String],
 }
 
 const MAX_REASONS: usize = 3;
@@ -60,6 +69,8 @@ pub fn rank(streams: Vec<ParsedStream>, input: &RankInput<'_>) -> Ranked {
     let ranked = rank_within(streams, input);
     // The size limit hides only while something else is left: over-limit
     // rows come back when it would leave nothing (play-every-version 2d).
+    // The cap (`hide_over_bytes`) stays: its fallback runs over every list
+    // of a view at once, in the runtime.
     if !ranked.rows.is_empty()
         || !ranked
             .hidden
@@ -99,9 +110,19 @@ pub fn rank_kept(stream: ParsedStream, input: &RankInput<'_>) -> Option<RankedRo
 fn rank_within(streams: Vec<ParsedStream>, input: &RankInput<'_>) -> Ranked {
     let mut scored = Vec::new();
     let mut hidden = Vec::new();
+    let pinned: std::collections::HashSet<String> = (streams.iter())
+        .filter(|s| input.pins.contains(&s.key))
+        .map(release_identity)
+        .collect();
     for stream in streams {
         match gate(&stream, input) {
             Err(reason) => hidden.push(HiddenRow { stream, reason }),
+            // Only a version that would be listed is over the cap: Show
+            // them lists every one it hid.
+            Ok(_) if over_cap(&stream, input, &pinned) => hidden.push(HiddenRow {
+                stream,
+                reason: HideReason::OverCap,
+            }),
             Ok(class) => scored.push(score(stream, class, input)),
         }
     }
@@ -114,6 +135,40 @@ fn rank_within(streams: Vec<ParsedStream>, input: &RankInput<'_>) -> Ranked {
     });
     let rows = dedupe(scored, input);
     Ranked { rows, hidden }
+}
+
+/// The file the row plays (a pack's episode) is over the cap, and the row
+/// is not pinned. A row of no known size never is.
+fn over_cap(
+    s: &ParsedStream,
+    input: &RankInput<'_>,
+    pinned: &std::collections::HashSet<String>,
+) -> bool {
+    let over = input
+        .hide_over_bytes
+        .zip(weight(s, input).size)
+        .is_some_and(|(cap, size)| size > cap);
+    let binge =
+        input.last_binge_group.is_some() && s.binge_group.as_deref() == input.last_binge_group;
+    over && !binge && !input.pins.contains(&s.key) && !pinned.contains(&release_identity(s))
+}
+
+/// The versions among `streams`, the first source of each: one stream key
+/// or one release identity is one version, as the ranking folds them.
+pub fn versions<'a>(streams: impl IntoIterator<Item = &'a ParsedStream>) -> Vec<&'a ParsedStream> {
+    let mut seen = std::collections::HashSet::new();
+    streams
+        .into_iter()
+        .filter(|s| {
+            let identity = release_identity(s);
+            if seen.contains(&s.key) || seen.contains(&identity) {
+                return false;
+            }
+            seen.insert(s.key.clone());
+            seen.insert(identity);
+            true
+        })
+        .collect()
 }
 
 /// A torrent's info hash, lowercase.

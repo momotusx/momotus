@@ -88,6 +88,8 @@ fn cached_debrid_wins_and_duplicates_become_failover() {
         last_binge_group: None,
         kids: None,
         conditions: with_account(),
+        hide_over_bytes: None,
+        pins: &[],
     };
     let ranked = rank(sample(), &input);
     let best = ranked.best().unwrap();
@@ -124,6 +126,8 @@ fn effective_resolution_follows_the_screen() {
         last_binge_group: None,
         kids: None,
         conditions: engine(),
+        hide_over_bytes: None,
+        pins: &[],
     };
     // Only torrents: 4K DV and 1080p compete on a 1080p SDR stick.
     let only_torrents: Vec<_> = sample()
@@ -156,6 +160,8 @@ fn binge_group_and_preferences_apply() {
         last_binge_group: None,
         kids: None,
         conditions: engine(),
+        hide_over_bytes: None,
+        pins: &[],
     };
     let ranked = rank(sample(), &input);
     assert!(
@@ -190,6 +196,8 @@ fn binge_group_and_preferences_apply() {
         last_binge_group: Some("torrentio|4k|FLUX"),
         kids: None,
         conditions: engine(),
+        hide_over_bytes: None,
+        pins: &[],
     };
     let ranked = rank(only_torrents, &input);
     let best = ranked.best().unwrap();
@@ -260,6 +268,8 @@ fn a_4k_remux_does_not_win_on_a_1080p_screen() {
             last_binge_group: None,
             kids: None,
             conditions: engine(),
+            hide_over_bytes: None,
+            pins: &[],
         },
     );
     let best = ranked.best().unwrap();
@@ -300,6 +310,8 @@ fn a_browser_is_not_offered_what_it_cannot_decode() {
         last_binge_group: None,
         kids: None,
         conditions: engine(),
+        hide_over_bytes: None,
+        pins: &[],
     };
     let all = streams(
         "torrentio",
@@ -345,6 +357,8 @@ fn a_foreign_language_release_never_wins_on_seeds() {
         last_binge_group: None,
         kids: None,
         conditions: engine(),
+        hide_over_bytes: None,
+        pins: &[],
     };
     let all = streams(
         "torrentio",
@@ -399,6 +413,8 @@ fn the_original_ranks_above_a_dub() {
             last_binge_group: None,
             kids: None,
             conditions: &conditions,
+            hide_over_bytes: None,
+            pins: &[],
         };
         let ranked = rank(all.clone(), &input);
         let best = ranked.best().unwrap();
@@ -436,6 +452,8 @@ fn a_release_in_the_original_language_is_wanted() {
         last_binge_group: None,
         kids: None,
         conditions: &conditions,
+        hide_over_bytes: None,
+        pins: &[],
     };
     let all = streams(
         "torrentio",
@@ -473,6 +491,8 @@ fn an_unstated_resolution_ranks_below_a_stated_one() {
         last_binge_group: None,
         kids: None,
         conditions: engine(),
+        hide_over_bytes: None,
+        pins: &[],
     };
     let all = streams(
         "torrentio",
@@ -562,6 +582,8 @@ fn a_kid_sees_only_releases_named_as_the_allowed_title() {
         last_binge_group: None,
         kids: Some(&names),
         conditions: engine(),
+        hide_over_bytes: None,
+        pins: &[],
     };
     let ranked = rank(up_releases(), &input);
     assert_eq!(
@@ -592,6 +614,8 @@ fn an_open_profile_ranks_as_before() {
         last_binge_group: None,
         kids: None,
         conditions: engine(),
+        hide_over_bytes: None,
+        pins: &[],
     };
     let ranked = rank(up_releases(), &input);
     assert_eq!(hidden(&ranked, HideReason::LeavesApp), 0);
@@ -627,6 +651,8 @@ fn a_kid_matches_any_allowed_name_with_numbers_either_way() {
         last_binge_group: None,
         kids: Some(&names),
         conditions: engine(),
+        hide_over_bytes: None,
+        pins: &[],
     };
     assert_eq!(
         kept(&rank(all, &input)),
@@ -711,6 +737,8 @@ impl Case {
                 last_binge_group: None,
                 kids: None,
                 conditions: &self.conditions,
+                hide_over_bytes: None,
+                pins: &[],
             },
         )
     }
@@ -2797,6 +2825,8 @@ fn the_size_limit_lets_rows_back_rather_than_leave_nothing() {
             last_binge_group: None,
             kids: None,
             conditions: engine(),
+            hide_over_bytes: None,
+            pins: &[],
         };
         rank(torrents(), &input)
     };
@@ -2848,6 +2878,8 @@ fn ten_bit_h264_is_offered_unless_the_device_says_no() {
             last_binge_group: None,
             kids: None,
             conditions: engine(),
+            hide_over_bytes: None,
+            pins: &[],
         };
         hidden(&rank(all(), &input), HideReason::Unplayable)
     };
@@ -2888,6 +2920,8 @@ fn a_hi10p_name_without_a_codec_is_unplayable_without_ten_bit_h264() {
         last_binge_group: None,
         kids: None,
         conditions: engine(),
+        hide_over_bytes: None,
+        pins: &[],
     };
     let ranked = rank(
         streams(
@@ -2935,6 +2969,8 @@ fn an_xvid_avi_is_listed_only_where_apples_second_engine_is_on() {
             last_binge_group: None,
             kids: None,
             conditions: engine(),
+            hide_over_bytes: None,
+            pins: &[],
         };
         let ranked = rank(
             streams(
@@ -3004,6 +3040,8 @@ fn a_download_keeps_only_files_and_never_hides_for_space() {
         last_binge_group: None,
         kids: None,
         conditions: &c,
+        hide_over_bytes: None,
+        pins: &[],
     };
     let ranked = rank(all, &input);
     let reasons: Vec<_> = ranked.hidden.iter().map(|h| h.reason).collect();
@@ -3036,6 +3074,8 @@ fn a_download_ignores_speed_and_takes_the_smaller_file() {
         last_binge_group: None,
         kids: None,
         conditions: &c,
+        hide_over_bytes: None,
+        pins: &[],
     };
     let ranked = rank(all, &input);
     let order: Vec<u64> = ranked
@@ -3060,6 +3100,8 @@ fn kind_under(c: &Conditions, body: serde_json::Value) -> (SourceClass, SourceKi
         last_binge_group: None,
         kids: None,
         conditions: c,
+        hide_over_bytes: None,
+        pins: &[],
     };
     let ranked = rank(streams("a", 0, json!({ "streams": [body] })), &input);
     let row = ranked.best().unwrap_or_else(|| {
@@ -3161,4 +3203,139 @@ fn a_direct_only_player_hides_streams_that_need_headers_or_a_login() {
         "Movie.2020.1080p.WEB-DL.x264-PLAIN"
     );
     assert_eq!(hidden(&ranked, HideReason::Unplayable), 2);
+}
+
+// The size filter's cap (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.3).
+
+const CAP: u64 = 10 << 30;
+
+/// Ranks `rows` on the stick with the cap and `pins`.
+fn capped(rows: Vec<serde_json::Value>, pins: &[String], binge: Option<&str>) -> Ranked {
+    let case = Case::stick();
+    rank(
+        streams("t", 0, json!({ "streams": rows })),
+        &RankInput {
+            caps: &case.caps,
+            prefs: &case.prefs,
+            target: &case.target,
+            last_binge_group: binge,
+            kids: None,
+            conditions: &case.conditions,
+            hide_over_bytes: Some(CAP),
+            pins,
+        },
+    )
+}
+
+fn over_cap(ranked: &Ranked) -> usize {
+    ranked
+        .hidden
+        .iter()
+        .filter(|h| h.reason == HideReason::OverCap)
+        .count()
+}
+
+/// A file over the cap is hidden as over the cap, one at the cap and one
+/// of no stated size are kept, and with no cap nothing is.
+#[test]
+fn the_cap_hides_only_a_file_it_knows_is_larger() {
+    let rows = || {
+        vec![
+            seeded(1, "Movie.2020.2160p.BluRay.x265-BIG", 400, 14.0),
+            seeded(2, "Movie.2020.1080p.BluRay.x264-EDGE", 300, 10.0),
+            json!({ "name": "Link", "title": "Movie.2020.1080p.WEB-DL.x264-NOSIZE",
+                    "url": "https://a.example/m.mkv" }),
+        ]
+    };
+    let ranked = capped(rows(), &[], None);
+    assert_eq!(over_cap(&ranked), 1);
+    assert_eq!(ranked.rows.len(), 2, "at the cap and unsized are kept");
+    assert!(ranked.rows.iter().all(|r| !first_line(r).ends_with("-BIG")));
+    assert_eq!(
+        over_cap(&Case::stick().rank(rows())),
+        0,
+        "no cap, nothing hidden"
+    );
+}
+
+/// A file another gate hides keeps that reason: only what Show them could
+/// play is counted over the cap. The File size limit's own gate
+/// (maxSizeBytes) still hides as too large.
+#[test]
+fn another_gate_keeps_its_reason_over_the_cap() {
+    let case = Case {
+        prefs: StreamPrefs {
+            max_size_bytes: Some(12 << 30),
+            avoid: vec!["avoid".into()],
+            ..StreamPrefs::default()
+        },
+        ..Case::stick()
+    };
+    let ranked = rank(
+        streams(
+            "t",
+            0,
+            json!({ "streams": [
+                seeded(1, "Movie.2020.2160p.BluRay.x265-BIG", 400, 14.0),
+                seeded(2, "Movie.2020.1080p.WEBRip.x264-AVOID", 300, 11.0),
+                seeded(3, "Movie.2020.1080p.BluRay.x264-FAT", 300, 11.0),
+                seeded(4, "Movie.2020.1080p.WEBRip.x264-FIT", 300, 3.0),
+            ] }),
+        ),
+        &RankInput {
+            caps: &case.caps,
+            prefs: &case.prefs,
+            target: &case.target,
+            last_binge_group: None,
+            kids: None,
+            conditions: &case.conditions,
+            hide_over_bytes: Some(CAP),
+            pins: &[],
+        },
+    );
+    let reasons: Vec<HideReason> = ranked.hidden.iter().map(|h| h.reason).collect();
+    assert!(reasons.contains(&HideReason::TooLarge));
+    assert!(reasons.contains(&HideReason::Excluded));
+    assert_eq!(over_cap(&ranked), 1, "FAT alone");
+    assert_eq!(ranked.rows.len(), 1);
+}
+
+/// What plays is never hidden: a pinned key, every source of a pinned
+/// release, and the binge group the last episode played from.
+#[test]
+fn a_pinned_version_and_the_binge_group_stay_over_the_cap() {
+    let big = |i: u8| seeded(i, "Movie.2020.2160p.BluRay.x265-BIG", 400, 14.0);
+    let fit = seeded(9, "Movie.2020.1080p.WEBRip.x264-FIT", 300, 3.0);
+    let unpinned = capped(vec![big(1), fit.clone()], &[], None);
+    assert_eq!(unpinned.rows.len(), 1);
+    let key_1 = streams("t", 0, json!({ "streams": [big(1)] }))[0]
+        .key
+        .clone();
+    let pinned = capped(vec![big(1), fit.clone()], &[key_1], None);
+    assert_eq!(pinned.rows.len(), 2, "the pinned key");
+    let key_2 = streams("t", 0, json!({ "streams": [big(2)] }))[0]
+        .key
+        .clone();
+    let other_source = capped(vec![big(1), big(2), fit.clone()], &[key_2], None);
+    assert_eq!(over_cap(&other_source), 0, "its release's other source too");
+    assert_eq!(other_source.rows.len(), 2);
+    let mut binged = big(3);
+    binged["behaviorHints"] = json!({ "bingeGroup": "grp-4k" });
+    let binge = capped(vec![binged, fit], &[], Some("grp-4k"));
+    assert_eq!(binge.rows.len(), 2, "the binge group");
+}
+
+/// One version is one key or one release identity, as the ranking folds them.
+#[test]
+fn versions_count_a_release_once_across_its_sources() {
+    let all = streams(
+        "t",
+        0,
+        json!({ "streams": [
+            seeded(1, "Movie.2020.2160p.BluRay.x265-BIG", 400, 14.0),
+            seeded(2, "Movie.2020.2160p.BluRay.x265-BIG", 90, 14.0),
+            seeded(3, "Movie.2020.1080p.BluRay.x264-FAT", 300, 12.0),
+        ] }),
+    );
+    assert_eq!(versions(&all).len(), 2);
 }

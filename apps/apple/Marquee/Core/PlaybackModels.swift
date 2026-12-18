@@ -36,6 +36,24 @@ struct VersionsSnapshot: Decodable, Hashable, Sendable {
     var kinds: [KindChip]?
     /// The kind `setKind` chose: the card, rows and sections are then that kind's own, with no shortcuts.
     var selectedKind: String?
+    /// What the size filter left out of the lists (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.4); nil
+    /// when it hides nothing (switched off, Any size, `showLarger`), and from an older core.
+    var largerHidden: LargerHidden?
+}
+
+/// The versions over the size filter's cap, each counted once: by section quality, and those a direct link plays.
+struct LargerHidden: Decodable, Hashable, Sendable {
+    let count: Int
+    let overBytes: Int64
+    let byQuality: QualityCounts
+    let direct: Int
+}
+
+struct QualityCounts: Decodable, Hashable, Sendable {
+    let uhd: Int
+    let fhd: Int
+    let hd: Int
+    let other: Int
 }
 
 /// A kind chip: "torrent", "debrid" or "direct", the rows holding a source of it, and for debrid the one service
@@ -585,6 +603,9 @@ struct SubtitleTrack: Decodable, Hashable, Sendable, Identifiable {
     var release: String?
     /// OpenSubtitles says it was made for this very file (its hash): "Matches this file".
     var hashMatch: Bool?
+    /// Made for a release of the playing one's source family: "web", "disc", "dvd", "screener", "cam" or
+    /// "telesync" ("Same source, WEB"); older cores send none.
+    var sameSource: String?
     /// The frame rate it was made for, when one of it and the playing file's is PAL (25) and the
     /// other is not: "Made for 25 fps".
     var madeForFps: Double?

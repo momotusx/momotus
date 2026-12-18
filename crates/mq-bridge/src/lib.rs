@@ -3596,6 +3596,11 @@ impl Session {
                     .map_err(|_| "kind is torrent, debrid, direct or null")?;
                 versions.set_kind(kind);
             }
+            // Show them: an absent `show` is true; false hides them again.
+            (View::Versions(versions), "showLarger") => {
+                let show = command.get("show").map_or(Some(true), Value::as_bool);
+                versions.show_larger(show.ok_or("show is true or false")?);
+            }
             (View::Discover(discover), "select") => {
                 let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_owned);
                 // Absent keeps the current value; null clears it.

@@ -91,6 +91,10 @@ pub enum QualityPref {
 /// (base 1024).
 pub const DEFAULT_SIZE_LIMIT: u64 = 5 << 30;
 
+/// The cap `hideLarger` hides over when the size was not chosen in
+/// Settings (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.2).
+pub const DEFAULT_HIDE_OVER: u64 = 10 << 30;
+
 /// The user's profile preferences for picking streams.
 #[cfg_attr(
     feature = "ts",
@@ -124,6 +128,30 @@ pub struct StreamPrefs {
     pub prefer_ready: bool,
     /// Learn from the user's picks (applied by the runtime).
     pub learn: bool,
+    /// Settings' File size row wrote `size_limit_bytes` (it writes this
+    /// with it); first run and the old `quality` never do.
+    pub size_chosen: bool,
+    /// Versions over `hide_over_bytes` are left out of the list, never
+    /// a pinned one (2.4.3).
+    pub hide_larger: bool,
+    /// The cap `hide_larger` hides over (`hide_cap`), filled in by the
+    /// core when it reads the preferences; null at Any size. Read only: a
+    /// write of it is ignored.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub hide_over_bytes: Option<u64>,
+}
+
+impl StreamPrefs {
+    /// The one cap the size filter hides over, for the lists and for
+    /// Settings: the size chosen in Settings, none at Any size, else 10 GB.
+    /// The learned limit never moves it.
+    pub fn hide_cap(&self) -> Option<u64> {
+        if self.size_chosen {
+            self.size_limit_bytes
+        } else {
+            Some(DEFAULT_HIDE_OVER)
+        }
+    }
 }
 
 impl Default for StreamPrefs {
@@ -139,6 +167,9 @@ impl Default for StreamPrefs {
             hdr: true,
             prefer_ready: true,
             learn: true,
+            size_chosen: false,
+            hide_larger: true,
+            hide_over_bytes: Some(DEFAULT_HIDE_OVER),
         }
     }
 }
@@ -422,6 +453,9 @@ pub enum HideReason {
     /// A torrent with no engine and no debrid account, or a row only a
     /// debrid account resolves.
     NeedsDebrid,
+    /// Over the size filter's cap (`RankInput::hide_over_bytes`); Show
+    /// them lists it.
+    OverCap,
 }
 
 /// Lexicographic sort key (plans/m13-stream-choice.md 3.5): earlier fields

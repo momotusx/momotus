@@ -38,6 +38,17 @@
     "count": 0
   },
   "kinds": [],
+  "largerHidden": {
+    "byQuality": {
+      "fhd": 0,
+      "hd": 0,
+      "other": 0,
+      "uhd": 0
+    },
+    "count": 0,
+    "direct": 0,
+    "overBytes": 10737418240
+  },
   "nobodySharing": false,
   "note": null,
   "pendingAddons": [],

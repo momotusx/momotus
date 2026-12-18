@@ -34,7 +34,7 @@ type Msg = Record<string, unknown> & { id?: number; op?: string; view?: string; 
 /** What the page sent, in order. */
 const sent: Msg[] = [];
 
-const NOTE_PREFS: Prefs["streams"] = { quality: "balanced", maxHeight: null, maxSizeBytes: null, languages: [], avoid: [], sizeLimitBytes: 5 * GiB, minSeeders: 50, hdr: true, preferReady: true, learn: true };
+const NOTE_PREFS: Prefs["streams"] = { quality: "balanced", maxHeight: null, maxSizeBytes: null, languages: [], avoid: [], sizeLimitBytes: 5 * GiB, minSeeders: 50, hdr: true, preferReady: true, learn: true, sizeChosen: false, hideLarger: true, hideOverBytes: 10 * GiB };
 
 // The words the core's states are said in (shared with Android and Apple).
 const choice = JSON.parse(readFileSync(new URL("../../shared/stream-choice-words.json", import.meta.url), "utf8")) as { nobodySharing: { text: string } };
@@ -164,7 +164,7 @@ test.describe("Settings > Stream choice", () => {
     expect(sent.some((m) => m.op === "streamConditions")).toBe(true);
 
     const picks: [string, Partial<Prefs["streams"]>][] = [
-      ["choice-size:null", { sizeLimitBytes: null }],
+      ["choice-size:null", { sizeLimitBytes: null, sizeChosen: true, hideOverBytes: null }],
       ["choice-seeders:100", { minSeeders: 100 }],
       ["choice-height:720", { maxHeight: 720 }],
       ["choice-hdr:false", { hdr: false }],

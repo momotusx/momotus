@@ -14,6 +14,7 @@
     "nativeName": "English",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/0/eng.vtt"
@@ -33,6 +34,7 @@
     "nativeName": "English",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/1/eng.vtt"
@@ -52,6 +54,7 @@
     "nativeName": "English",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/2/eng.vtt"
@@ -71,6 +74,7 @@
     "nativeName": "English",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "SubSense",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/3/eng.vtt"
@@ -90,6 +94,7 @@
     "nativeName": "English",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "SubSense",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/4/eng.vtt"
@@ -109,6 +114,7 @@
     "nativeName": "English",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "SubSense",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/5/eng.vtt"
@@ -128,6 +134,7 @@
     "nativeName": "עברית",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/6/eng.vtt"
@@ -147,6 +154,7 @@
     "nativeName": "עברית",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/7/heb.vtt"
@@ -166,6 +174,7 @@
     "nativeName": "עברית",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/8/heb.vtt"
@@ -185,6 +194,7 @@
     "nativeName": "עברית",
     "ratio": 1.0,
     "release": "Sintel.2010.720p.DM.X264-HDxT",
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/9/heb.vtt"
@@ -204,6 +214,7 @@
     "nativeName": "עברית",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "SubSense",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/10/eng.vtt"
@@ -223,6 +234,7 @@
     "nativeName": "العربية",
     "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-QS",
+    "sameSource": "web",
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/11/ara.vtt"
@@ -242,6 +254,7 @@
     "nativeName": "العربية",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/12/ara.vtt"
@@ -261,6 +274,7 @@
     "nativeName": "Euskara",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/13/baq.vtt"
@@ -280,6 +294,7 @@
     "nativeName": "বাংলা",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/14/ben.vtt"
@@ -299,6 +314,7 @@
     "nativeName": "Bosanski",
     "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
+    "sameSource": "web",
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/15/bos.vtt"
@@ -318,6 +334,7 @@
     "nativeName": "Bosanski",
     "ratio": 1.0,
     "release": "Sintel (2010) 720p Bluray x264-vsenc",
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/16/bos.vtt"
@@ -337,6 +354,7 @@
     "nativeName": "Bosanski",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/17/bos.vtt"
@@ -356,6 +374,7 @@
     "nativeName": "Български",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/18/bul.vtt"
@@ -375,6 +394,7 @@
     "nativeName": "Català",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/19/cat.vtt"
@@ -394,6 +414,7 @@
     "nativeName": "中文",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/20/zho.vtt"
@@ -413,6 +434,7 @@
     "nativeName": "中文",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/21/zho.vtt"
@@ -432,6 +454,7 @@
     "nativeName": "Hrvatski",
     "ratio": 1.0,
     "release": "Sintel.2010.1080p-hrv",
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/22/srp.vtt"
@@ -451,6 +474,7 @@
     "nativeName": "Čeština",
     "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON_MaCo",
+    "sameSource": "web",
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/23/cze.vtt"
@@ -470,6 +494,7 @@
     "nativeName": "Čeština",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/24/cze.vtt"
@@ -489,6 +514,7 @@
     "nativeName": "Čeština",
     "ratio": 1.0,
     "release": "Sintel.2010.1080p-cze(1)",
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/25/cze.vtt"
@@ -508,6 +534,7 @@
     "nativeName": "Dansk",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/26/dan.vtt"
@@ -527,6 +554,7 @@
     "nativeName": "Nederlands",
     "ratio": 1.0,
     "release": "Sintel.2010.1080p.WEB.H264-CLASSiCALHD",
+    "sameSource": "web",
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/27/nld.vtt"
@@ -546,6 +574,7 @@
     "nativeName": "Nederlands",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/28/nld.vtt"
@@ -565,6 +594,7 @@
     "nativeName": "Eesti",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/29/est.vtt"
@@ -584,6 +614,7 @@
     "nativeName": "Suomi",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/30/fin.vtt"
@@ -603,6 +634,7 @@
     "nativeName": "Français",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/31/fre.vtt"
@@ -622,6 +654,7 @@
     "nativeName": "Français",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/32/fre.vtt"
@@ -641,6 +674,7 @@
     "nativeName": "Français",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/33/fre.vtt"
@@ -660,6 +694,7 @@
     "nativeName": "Français",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/34/fre.vtt"
@@ -679,6 +714,7 @@
     "nativeName": "Deutsch",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/35/ger.vtt"
@@ -698,6 +734,7 @@
     "nativeName": "Deutsch",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/36/ger.vtt"
@@ -717,6 +754,7 @@
     "nativeName": "Deutsch",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/37/ger.vtt"
@@ -736,6 +774,7 @@
     "nativeName": "Ελληνικά",
     "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
+    "sameSource": "web",
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/38/ell.vtt"
@@ -755,6 +794,7 @@
     "nativeName": "Ελληνικά",
     "ratio": 1.0,
     "release": "Sintel.2010.720p.SURROUND.x264-VODO.EL",
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/39/ell.vtt"
@@ -774,6 +814,7 @@
     "nativeName": "Ελληνικά",
     "ratio": 1.0,
     "release": "Sintel.2010.720p.SURROUND.x264-VODO",
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/40/ell.vtt"
@@ -793,6 +834,7 @@
     "nativeName": "Ελληνικά",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/41/ell.vtt"
@@ -812,6 +854,7 @@
     "nativeName": "Ελληνικά",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/42/ell.vtt"
@@ -831,6 +874,7 @@
     "nativeName": "Magyar",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/43/hun.vtt"
@@ -850,6 +894,7 @@
     "nativeName": "Magyar",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/44/hun.vtt"
@@ -869,6 +914,7 @@
     "nativeName": "Magyar",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/45/hun.vtt"
@@ -888,6 +934,7 @@
     "nativeName": "Bahasa Indonesia",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/46/ind.vtt"
@@ -907,6 +954,7 @@
     "nativeName": "Bahasa Indonesia",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/47/ind.vtt"
@@ -926,6 +974,7 @@
     "nativeName": "Italiano",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/48/ita.vtt"
@@ -945,6 +994,7 @@
     "nativeName": "Italiano",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/49/ita.vtt"
@@ -964,6 +1014,7 @@
     "nativeName": "Italiano",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/50/ita.vtt"
@@ -983,6 +1034,7 @@
     "nativeName": "Italiano",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/51/ita.vtt"
@@ -1002,6 +1054,7 @@
     "nativeName": "日本語",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/52/jpn.vtt"
@@ -1021,6 +1074,7 @@
     "nativeName": "മലയാളം",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/53/mal.vtt"
@@ -1040,6 +1094,7 @@
     "nativeName": "فارسی",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/54/per.vtt"
@@ -1059,6 +1114,7 @@
     "nativeName": "Polski",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/55/pol.vtt"
@@ -1078,6 +1134,7 @@
     "nativeName": "Polski",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/56/pol.vtt"
@@ -1097,6 +1154,7 @@
     "nativeName": "Polski",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/57/pol.vtt"
@@ -1116,6 +1174,7 @@
     "nativeName": "Polski",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/58/pol.vtt"
@@ -1135,6 +1194,7 @@
     "nativeName": "Português",
     "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
+    "sameSource": "web",
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/59/por.vtt"
@@ -1154,6 +1214,7 @@
     "nativeName": "Português",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/60/por.vtt"
@@ -1173,6 +1234,7 @@
     "nativeName": "Português",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/61/por.vtt"
@@ -1192,6 +1254,7 @@
     "nativeName": "Português",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/62/por.vtt"
@@ -1211,6 +1274,7 @@
     "nativeName": "Português (Brasil)",
     "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
+    "sameSource": "web",
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/63/pob.vtt"
@@ -1230,6 +1294,7 @@
     "nativeName": "Português (Brasil)",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/64/pob.vtt"
@@ -1249,6 +1314,7 @@
     "nativeName": "Română",
     "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-QS",
+    "sameSource": "web",
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/65/ron.vtt"
@@ -1268,6 +1334,7 @@
     "nativeName": "Română",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/66/ron.vtt"
@@ -1287,6 +1354,7 @@
     "nativeName": "Română",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/67/ron.vtt"
@@ -1306,6 +1374,7 @@
     "nativeName": "Română",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/68/ron.vtt"
@@ -1325,6 +1394,7 @@
     "nativeName": "Русский",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/69/rus.vtt"
@@ -1344,6 +1414,7 @@
     "nativeName": "Русский",
     "ratio": 1.0,
     "release": "Sintel.2010.720p.x264-VODO",
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/70/rus.vtt"
@@ -1363,6 +1434,7 @@
     "nativeName": "Русский",
     "ratio": 1.0,
     "release": "Sintel.2010.720p.x264-VODO",
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/71/rus.vtt"
@@ -1382,6 +1454,7 @@
     "nativeName": "Русский",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/72/ukr.vtt"
@@ -1401,6 +1474,7 @@
     "nativeName": "Српски",
     "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
+    "sameSource": "web",
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/73/srp.vtt"
@@ -1420,6 +1494,7 @@
     "nativeName": "Slovenčina",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/74/slo.vtt"
@@ -1439,6 +1514,7 @@
     "nativeName": "Slovenčina",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/75/slo.vtt"
@@ -1458,6 +1534,7 @@
     "nativeName": "Español",
     "ratio": 1.0,
     "release": "Sintel 2010 720p BluRay x264",
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/76/spa.vtt"
@@ -1477,6 +1554,7 @@
     "nativeName": "Español",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/77/spa.vtt"
@@ -1496,6 +1574,7 @@
     "nativeName": "Español",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/78/spa.vtt"
@@ -1515,6 +1594,7 @@
     "nativeName": "Español",
     "ratio": 1.0,
     "release": "Sintel.2010.720p.x264-VODO-spa",
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/79/spa.vtt"
@@ -1534,6 +1614,7 @@
     "nativeName": "ⵜⴰⵎⴰⵣⵉⵖⵜ",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/80/zgh.vtt"
@@ -1553,6 +1634,7 @@
     "nativeName": "Svenska",
     "ratio": 1.0,
     "release": "Sintel.2010.HDRip.XviD.AC3-ViSiON",
+    "sameSource": "web",
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/81/swe.vtt"
@@ -1572,6 +1654,7 @@
     "nativeName": "ไทย",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/82/tha.vtt"
@@ -1591,6 +1674,7 @@
     "nativeName": "Türkçe",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/83/tur.vtt"
@@ -1610,6 +1694,7 @@
     "nativeName": "Türkçe",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/84/tur.vtt"
@@ -1629,6 +1714,7 @@
     "nativeName": "Türkçe",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/85/tur.vtt"
@@ -1648,6 +1734,7 @@
     "nativeName": "Türkçe",
     "ratio": 1.0,
     "release": "Sintel.4K.UHD.ENG.FLAC.ITA.ENG.Sub.DMRip.1744p.X264_ZMachine-tur",
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/86/tur.vtt"
@@ -1667,6 +1754,7 @@
     "nativeName": "Українська",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "org.stremio.opensubtitlesv3",
     "timing": null,
     "url": "http://127.0.0.1:1/sub/0000000000000000000000000000000000000000000000000000000000000000/87/ukr.vtt"
