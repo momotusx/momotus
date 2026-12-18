@@ -304,14 +304,25 @@ test("subtitle size is the profile's; timing steps, holds and resets, and moves 
   await expect.poll(async () => (await prefs()).subtitleSize).toBe("large");
 
   await openPlayer(p);
-  await expect(p.locator(".player-scr")).toHaveAttribute("data-subsize", "large");
+  // Large on the default look: 5.6% of the picture's height times 1.25, 7% (lib/looks.ts), in the canvas's own px.
+  const share = () =>
+    p.evaluate(() => {
+      const v = document.querySelector("video");
+      const scr = document.querySelector<HTMLElement>(".player-scr");
+      if (!v || !scr || !v.videoWidth || !v.offsetHeight) return 0;
+      const r = v.getBoundingClientRect();
+      const k = r.height / v.offsetHeight;
+      const picture = (Math.min(r.width / v.videoWidth, r.height / v.videoHeight) * v.videoHeight) / k;
+      return Math.round((parseFloat(scr.style.getPropertyValue("--cue-size")) / picture) * 1000);
+    });
+  await expect.poll(share, { timeout: 30_000 }).toBe(70);
   // English ("eng" in the profile) turns on at start.
   const cue = () => p.evaluate(() => {
     const c = document.querySelector<HTMLTrackElement>('video track[data-line="1"]')?.track?.cues?.[0];
     return c ? [c.startTime, c.endTime] : null;
   });
   await expect.poll(cue, { timeout: 30_000 }).toEqual([1, 30]);
-  // Fine timing sits under the options of a language, in the full picker behind All languages (the strip also has its own stepper).
+  // Fine timing sits under the options of a language, in the full picker behind All subtitle options (the menu also has its own stepper).
   await openSubtitlePicker(p);
   await p.locator('[data-f="subopen:en"]').dispatchEvent("click");
   const timing = p.locator(".sub-delay .sub-val");
@@ -1987,13 +1998,14 @@ test("phone player, portrait and landscape: transport centred, scrubber then opt
         const c = await cue();
         expect(c?.lines).toBe(2);
         expect((c?.top ?? 0) - (c?.pictureBottom ?? 0)).toBeLessThanOrEqual(16);
-        expect(c?.font).toBe(24);
+        // Extra large on the default look: 6% of the picture's height on a phone, times 1.5 (lib/looks.ts).
+        expect(c?.font).toBeCloseTo((c?.picture ?? 0) * 0.06 * 1.5, 0);
         expect(c?.bottom ?? Infinity).toBeLessThanOrEqual(scrub.top);
         expect(clear(c, transport)).toBe(true);
       } else {
         // The controls cover the picture: the foot 8 px over the scrubber; the one-row bar sits low enough that two
         // large lines clear the transport at full size.
-        await expect.poll(async () => (await cue())?.font).toBe(24);
+        await expect.poll(async () => { const c = await cue(); return Math.round((c?.font ?? 0) - (c?.picture ?? 0) * 0.09); }).toBe(0);
         const track = await box(".scrub");
         await expect.poll(async () => track.top - ((await cue())?.bottom ?? 0)).toBeGreaterThanOrEqual(6);
         const c = await cue();
@@ -2015,7 +2027,7 @@ test("phone player, portrait and landscape: transport centred, scrubber then opt
         expect((c?.top ?? 0) - (c?.pictureBottom ?? 0)).toBeGreaterThanOrEqual(8);
         expect((c?.top ?? 0) - (c?.pictureBottom ?? 0)).toBeLessThanOrEqual(16);
       } else {
-        await expect.poll(async () => (await cue())?.font).toBe(24);
+        await expect.poll(async () => { const c = await cue(); return Math.round((c?.font ?? 0) - (c?.picture ?? 0) * 0.09); }).toBe(0);
         const c = await cue();
         expect(Math.abs((c?.pictureBottom ?? 0) - (c?.bottom ?? 0) - 0.08 * (c?.picture ?? 0))).toBeLessThanOrEqual(2);
       }

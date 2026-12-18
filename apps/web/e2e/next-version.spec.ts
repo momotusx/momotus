@@ -454,41 +454,45 @@ test("TV: Right from Play reaches a short list, and the focus stays on its row w
   await context.close();
 });
 
-test("a version changed from the player replaces that play in history: Back goes to Versions, then the title", async ({ browser }) => {
+test("a version changed from the player's versions panel replaces that play in history: Back goes where the play came from", async ({ browser }) => {
   const { context, page: p } = await page(browser);
   await p.goto(`/title/movie/${BBB_ID}?form=desktop`);
   await p.locator('[data-f="title:versions"]').click({ timeout: 60_000 });
   await expect(p).toHaveURL(/\/versions\//);
-  // A real file that is a row (the other may be the recommendation by now).
+  // A real file that is a row (the other may be the recommendation by now), on the Versions page or the panel.
   const rows = REAL.map((f) => p.locator(`[data-f="v:${keyOf(f)}"]`));
   const playRow = async () => {
-    // On every Versions page: once a real file is listed (the list may still be filling).
+    // Once a real file is listed (the list may still be filling).
     await expect.poll(async () => (await Promise.all(rows.map((r) => r.count()))).some((n) => n > 0), { timeout: 60_000 }).toBe(true);
     const i = (await rows[0]?.count()) ? 0 : 1;
     await rows[i]?.dispatchEvent("click");
-    await expect(p).toHaveURL(/\/play\//);
+    await expect(p).toHaveURL(/\/play\/[^?]*(\?(?!.*versions).*)?$/);
     await mute(p);
   };
   await playRow();
-  // The player's own Versions, and another (or the same) version from there.
-  await p.locator('[data-f="player:versionsact"]').dispatchEvent("click");
-  await expect(p).toHaveURL(/\/versions\//);
+  // The player's own Versions: the panel over the play (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3), and
+  // another (or the same) version from there.
+  const openPanel = async () => {
+    await p.locator('[data-f="player:versionsact"]').dispatchEvent("click");
+    await expect(p).toHaveURL(/[?&]versions/);
+    await expect(p.locator(".vpanel")).toBeVisible();
+    // It opens on the playing quality: every version, as the Versions page lists them.
+    await p.locator('[data-f="vpf:all"]').dispatchEvent("click");
+  };
+  await openPanel();
   await playRow();
   // Back: Versions, then the title; never the first play again.
   await p.goBack();
   await expect(p).toHaveURL(/\/versions\//);
   await p.goBack();
   await expect(p).toHaveURL(new RegExp(`/title/movie/${BBB_ID}(\\?|$)`));
-  // From the title's Play straight to the film, then its Versions: the
-  // play is replaced, so Back from the next play is Versions, then the title.
+  // From the title's Play straight to the film, then the panel: the play is replaced, so Back from the next play is
+  // the title.
   await p.locator('[data-f="title:play"]').click({ timeout: 60_000 });
   await expect(p).toHaveURL(/\/play\//);
   await mute(p);
-  await p.locator('[data-f="player:versionsact"]').dispatchEvent("click");
-  await expect(p).toHaveURL(/\/versions\//);
+  await openPanel();
   await playRow();
-  await p.goBack();
-  await expect(p).toHaveURL(/\/versions\//);
   await p.goBack();
   await expect(p).toHaveURL(new RegExp(`/title/movie/${BBB_ID}(\\?|$)`));
   await context.close();
