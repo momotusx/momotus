@@ -23,6 +23,9 @@ const PENDING = new Set([
   "json blocked.nothingPlaysHere.action: Show them",
   "json blocked.showRows: Show them",
 ]);
+// Said on purpose: the size filter's button, which lists what the viewer's own setting left out
+// (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.6, approved in design round 3).
+const SAID = new Set(["json page.larger.show: Show them"]);
 
 function literals(file: string): string[] {
   const src = ts.createSourceFile(file, readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -46,7 +49,7 @@ function values(v: unknown, path: string, out: [string, string][]) {
 test("Versions, the title page and the player never say the banned words", () => {
   const said = [...SOURCES.flatMap((f) => literals(f).map((t) => `${f}: ${t}`)), ...values(shared, "", []).filter(([p]) => p !== "about").map(([p, t]) => `json ${p}: ${t}`)];
   const hits = said.filter((s) => BANNED.some((b) => b.test(s.slice(s.indexOf(": ") + 2))));
-  expect(hits.filter((h) => !PENDING.has(h))).toEqual([]);
+  expect(hits.filter((h) => !PENDING.has(h) && !SAID.has(h))).toEqual([]);
   // A pending entry that is no longer said goes from the list.
   expect([...PENDING].filter((p) => !hits.includes(p))).toEqual([]);
 });
