@@ -667,7 +667,9 @@ function PlayerPage(props: {
         lines: cuesEl.getBoundingClientRect().height / k / (shrink() ? 0.85 : 1),
       });
       setShrink(place.shrink);
-      setCueAt(place.at);
+      // Placed from the picture's element; they hang in the screen, which reaches below it over an upright phone's sheet.
+      const under = surface ? local(surface.getBoundingClientRect()).bottom - box.bottom : 0;
+      setCueAt(place.at.bottom === undefined ? place.at : { bottom: place.at.bottom + under });
     }
     // A cue the file placed keeps the foot block's floor: over the title-safe line, and 8 px over the scrubber
     // while the controls show; one placed low, or many lines down, comes up to it, and over the foot block's
@@ -685,7 +687,7 @@ function PlayerPage(props: {
     }
   };
   createEffect(
-    on([lines, secondLines, layout, placed, cuesShown, osd, ended, panel, picture, lookId, () => prefs.state.data?.subtitleSize, () => prefs.state.data?.subtitlePosition], () =>
+    on([lines, secondLines, layout, placed, cuesShown, osd, ended, panel, layer, picture, lookId, () => prefs.state.data?.subtitleSize, () => prefs.state.data?.subtitlePosition], () =>
       requestAnimationFrame(placeCues),
     ),
   );
@@ -1729,7 +1731,7 @@ function PlayerPage(props: {
       data-scheme="dark"
       data-sublook={lookId()}
       style={{ ...lookVars(lookId()), "--cue-size": `${cueSize(lookId(), form(), picture() || viewport().h, prefs.state.data?.subtitleSize ?? "medium")}px` }}
-      classList={{ idle: idle(), started: started(), paused: pausedNow(), loading: wait() === "start", stalling: wait() === "stall", offering: another(), subs: strip() === "subs" }}
+      classList={{ idle: idle(), started: started(), paused: pausedNow(), loading: wait() === "start", stalling: wait() === "stall", offering: another(), subs: strip() === "subs", sheet: upright() && (strip() === "subs" || layer()) }}
       onPointerMove={wake}
       // A control taking focus (a Tab, a click) brings the controls up, so it is never focused out of sight.
       on:focusin={(e) => (e.target as Element).closest(".osd, .ptitle") && wake()}
