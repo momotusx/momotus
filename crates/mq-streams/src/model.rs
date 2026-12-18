@@ -135,8 +135,9 @@ pub struct StreamPrefs {
     /// a pinned one (2.4.3).
     pub hide_larger: bool,
     /// The cap `hide_larger` hides over (`hide_cap`), filled in by the
-    /// core when it reads the preferences; null at Any size. Read only: a
-    /// write of it is ignored.
+    /// core when it reads the preferences; null at Any size. It says the
+    /// cap the switch would use while `hide_larger` is off too. Read only:
+    /// a write of it is ignored.
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub hide_over_bytes: Option<u64>,
 }

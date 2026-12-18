@@ -465,6 +465,77 @@ async fn replays_and_picks_after_a_failure_teach_nothing() {
     assert_eq!(core.prefs().learned.fhd.size, 1, "a real choice");
 }
 
+/// The learning view with the profile's own stream preferences.
+async fn view_with(core: &Core, prefs: StreamPrefs) -> VersionsView {
+    let facts = TitleFacts::read(Some("52 min"), Some("2019-"), Some("2019-05-01"), Some(2));
+    let view = VersionsView::open(
+        core,
+        VersionsParams {
+            prefs,
+            ..params(facts)
+        },
+    );
+    until("done", || view.snapshot().done).await;
+    view
+}
+
+fn listed(view: &VersionsView) -> Vec<String> {
+    view.snapshot().rows.into_iter().map(|r| r.key).collect()
+}
+
+/// Plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.2: learning ranks,
+/// it never hides. A learned limit of 5 GB under a chosen 10 GB leaves the
+/// 6 GB version listed.
+#[tokio::test]
+async fn a_learned_limit_never_hides() {
+    let (core, _server) = learning_core().await;
+    let now = mq_library::hlc::now_ms();
+    core.set_prefs(
+        &serde_json::json!({ "learned": { "fhd": { "size": -3, "epoch": 0, "atMs": now } } }),
+    )
+    .unwrap();
+    let chosen = StreamPrefs {
+        size_chosen: true,
+        size_limit_bytes: Some(10 << 30),
+        ..StreamPrefs::default()
+    };
+    let view = view_with(&core, chosen).await;
+    assert_eq!(
+        view.snapshot().conditions.size_limit_bytes,
+        Some(5 << 30),
+        "learned"
+    );
+    assert!(listed(&view).contains(&LARGE.to_owned()));
+    assert_eq!(view.snapshot().larger_hidden, None);
+}
+
+/// 2.4.2: Settings' `hideOverBytes` is the cap the list hides over, and
+/// with the switch off it still names that cap while the list hides
+/// nothing.
+#[tokio::test]
+async fn settings_and_the_list_name_one_cap() {
+    let (core, _server) = learning_core().await;
+    core.set_prefs(
+        &serde_json::json!({ "streams": { "sizeLimitBytes": 5u64 << 30, "sizeChosen": true } }),
+    )
+    .unwrap();
+    let prefs = core.prefs().streams;
+    let view = view_with(&core, prefs.clone()).await;
+    let hidden = view.snapshot().larger_hidden.expect("the 6 GB version");
+    assert_eq!(
+        (hidden.count, Some(hidden.over_bytes)),
+        (1, prefs.hide_over_bytes)
+    );
+    assert!(!listed(&view).contains(&LARGE.to_owned()));
+    core.set_prefs(&serde_json::json!({ "streams": { "hideLarger": false } }))
+        .unwrap();
+    let prefs = core.prefs().streams;
+    assert_eq!(prefs.hide_over_bytes, Some(5 << 30));
+    let view = view_with(&core, prefs).await;
+    assert_eq!(view.snapshot().larger_hidden, None);
+    assert!(listed(&view).contains(&LARGE.to_owned()));
+}
+
 /// Mutation 20: "Forget what was learned" raises the epoch above every
 /// stamp, so a counter an offline device wrote before the reset reads as
 /// zero when it arrives.

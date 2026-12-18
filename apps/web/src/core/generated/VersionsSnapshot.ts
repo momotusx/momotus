@@ -86,7 +86,12 @@ selectedKind: SourceKind | null,
 /**
  * What the size filter leaves out of the addons', the Archive's and the
  * plugins' lists (plans/2026-12-18-subtitle-menu-versions-panel.md
- * 2.4.4); null while no cap hides anything: the filter off, Any size,
- * Show them, or a cap that would have left nothing.
+ * 2.4.4); null while it hides nothing: none over the cap, the filter
+ * off, Any size, Show them, or a cap that would have left nothing.
  */
-largerHidden: LargerHidden | null, };
+largerHidden: LargerHidden | null, 
+/**
+ * `showLarger` lists what the size filter would hide, until
+ * `showLarger` with `show: false`.
+ */
+showingLarger: boolean, };
