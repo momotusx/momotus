@@ -24,7 +24,7 @@ import Monitor from "lucide-solid/icons/monitor";
 import User from "lucide-solid/icons/user";
 import Wrench from "lucide-solid/icons/wrench";
 import type { Leveling, Speakers } from "../audio/leveler";
-import { createEffect, createResource, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
+import { createEffect, createResource, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { relayProviders, signInServer } from "../core/sign-in";
 import { mayDeleteAccount } from "../lib/sync";
 import type { PluginsAnswer } from "../core/generated/PluginsAnswer";
@@ -293,10 +293,25 @@ export function Choice<T>(props: {
 
 /** S1, the subtitle look chooser: a tile per look, the still with the look's name drawn in that look, its line under it. */
 function LookChooser(props: { value: SubtitleLook; onPick: (v: SubtitleLook) => void }) {
+  // A narrow tile (a phone's two across) draws the sample smaller when its line, box and all, would not fit whole:
+  // measured, as small hinted letters run wider than the design's share of the still.
+  const fit = (grid: HTMLElement) => {
+    for (const pv of grid.querySelectorAll<HTMLElement>(".lookpv")) {
+      pv.style.removeProperty("--fit");
+      const [room, cue] = [pv.querySelector<HTMLElement>(".lookcue")!.clientWidth, pv.querySelector<HTMLElement>(".cue-blk")!.offsetWidth];
+      if (cue > room) pv.style.setProperty("--fit", String((room / cue) * 0.97));
+    }
+  };
+  const fitted = (grid: HTMLElement) => {
+    const sizes = new ResizeObserver(() => fit(grid));
+    sizes.observe(grid);
+    void document.fonts?.ready.then(() => fit(grid));
+    onCleanup(() => sizes.disconnect());
+  };
   return (
     <div class="chips-row" role="radiogroup" aria-label={choiceWords.looks.title} data-fgroup="pref-look">
       <span class="kicker">{choiceWords.looks.title}</span>
-      <div class="looks">
+      <div class="looks" ref={fitted}>
         <For each={LOOK_ORDER}>
           {(l) => (
             <button
@@ -307,7 +322,7 @@ function LookChooser(props: { value: SubtitleLook; onPick: (v: SubtitleLook) => 
               data-f={`look:${l}`}
               onClick={() => props.onPick(l)}
             >
-              <span class="lookpv" data-sublook={l} style={{ ...lookVars(l), "--cue-size": `calc(var(--pv-h) * ${(LOOKS[l].tv * 3.6) / 100})` }} aria-hidden="true">
+              <span class="lookpv" data-sublook={l} style={{ ...lookVars(l), "--cue-size": `calc(var(--pv-h) * ${(LOOKS[l].tv * 3.6) / 100} * var(--fit, 1))` }} aria-hidden="true">
                 <img src={still} alt="" loading="lazy" decoding="async" />
                 <Show when={LOOKS[l].floor}>
                   <span class="lookfloor" />
