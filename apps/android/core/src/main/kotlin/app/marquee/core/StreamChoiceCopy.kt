@@ -469,7 +469,8 @@ object StreamChoiceCopy {
 
     const val TITLE = "Stream choice"
     const val LEDE =
-        "How Momotus picks the version to play. Every version stays in the list, so you can always pick another."
+        "How Momotus picks the version to play, and which versions the list shows. " +
+            "A version left out is one press away."
     const val SUMMARY = "{size}, shared by at least {people}"
     val SIZE =
         Setting(

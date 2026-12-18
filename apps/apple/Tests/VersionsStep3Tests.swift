@@ -255,6 +255,9 @@ private func literals(_ source: String) -> [String] {
     let pending: Set = [
         "blocked.nothingPlaysHere.action", "blocked.showRows",
     ]
+    // Said on purpose: the size filter's button, which lists what the viewer's own setting left out
+    // (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.6, approved in design round 3).
+    let said: Set = ["page.larger.show"]
     let json = try JSONSerialization.jsonObject(with: Data(contentsOf: app.appending(path: "../../shared/stream-choice-words.json")))
     var hits: [String] = []
     func walk(_ value: Any, _ path: String) {
@@ -263,7 +266,7 @@ private func literals(_ source: String) -> [String] {
         if let map = value as? [String: Any] { for (k, x) in map where !(path.isEmpty && k == "about") { walk(x, path.isEmpty ? k : "\(path).\(k)") } }
     }
     walk(json, "")
-    #expect(Set(hits).subtracting(pending).isEmpty, "\(hits)")
+    #expect(Set(hits).subtracting(pending).subtracting(said).isEmpty, "\(hits)")
     // A pending key no longer said leaves the list.
     #expect(pending.subtracting(hits).isEmpty, "\(pending.subtracting(hits))")
     var scanned = 0
