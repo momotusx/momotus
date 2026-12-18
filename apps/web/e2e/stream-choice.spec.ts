@@ -179,6 +179,35 @@ test.describe("Settings > Stream choice", () => {
     await expect(row).toContainText("Any size, shared by at least 100 people");
   });
 
+  test("S2: the switch under File size writes hideLarger, says the cap in use, and dims at Any size", async ({ browser }) => {
+    const page = await device(browser, "desktop", DEFAULTS_PORT);
+    await page.goto("/stream-choice?form=desktop");
+    const sw = page.locator('[data-f="choice:hide-larger"]');
+    // On by default: nothing chosen yet, so the cap is 10 GB, not the File size row's 5 GB.
+    await expect(sw).toHaveAttribute("aria-checked", "true");
+    await expect(sw).toHaveAccessibleName(/^Leave larger files out of the list/);
+    await expect(sw).toHaveAccessibleDescription("Versions over 10 GB are left out of the list.");
+    await sw.click();
+    await expect.poll(streams).toMatchObject({ hideLarger: false });
+    await expect(sw).toHaveAttribute("aria-checked", "false");
+    await sw.click();
+    await expect.poll(streams).toMatchObject({ hideLarger: true });
+    // A size chosen in the row above is the cap from then on.
+    await page.locator('[data-f="choice-size:2147483648"]').click();
+    await expect.poll(streams).toMatchObject({ sizeLimitBytes: 2 * GiB, sizeChosen: true, hideOverBytes: 2 * GiB });
+    await expect(sw).toHaveAccessibleDescription("Versions over 2 GB are left out of the list.");
+    // Any size: nothing to leave out, the switch dims and a press writes nothing.
+    await page.locator('[data-f="choice-size:null"]').click();
+    await expect(sw).toHaveAttribute("aria-disabled", "true");
+    await expect(sw).toHaveAccessibleDescription("Any size: nothing is left out.");
+    const writes = sent.filter((m) => m.op === "setPrefs").length;
+    await sw.click({ force: true });
+    await page.waitForTimeout(300);
+    expect(sent.filter((m) => m.op === "setPrefs").length).toBe(writes);
+    expect((await streams()).hideLarger).toBe(true);
+    await shot(page, "stream-choice-hide-larger", "desktop", false);
+  });
+
   test("what was learned shows with Undo each, and Forget clears it everywhere", async ({ browser }) => {
     // Counters as two devices' picks would leave them: 4K bigger files, 1080p fewer lines.
     await client.req("setPrefs", { patch: { learned: { uhd: { size: 3, picks: 4 }, fhd: { height: -4, picks: 5 } } } });
@@ -287,6 +316,22 @@ test.describe("Versions", () => {
     await expect(page.locator(".vstate")).toHaveText(/^\d+ versions?$/);
     await expect(page.locator(".device")).toHaveCount(0);
     await expect(page.locator(".versions-scr")).not.toContainText(/This TV:|speed not measured/);
+  });
+
+  test("2.4.6: the size filter's foot under the list names what it left out, and Show them asks the core for them", async ({ browser }) => {
+    let shown = false;
+    const hidden = { count: 11, overBytes: 10 * GiB, byQuality: { uhd: 9, fhd: 2, hd: 0, other: 0 }, direct: 0 };
+    const page = await device(browser, "desktop", PORTS.bridge, { versions: (s) => ({ ...s, largerHidden: shown ? null : hidden }) });
+    await page.goto(path("desktop"));
+    await firstRow(page);
+    const foot = page.locator(".vpfoot");
+    await expect(foot).toContainText("11 versions over 10 GB are not listed");
+    await expect(foot.locator('[data-f="larger:page"]')).toHaveText("Show them");
+    shown = true;
+    await foot.locator('[data-f="larger:page"]').click();
+    await expect.poll(() => sent.filter((m) => m.op === "command" && (m.command as { type?: string }).type === "showLarger").map((m) => (m.command as { show: boolean }).show)).toEqual([true]);
+    await shot(page, "versions-larger-foot", "desktop");
+    await page.context().close();
   });
 
   /** The rects of rows 2 and 3: a details line that grew row 1 would move them (row 1 itself lifts on TV focus). */

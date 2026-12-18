@@ -19,6 +19,7 @@ import { Chips } from "../components/grid";
 import { EmptyActs } from "../components/empty-acts";
 import { KeyedPage } from "../components/keyed-page";
 import { Why } from "../components/why";
+import { LargerFoot } from "../player/versions-panel";
 import { askKind, op, rawOf } from "../core/client";
 import type { SectionQuality } from "../core/generated/SectionQuality";
 import type { SourceKind } from "../core/generated/SourceKind";
@@ -690,6 +691,10 @@ export function VersionsPage(props: { kind: string; id: string; videoId: string;
                   <div class="alist-wait" aria-hidden="true">
                     <For each={[0, 1, 2, 3, 4]}>{() => <div class="skel" />}</For>
                   </div>
+                </Show>
+                {/* The size filter's foot (2.4.6): what it left out, and Show them. */}
+                <Show when={!dimmed()}>
+                  <LargerFoot snap={snap()} at="page" />
                 </Show>
                 {/* The learning note under the sections, where its arrival moves nothing above. */}
                 <Show when={note()?.text}>
