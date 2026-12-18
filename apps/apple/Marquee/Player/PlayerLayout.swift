@@ -1144,9 +1144,6 @@ enum BarRules {
         return out
     }
 
-    /// Five chips on the Mac and iPad, three on a phone (D5).
-    static func chipCap(phone: Bool) -> Int { phone ? 3 : 5 }
-
     /// A tap or click on the picture (D21): with a strip open it only closes the strip; else the controls toggle.
     static func pictureTapClosesStrip(_ strip: BarStrip?) -> Bool { strip != nil }
 

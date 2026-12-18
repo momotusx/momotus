@@ -1,0 +1,161 @@
+import Foundation
+
+/// The versions panel over the player (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3, design round 3 B11):
+/// quality filters with their counts, one line per version in fixed columns, and the size filter's foot (2.4.6).
+/// Every word is the shared words'.
+enum VersionsPanelRules {
+    /// A filter: every version, one quality section ("uhd", "fhd", "hd", "other"), or those a direct link plays.
+    enum Filter: Hashable { case all, section(String), direct }
+
+    /// A filter as drawn: its word, its count, and what a screen reader says ("1080p, 4 versions").
+    struct Chip: Hashable {
+        let filter: Filter
+        let label: String
+        let count: Int
+        let spoken: String
+    }
+
+    /// A keyboard stop: a filter by its place, a row by its place in the filter, or Show them.
+    enum Stop: Hashable { case filter(Int), row(Int), show }
+    enum Key { case up, down, left, right }
+
+    /// The panel's room: TV 1260 of 1920, a phone held across 640 of 844 (upright it takes the width), a Mac or an
+    /// iPad about as much as a phone, held between 560 and 880.
+    enum Form { case tv, phone, wide }
+
+    static let qualities = ["uhd", "fhd", "hd", "other"]
+
+    private static var words: StreamChoiceWords { StreamChoice.words }
+
+    static func width(window: CGSize, form: Form) -> CGFloat {
+        switch form {
+        case .tv: window.width * 1260 / 1920
+        case .phone: window.height > window.width ? window.width : window.width * 640 / 844
+        case .wide: min(window.width, max(560, min(window.width * 0.62, 880)))
+        }
+    }
+
+    /// Every version the panel lists, in the page's order (an empty state's dimmed rows, the plugins' last); the pick
+    /// first when the rows do not hold it, and marked Best pick wherever it is.
+    static func rows(_ s: VersionsSnapshot?, held: [String: [String]]? = nil) -> [VersionRow] {
+        guard let s else { return [] }
+        let pick = s.empty == nil ? s.recommended : nil
+        var listed = VersionWords.sections(s, held: held).flatMap(\.rows).map { row in
+            var row = row
+            if row.key == pick?.key { row.pick = true }
+            return row
+        }
+        if var pick, !listed.contains(where: { $0.key == pick.key }) {
+            pick.pick = true
+            listed.insert(pick, at: 0)
+        }
+        return listed
+    }
+
+    /// A row's quality section: the core's when its sections list it, else by its quality as the core sorts them.
+    static func section(_ row: VersionRow, in s: VersionsSnapshot?) -> String {
+        if let quality = s?.sections?.first(where: { $0.keys.contains(row.key) })?.quality { return quality }
+        switch row.quality {
+        case "4K": return "uhd"
+        case "1080p": return "fhd"
+        case "720p", "SD": return "hd"
+        default: return "other"
+        }
+    }
+
+    /// The rows a filter lists, in the list's order.
+    static func rows(_ filter: Filter, _ all: [VersionRow], in s: VersionsSnapshot?) -> [VersionRow] {
+        switch filter {
+        case .all: all
+        case .section(let quality): all.filter { section($0, in: s) == quality }
+        case .direct: all.filter { $0.playsAs == "direct" }
+        }
+    }
+
+    /// All, the four quality sections (an empty one too: the size filter can empty it), then Direct links only
+    /// when a direct link plays any; each with its count.
+    static func filters(_ all: [VersionRow], in s: VersionsSnapshot?) -> [Chip] {
+        let sections = qualities.map { q in chip(.section(q), words.page.sections[q] ?? q, rows(.section(q), all, in: s).count) }
+        let direct = rows(.direct, all, in: s).count
+        return [chip(.all, words.kind.all, all.count)] + sections + (direct > 0 ? [chip(.direct, words.kind.direct, direct)] : [])
+    }
+
+    private static func chip(_ filter: Filter, _ label: String, _ count: Int) -> Chip {
+        let spoken = words.kind.a11y.replacingOccurrences(of: "{kind}", with: label)
+            .replacingOccurrences(of: "{versions}", with: StreamChoice.counted("versions", count))
+        return Chip(filter: filter, label: label, count: count, spoken: spoken)
+    }
+
+    /// The filter the panel opens on: the playing version's section, or All when the list does not hold it.
+    static func opening(_ all: [VersionRow], playing: String?, in s: VersionsSnapshot?) -> Filter {
+        guard let row = all.first(where: { $0.key == playing }) else { return .all }
+        return .section(section(row, in: s))
+    }
+
+    /// Where the keys land as the panel opens: the playing row, else the first, else the filter on.
+    static func landing(_ shown: [VersionRow], playing: String?, filter: Int) -> Stop {
+        if let i = shown.firstIndex(where: { $0.key == playing }) { return .row(i) }
+        return shown.isEmpty ? .filter(filter) : .row(0)
+    }
+
+    /// One key: Up and Down by row, Up from the first row to the filter on, Left and Right along the filters, Down past
+    /// the last row to Show them (when the foot shows).
+    static func move(_ from: Stop, _ key: Key, filters: Int, rows: Int, show: Bool, selected: Int) -> Stop {
+        switch (from, key) {
+        case (.filter(let i), .left): .filter(max(0, i - 1))
+        case (.filter(let i), .right): .filter(min(filters - 1, i + 1))
+        case (.filter, .down): rows > 0 ? .row(0) : show ? .show : from
+        case (.row(let i), .up): i > 0 ? .row(i - 1) : .filter(selected)
+        case (.row(let i), .down): i < rows - 1 ? .row(i + 1) : show ? .show : from
+        case (.show, .up): rows > 0 ? .row(rows - 1) : .filter(selected)
+        default: from
+        }
+    }
+
+    /// A quality section the size filter emptied: "All 3 4K versions are over 10 GB"; nil while it lists any, or
+    /// when the filter hid none of it.
+    static func emptied(_ filter: Filter, shown: Int, _ s: VersionsSnapshot?) -> String? {
+        guard shown == 0, case .section(let quality) = filter, let hidden = s?.largerHidden else { return nil }
+        let by = hidden.byQuality
+        let n = switch quality {
+        case "uhd": by.uhd
+        case "fhd": by.fhd
+        case "hd": by.hd
+        default: by.other
+        }
+        guard n > 0 else { return nil }
+        return StreamChoice.pair(words.page.larger.emptied, n, ["quality": words.page.sections[quality], "size": StreamChoice.bytes(hidden.overBytes)])
+    }
+
+    /// The foot under every versions list: "3 versions over 10 GB are not listed"; nil when the filter hid none.
+    static func foot(_ s: VersionsSnapshot?) -> String? {
+        guard let hidden = s?.largerHidden, hidden.count > 0 else { return nil }
+        return StreamChoice.pair(words.page.larger.foot, hidden.count, ["size": StreamChoice.bytes(hidden.overBytes)])
+    }
+
+    /// Shared by: the people sharing a torrent ("1,204", said "shared by 1,204 people"), else its kind's word.
+    static func sharedBy(_ row: VersionRow) -> (cell: String, spoken: String) {
+        if case .torrent(let seeds?) = row.status {
+            let people = StreamChoice.counted("people", seeds)
+            return (StreamChoice.grouped(seeds), words.page.source["shared"]?.replacingOccurrences(of: "{people}", with: people) ?? people)
+        }
+        let word = words.page.by[row.playsAs] ?? ""
+        return (word, word)
+    }
+
+    /// Starts: the core's line with its tone, "On this device" for the version kept here.
+    static func starts(_ row: VersionRow) -> (text: String, tone: VersionWords.Tone)? {
+        if let kept = row.onDevice { return (kept, .ok) }
+        return row.line.flatMap { StreamChoice.lineWords($0) }.map { ($0.text, $0.tone) }
+    }
+
+    /// A row as a screen reader says it, every column in full: its badges and language, who shares it, how it
+    /// starts, its size, and Playing.
+    static func spoken(_ row: VersionRow, playing: Bool) -> String {
+        let parts: [String?] = VersionWords.badges(row).map(\.text) + [
+            VersionWords.languageTag(row), sharedBy(row).spoken, starts(row)?.text, row.sizeBytes.map(StreamChoice.bytes),
+            playing ? words.page.playing : nil,
+        ]
+        return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
