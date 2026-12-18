@@ -74,15 +74,16 @@ pub use views::library::{KindCount, LibrarySnapshot, LibrarySort, LibraryView};
 pub use views::pairing::{PairingSnapshot, PairingView};
 pub use views::playback::{
     Attempt, NextEpisode, PlayTarget, PlaybackPhase, PlaybackSnapshot, PlaybackView, Probe,
-    StartProgress, StartStage, SubtitleNote, SubtitleProblem, SubtitleTrack,
+    SourceFamily, StartProgress, StartStage, SubtitleNote, SubtitleProblem, SubtitleTrack,
 };
 pub use views::profiles::{ProfileInfo, ProfilesSnapshot, ProfilesView, SessionState, WipePending};
 pub use views::search::{SearchSnapshot, SearchView};
-pub use views::settings::{DiscoverPrefs, HomeRows, Prefs, SettingsView};
+pub use views::settings::{DiscoverPrefs, HomeRows, Prefs, SettingsView, SubtitleLook};
 pub use views::sign_in::{SignInSnapshot, SignInView};
 pub use views::title::{Episode, TitleHeader, TitleUpdate, TitleView};
 pub use views::versions::{
-    BlockedReason, BlockedVersions, EmptyAction, EmptyKind, EmptyVersions, KindChip, Pick,
-    PickHandle, RowOrigin, SectionQuality, SourceRows, TitleFacts, VersionRow, VersionSection,
-    VersionStatus, VersionsConditions, VersionsParams, VersionsSnapshot, VersionsView,
+    BlockedReason, BlockedVersions, EmptyAction, EmptyKind, EmptyVersions, KindChip, LargerHidden,
+    Pick, PickHandle, QualityCounts, RowOrigin, SectionQuality, SourceRows, TitleFacts, VersionRow,
+    VersionSection, VersionStatus, VersionsConditions, VersionsParams, VersionsSnapshot,
+    VersionsView,
 };

@@ -2345,3 +2345,77 @@ async fn plugin_repositories_over_the_protocol() {
     .await;
     assert_eq!(switched["ok"], true, "{switched}");
 }
+
+/// Plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.5: `showLarger`
+/// lists the versions over the size filter's cap (the snapshot then says
+/// nothing is left out), `show: false` leaves them out again, and anything
+/// but a bool is refused.
+#[tokio::test]
+async fn show_larger_takes_an_optional_bool() {
+    let core = Core::temporary("p").unwrap();
+    let (tx, mut rx) = Output::channel();
+    let mut session = Session::new(core, tx);
+    let subscribed = ask(
+        &mut session,
+        &mut rx,
+        json!({"id": 1, "op": "subscribe", "view": "versions",
+               "params": {"kind": "movie", "videoId": "tt1727587", "title": "Sintel"}}),
+    )
+    .await;
+    let sub = subscribed["result"]["sub"].as_u64().unwrap();
+    let capped = |s: &Value| s.get("largerHidden").is_some_and(|l| !l.is_null());
+    let lifted = |s: &Value| s.get("largerHidden").is_some_and(Value::is_null);
+    push_until(&mut rx, sub, |s| s["done"] == true && capped(s)).await;
+    // The reply, and the snapshot the command pushed, in either order.
+    async fn answered(
+        session: &mut Session,
+        rx: &mut mpsc::UnboundedReceiver<Outgoing>,
+        sub: u64,
+        id: u64,
+        command: Value,
+        pushed: impl Fn(&Value) -> bool,
+    ) -> Value {
+        let request = json!({"id": id, "op": "command", "sub": sub, "command": command});
+        session.handle_text(&request.to_string()).await;
+        let (mut reply, mut seen) = (None, false);
+        while reply.is_none() || !seen {
+            let message = next(rx).await;
+            if message["id"].as_u64() == Some(id) {
+                reply = Some(message);
+            } else if message["sub"].as_u64() == Some(sub)
+                && let Some(last) = message["updates"].as_array().and_then(|u| u.last())
+            {
+                seen |= pushed(last);
+            }
+        }
+        reply.unwrap()
+    }
+    let shown = answered(
+        &mut session,
+        &mut rx,
+        sub,
+        2,
+        json!({"type": "showLarger"}),
+        lifted,
+    )
+    .await;
+    assert_eq!(shown["ok"], true, "{shown}");
+    let hidden = answered(
+        &mut session,
+        &mut rx,
+        sub,
+        3,
+        json!({"type": "showLarger", "show": false}),
+        capped,
+    )
+    .await;
+    assert_eq!(hidden["ok"], true, "{hidden}");
+    let refused = ask(
+        &mut session,
+        &mut rx,
+        json!({"id": 4, "op": "command", "sub": sub,
+               "command": {"type": "showLarger", "show": "yes"}}),
+    )
+    .await;
+    assert_eq!(refused["ok"], false, "{refused}");
+}

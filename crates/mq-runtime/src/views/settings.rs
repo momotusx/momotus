@@ -36,8 +36,13 @@ pub struct Prefs {
     /// picture's height over the picture's foot (5 to 25; 8 is
     /// plans/dual-subtitles.md 11.3). Read clamped to that range.
     pub subtitle_position: u8,
-    /// What keeps subtitle text readable over the picture.
+    /// What keeps subtitle text readable over the picture: the Style row's
+    /// choice before the looks. The apps read `subtitle_look` instead.
     pub subtitle_background: SubtitleBackground,
+    /// How subtitles look (plans/2026-12-18-subtitle-menu-versions-panel.md
+    /// 2.1): never set, it reads from a `subtitle_background` the viewer
+    /// picked (`look_of`), else `Standard`.
+    pub subtitle_look: SubtitleLook,
     /// The second subtitle line (plans/dual-subtitles.md 3.1): `"audio"`
     /// for the spoken language, else a language tag ("en", "pt-BR"); null
     /// for none.
@@ -126,6 +131,42 @@ pub enum SubtitleBackground {
     Shadow,
 }
 
+/// A subtitle look (2.1.1): `Standard` the Netflix-like default (white
+/// Inter 700 with a soft black shadow, no box), `Classic` the boxed look
+/// before it, then the Settings choices A1 to A10 of the design page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, export_to = "../../../apps/web/src/core/generated/")
+)]
+#[serde(rename_all = "camelCase")]
+pub enum SubtitleLook {
+    #[default]
+    Standard,
+    Classic,
+    CleanEdge,
+    SoftBox,
+    Bars,
+    Yellow,
+    System,
+    Large,
+    Serif,
+    Glass,
+    Band,
+    Mono,
+}
+
+/// The look a Background picked in the Style row reads as (2.1.2): Box is
+/// the classic look, Outline the clean edge, Shadow the default's.
+fn look_of(background: SubtitleBackground) -> SubtitleLook {
+    match background {
+        SubtitleBackground::Box => SubtitleLook::Classic,
+        SubtitleBackground::Outline => SubtitleLook::CleanEdge,
+        SubtitleBackground::Shadow => SubtitleLook::Standard,
+    }
+}
+
 /// How the second subtitle line draws beside the first: above it in one
 /// block, at the top of the picture, or in one box with it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,6 +209,7 @@ impl Default for Prefs {
             subtitle_size: SubtitleSize::default(),
             subtitle_position: 8,
             subtitle_background: SubtitleBackground::default(),
+            subtitle_look: SubtitleLook::default(),
             second_subtitle: None,
             subtitle_layout: SubtitleLayout::default(),
             second_on_pause: false,
@@ -240,6 +282,13 @@ impl Core {
         prefs.subtitle_position = prefs
             .subtitle_position
             .clamp(*SUBTITLE_POSITIONS.start(), *SUBTITLE_POSITIONS.end());
+        // A look never set reads from the Background the viewer picked in
+        // the Style row, the only writer of that row (2.1.2).
+        let stored = |name: &str| rows.iter().any(|(key, _)| key == name);
+        if !stored("subtitleLook") && stored("subtitleBackground") {
+            prefs.subtitle_look = look_of(prefs.subtitle_background);
+        }
+        prefs.streams.hide_over_bytes = prefs.streams.hide_cap();
         prefs
     }
 
@@ -289,7 +338,9 @@ impl Core {
                 }
                 _ => vec![key.clone()],
             };
-            for leaf in leaves {
+            // The cap in use is the core's to work out (`hide_cap`): a write
+            // of it stores nothing.
+            for leaf in leaves.into_iter().filter(|l| l != "streams.hideOverBytes") {
                 let value = leaf
                     .split('.')
                     .try_fold(&stored, |at, part| at.get(part))
@@ -333,7 +384,8 @@ impl Core {
             }});
             return self.set_prefs(&patch);
         }
-        Ok(prefs)
+        // As stored, with what the core derives (the look, the cap).
+        Ok(self.prefs())
     }
 }
 

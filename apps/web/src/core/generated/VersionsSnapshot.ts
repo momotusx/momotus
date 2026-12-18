@@ -3,6 +3,7 @@ import type { BlockedVersions } from "./BlockedVersions";
 import type { EmptyVersions } from "./EmptyVersions";
 import type { HiddenSummary } from "./HiddenSummary";
 import type { KindChip } from "./KindChip";
+import type { LargerHidden } from "./LargerHidden";
 import type { LearnedNote } from "./LearnedNote";
 import type { SourceKind } from "./SourceKind";
 import type { SourceRows } from "./SourceRows";
@@ -81,4 +82,11 @@ kinds: Array<KindChip>,
  * The kind `setKind` chose: `recommended`, `rows` and `sections` are
  * then that kind's own pass, and `smaller` and `sharper` are null.
  */
-selectedKind: SourceKind | null, };
+selectedKind: SourceKind | null, 
+/**
+ * What the size filter leaves out of the addons', the Archive's and the
+ * plugins' lists (plans/2026-12-18-subtitle-menu-versions-panel.md
+ * 2.4.4); null while no cap hides anything: the filter off, Any size,
+ * Show them, or a cap that would have left nothing.
+ */
+largerHidden: LargerHidden | null, };

@@ -95,7 +95,7 @@ export default function StreamChoice() {
                 group="choice-size"
                 items={labelled(w.size.choices)}
                 isOn={(v) => s().sizeLimitBytes === v}
-                onPick={(v) => patch({ sizeLimitBytes: v })}
+                onPick={(v) => patch({ sizeLimitBytes: v, sizeChosen: true })}
               />
               <Choice<number>
                 label={w.seeders.label}

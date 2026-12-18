@@ -479,6 +479,14 @@ class VersionsView(
     fun setKind(kind: SourceKind?) {
         post(command("setKind") { put("kind", kind?.wire?.let(::JsonPrimitive) ?: JsonNull) })
     }
+
+    /**
+     * Lists the versions the size filter left out ([show] true, Show them), or leaves them out again;
+     * the core freezes the pick (`showLarger`).
+     */
+    fun showLarger(show: Boolean = true) {
+        post(command("showLarger") { put("show", JsonPrimitive(show)) })
+    }
 }
 
 /**

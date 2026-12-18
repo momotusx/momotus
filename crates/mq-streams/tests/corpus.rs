@@ -432,6 +432,8 @@ fn table() -> (String, Vec<String>, (u32, u32)) {
                     last_binge_group: None,
                     kids: None,
                     conditions: &conditions,
+                    hide_over_bytes: None,
+                    pins: &[],
                 };
                 let ranked = rank(streams.clone(), &input);
                 if default_user(corpus, p.name) {

@@ -14,6 +14,7 @@
     "nativeName": "English",
     "ratio": 1.0,
     "release": null,
+    "sameSource": null,
     "source": "Subs",
     "timing": {
       "offsetMs": 1950,
@@ -36,6 +37,7 @@
     "nativeName": "English",
     "ratio": 1.0427083333333333,
     "release": null,
+    "sameSource": null,
     "source": "Subs",
     "timing": {
       "offsetMs": 500,

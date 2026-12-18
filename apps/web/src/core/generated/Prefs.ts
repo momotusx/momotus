@@ -6,6 +6,7 @@ import type { LearnedByClass } from "./LearnedByClass";
 import type { StreamPrefs } from "./StreamPrefs";
 import type { SubtitleBackground } from "./SubtitleBackground";
 import type { SubtitleLayout } from "./SubtitleLayout";
+import type { SubtitleLook } from "./SubtitleLook";
 import type { SubtitleSize } from "./SubtitleSize";
 
 export type Prefs = { streams: StreamPrefs, 
@@ -28,9 +29,16 @@ subtitleSize: SubtitleSize,
  */
 subtitlePosition: number, 
 /**
- * What keeps subtitle text readable over the picture.
+ * What keeps subtitle text readable over the picture: the Style row's
+ * choice before the looks. The apps read `subtitle_look` instead.
  */
 subtitleBackground: SubtitleBackground, 
+/**
+ * How subtitles look (plans/2026-12-18-subtitle-menu-versions-panel.md
+ * 2.1): never set, it reads from a `subtitle_background` the viewer
+ * picked (`look_of`), else `Standard`.
+ */
+subtitleLook: SubtitleLook, 
 /**
  * The second subtitle line (plans/dual-subtitles.md 3.1): `"audio"`
  * for the spoken language, else a language tag ("en", "pt-BR"); null

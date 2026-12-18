@@ -97,14 +97,14 @@ class StreamChoiceSettingsTest {
     fun `each row writes its one field under streams, a null as no limit`() =
         runBlocking {
             val page = page(samples = 0)
-            page.set("sizeLimitBytes", null)
+            page.setSize(null)
             page.set("minSeeders", 100)
             page.set("languages", listOf("tr", "en"))
             until { sent.count { it.op() == "setPrefs" } == 3 }
             val patches = sent.filter { it.op() == "setPrefs" }.map { it.getValue("patch").toString() }
             assertEquals(
                 listOf(
-                    """{"streams":{"sizeLimitBytes":null}}""",
+                    """{"streams":{"sizeLimitBytes":null,"sizeChosen":true}}""",
                     """{"streams":{"minSeeders":100}}""",
                     """{"streams":{"languages":["tr","en"]}}""",
                 ),

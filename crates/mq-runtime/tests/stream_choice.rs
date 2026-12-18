@@ -591,7 +591,7 @@ async fn a_pick_while_the_recommendation_starts_waits_for_it() {
     let first = view.pick(&recommended);
     view.pick(LARGE);
     assert_eq!(core.prefs().learned.fhd.size, 0, "still starting");
-    first.handle.ready();
+    first.handle.ready(&recommended);
     view.pick(LARGE);
     assert_eq!(
         core.prefs().learned.fhd.size,
@@ -2931,10 +2931,7 @@ async fn up_next_keeps_its_release_line_with_its_shortcuts_and_sections() {
     assert_eq!(
         sections,
         [
-            (
-                SectionQuality::Uhd,
-                vec![key_of("Show.S01E01.2160p.WEB-DL.x265-CCC")]
-            ),
+            // The 15 GB 4K one is over the size filter's 10 GB: left out.
             (
                 SectionQuality::Fhd,
                 vec![key_of("Show.S01E01.1080p.WEB-DL.x264-AAA")]
@@ -2953,6 +2950,7 @@ async fn up_next_keeps_its_release_line_with_its_shortcuts_and_sections() {
             ),
         ]
     );
+    assert_eq!(s.larger_hidden.map(|l| l.by_quality.uhd), Some(1));
 
     // A first play: the ranking's best, nothing sharper within this screen.
     let view = versions_for(&core, DeviceCaps::basic_1080p()).await;
