@@ -155,7 +155,9 @@ test("a second line in the spoken language over the first, at 85%, its own timin
   // The second line's timing moves its cues alone.
   const starts = () => page.evaluate(() => [1, 2].map((n) => document.querySelector<HTMLTrackElement>(`video track[data-line="${n}"]`)?.track.cues?.[0]?.startTime ?? -1));
   expect(await starts()).toEqual([0, 0]);
-  await openSubtitlePicker(page);
+  // The menu's Second line opens the picker on its tab (All subtitle options opens it on the first line's).
+  if (!(await page.locator(".smenu").count())) await page.locator('[data-f="player:subs"]').dispatchEvent("click");
+  await page.locator('[data-f="menu:second"]').dispatchEvent("click");
   await expect(page.locator('[data-f="sub:line2"]')).toHaveAttribute("aria-checked", "true");
   await page.locator('[data-f="subopen:en"]').click();
   for (let i = 0; i < 3; i++) await page.locator('[data-f="sub:later"]').click();
@@ -208,8 +210,9 @@ test("each layout: Stacked one block, One box one background, Split from the top
   // Stacked: one foot block, no box around both.
   await expect(page.locator(".cues")).toHaveCount(1);
   await expect(page.locator(".cue-box")).toHaveCount(0);
-  // Each line's box is the design's 60% black (owner, 2026-10-28: 4.5:1 over a white picture).
-  expect(await page.evaluate(() => Array.from(document.querySelectorAll(".cues .cue"), (el) => getComputedStyle(el).backgroundColor))).toEqual(Array(3).fill("rgba(0, 0, 0, 0.6)"));
+  // The default look draws each line with its shadow and no box (plans/2026-12-18-subtitle-menu-versions-panel.md 2.1).
+  expect(await page.evaluate(() => Array.from(document.querySelectorAll(".cues .cue"), (el) => getComputedStyle(el).backgroundColor))).toEqual(Array(3).fill("rgba(0, 0, 0, 0)"));
+  expect(await page.evaluate(() => Array.from(document.querySelectorAll(".cues .cue"), (el) => getComputedStyle(el).textShadow !== "none"))).toEqual(Array(3).fill(true));
   // One box: one background holds both lines.
   await setPrefs({ subtitleLayout: "oneBox" });
   await expect(page.locator(".cue-box .cue")).toHaveCount(3);

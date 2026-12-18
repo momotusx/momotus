@@ -119,8 +119,12 @@ test("plays a direct source through the core's stream server", async ({ page }) 
     .poll(() => page.evaluate(() => document.querySelector<HTMLTrackElement>('video track[data-line="1"]')?.track?.cues?.length ?? 0), { timeout: 30_000 })
     .toBeGreaterThan(0);
   expect(await page.evaluate(() => document.querySelector<HTMLTrackElement>('video track[data-line="1"]')?.track?.mode)).toBe("hidden");
-  // The picker gives way to the strip again; Back closes it onto Subtitles.
-  await expect.poll(() => focused(page)).toMatch(/^(card:http|strip:all)/);
+  // The picker gives way to the menu again; Back closes the open language, then the menu onto Subtitles.
+  await expect.poll(() => focused(page)).toMatch(/^(menu:file:http|strip:all)/);
+  if (await page.locator('.smenu [aria-expanded="true"]').count()) {
+    await page.keyboard.press("Escape");
+    await expect.poll(() => focused(page)).toMatch(/^menu:lang:/);
+  }
   await page.keyboard.press("Escape");
   await expect.poll(() => focused(page)).toBe("player:subs");
   await expect(page.locator('[data-f="player:subs"] small')).not.toContainText("Off");
