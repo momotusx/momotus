@@ -208,7 +208,7 @@ class PhoneSubtitleSheetTest {
         compose.runOnIdle { player.open() }
         compose.waitUntil(10_000) { controller.stage == PlaybackController.Stage.Playing }
         compose.onNodeWithContentDescription("Subtitles, Off, 2 languages").performClick()
-        compose.onNodeWithText("More languages").performClick()
+        compose.onNodeWithText("All subtitle options").performClick()
         compose.onNodeWithContentDescription("Turkish options").performClick()
         compose.onNodeWithContentDescription("Back to languages").assertExists()
         compose.onNodeWithContentDescription("Turkish 1").assertExists()
@@ -342,7 +342,7 @@ class PhoneSubtitleSheetTest {
     }
 
     @Test
-    fun `More languages opens a full-height sheet at the right of the player, Back closes it`() {
+    fun `All subtitle options opens a full-height sheet at the right of the player, Back closes it`() {
         compose.setContent {
             MarqueeTheme(
                 Form.Phone,
@@ -350,9 +350,9 @@ class PhoneSubtitleSheetTest {
         }
         compose.runOnIdle { player.open() }
         compose.waitUntil(10_000) { controller.stage == PlaybackController.Stage.Playing }
-        // Subtitles opens its strip; More languages there opens the full picker (plans/player-bar.md D5).
+        // Subtitles opens its menu; All subtitle options there opens the full picker (2.2.4).
         compose.onNodeWithContentDescription("Subtitles", substring = true).performClick()
-        compose.onNodeWithText("More languages").performClick()
+        compose.onNodeWithText("All subtitle options").performClick()
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
         val sheet = compose.onNodeWithTag(SUBTITLE_SHEET_TAG).fetchSemanticsNode().boundsInRoot
         val density = compose.activity.resources.displayMetrics.density
