@@ -90,8 +90,8 @@ type Open = { page: Page; commands: { command: Json; view: string | null }[]; re
 
 /** A page on this spec's core at `path` with `form`, the controls up and the video paused (so they stay), the start
  * subtitle on unless `off`. `patch` rewrites the playback view's snapshots. */
-async function open(browser: Browser, path: string, form: "desktop" | "phone" | "tv", options: BrowserContextOptions, patch: (s: Json) => Json = (s) => s, keep = false): Promise<Open> {
-  const { context, commands, repush } = await patchedContext(browser, BAR_PORT, { reducedMotion: "reduce", ...options }, (view, s) => (view === "playback" ? patch(s) : s));
+async function open(browser: Browser, path: string, form: "desktop" | "phone" | "tv", options: BrowserContextOptions, patch: (s: Json) => Json = (s) => s, keep = false, versions: (s: Json) => Json = (s) => s): Promise<Open> {
+  const { context, commands, repush } = await patchedContext(browser, BAR_PORT, { reducedMotion: "reduce", ...options }, (view, s) => (view === "playback" ? patch(s) : view === "versions" ? versions(s) : s));
   const page = await context.newPage();
   await page.goto(`${path}?form=${form}`);
   await startIfPaused(page);
@@ -102,9 +102,9 @@ async function open(browser: Browser, path: string, form: "desktop" | "phone" | 
     await expect(value).toHaveText("English", { timeout: 15_000 });
   } catch {
     await page.locator('[data-f="player:subs"]').dispatchEvent("click");
-    // A pointer's first press on a chip shows its files, the next turns on its best (the chosen one only shows).
-    await page.locator('[data-f="strip:sub:en"]').dispatchEvent("click");
-    await page.locator('[data-f="strip:sub:en"]').dispatchEvent("click");
+    // English's row opens its files in place; its first file turns on.
+    if ((await page.locator('[data-f="menu:lang:en"]').getAttribute("aria-expanded")) !== "true") await page.locator('[data-f="menu:lang:en"]').dispatchEvent("click");
+    await page.locator(".smenu .smrow.file").first().dispatchEvent("click");
     await toBar(page);
     await expect(value).toHaveText("English", { timeout: 15_000 });
   }
@@ -113,10 +113,10 @@ async function open(browser: Browser, path: string, form: "desktop" | "phone" | 
   return { page, commands, repush, close: () => context.close() };
 }
 
-/** Back from an open subtitle strip (a pick in the full picker leaves it open) to the bar. */
+/** Back from an open subtitle menu (a pick leaves it open) to the bar. */
 async function toBar(page: Page) {
-  if (await page.locator(".sstrip").count()) await page.keyboard.press("Escape");
-  await expect(page.locator(".sstrip")).toHaveCount(0);
+  for (let i = 0; i < 3 && (await page.locator(".smenu").count()); i++) await page.keyboard.press("Escape");
+  await expect(page.locator(".smenu")).toHaveCount(0);
 }
 
 /** A page at `path` as it starts, nothing waited for: the play's first seconds (the shared notice slot). */
@@ -212,7 +212,7 @@ test.describe("desktop", () => {
       expect(on.at(-1)).toContain(" true true ");
       expect(on[0]).toContain(" false ");
       await page.locator('[data-f="player:subs"]').dispatchEvent("click");
-      await page.locator('[data-f="strip:sub:off"]').dispatchEvent("click");
+      await page.locator('[data-f="menu:off"]').dispatchEvent("click");
       await page.locator('[data-f="strip:close"]').dispatchEvent("click");
       await expect(page.locator('[data-f="player:subs"] small')).toHaveText(/^Off/);
       expect(await sweep()).toEqual(on);
@@ -246,7 +246,7 @@ test.describe("desktop", () => {
         await shot(page, `desktop-${width}`);
         // Off, then on again: the same rows and height (the shift's room is always counted).
         await page.locator('[data-f="player:subs"]').dispatchEvent("click");
-        await page.locator('[data-f="strip:sub:off"]').dispatchEvent("click");
+        await page.locator('[data-f="menu:off"]').dispatchEvent("click");
         await page.locator('[data-f="strip:close"]').dispatchEvent("click");
         await expect(page.locator(".bshift")).toHaveClass(/off/);
         await page.waitForTimeout(300);
@@ -293,11 +293,11 @@ test.describe("desktop", () => {
       await expect(value).toHaveText("−0.25 s");
       // Off: no shift on the bar.
       await page.locator('[data-f="player:subs"]').dispatchEvent("click");
-      await page.locator('[data-f="strip:sub:off"]').dispatchEvent("click");
+      await page.locator('[data-f="menu:off"]').dispatchEvent("click");
       await expect(page.locator(".bshift")).toHaveClass(/off/);
       await expect(page.locator('[data-f="bar:shift"]')).toBeHidden();
-      // Nothing to time with Off: the strip has no timing stepper either.
-      await expect(page.locator(".sstrip .sub-delay")).toHaveCount(0);
+      // Nothing to time with Off: the menu has no timing stepper either.
+      await expect(page.locator(".smenu .sub-delay")).toHaveCount(0);
     } finally {
       await close();
     }
@@ -327,69 +327,74 @@ test.describe("desktop", () => {
     }
   });
 
-  test("the strip opens by click and Enter along the foot with the bar hidden, closes by Close, Escape and an outside click; Style first", async ({ browser }) => {
+  test("the menu opens over Subtitles by click and Enter, the bar in sight; every language; Back closes Style, the language, then the menu", async ({ browser }) => {
     const { page, close } = await open(browser, S1E1, "desktop", { viewport: { width: 1440, height: 900 } });
     try {
       const subs = page.locator('[data-f="player:subs"]');
-      const strip = page.locator(".sstrip");
+      const menu = page.locator(".smenu");
       const focused = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.f ?? "");
       await subs.click();
-      await expect(strip).toBeVisible();
+      await expect(menu).toBeVisible();
       await expect(subs).toHaveAttribute("aria-expanded", "true");
-      // The bar, the title and the scrims hide under it; the picture is never dimmed.
-      await expect(page.locator(".osd")).toBeHidden();
-      await expect(page.locator(".ptitle")).toBeHidden();
-      await expect(page.locator(".osd-bot")).toBeHidden();
-      // Off and the five languages, English checked with its count; All languages after them.
-      await expect(strip.locator('.sschips [data-f^="strip:sub:"]')).toHaveCount(6);
-      await expect(strip.locator('.sschips [aria-pressed="true"]')).toHaveAttribute("data-f", "strip:sub:en");
-      await expect(strip.locator('[data-f="strip:sub:en"]')).toHaveAccessibleName("English, 1 file");
-      await expect(page.locator('[data-f="strip:all"]')).toHaveText("All languages");
-      // Row 2: English's file as a card, the playing one checked.
-      await expect(strip.locator('.sscard[aria-pressed="true"]')).toHaveCount(1);
-      // A strip row is about a quarter of the screen: never more than 40 percent of it.
-      const box = (await boxes(page, ".sstrip"))[0]!;
-      expect(box.h / 900).toBeLessThanOrEqual(0.4);
-      expect(box.bottom).toBeCloseTo(900, 0);
-      await page.keyboard.press("Escape");
-      await expect(strip).toHaveCount(0);
+      // The bar stays in sight under it (inert); the picture is never dimmed.
       await expect(page.locator(".osd")).toBeVisible();
-      // Enter: the focus lands on the playing file's card; Escape closes and gives it back to Subtitles.
+      await expect(page.locator(".osd")).toHaveAttribute("inert", /.*/);
+      // Off and all eight languages (no cap), English first and open on its file, checked.
+      await expect(menu.locator('[data-f^="menu:lang:"]')).toHaveCount(8);
+      await expect(menu.locator('[data-f^="menu:lang:"]').first()).toHaveAttribute("data-f", "menu:lang:en");
+      await expect(menu.locator('[data-f="menu:lang:en"]')).toHaveAttribute("aria-expanded", "true");
+      await expect(menu.locator('[data-f="menu:lang:en"]')).toHaveAccessibleName("English, 1 file");
+      await expect(menu.locator('.smrow.file[aria-pressed="true"]')).toHaveCount(1);
+      await expect(menu.locator('[data-f="menu:search"]')).toHaveAttribute("placeholder", "Search 8 languages");
+      await expect(page.locator('[data-f="strip:all"]')).toHaveText("All subtitle options");
+      // Anchored over the bar's right end, clear of the bar.
+      const [m, osd, pill] = [(await boxes(page, ".smenu"))[0]!, (await boxes(page, ".osd"))[0]!, (await boxes(page, '[data-f="player:subs"]'))[0]!];
+      expect(m.bottom).toBeLessThanOrEqual(osd.y + 1);
+      expect(m.right).toBeGreaterThanOrEqual(pill.x);
+      await shot(page, "desktop-menu");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      // Enter: the focus lands on the playing file; Escape closes English, then the menu, and Subtitles has it back.
       await subs.focus();
       await page.keyboard.press("Enter");
-      await expect.poll(focused).toMatch(/^card:/);
-      await expect(page.locator('.sstrip .sscard[aria-pressed="true"]')).toBeFocused();
+      await expect.poll(focused).toMatch(/^menu:file:/);
+      await expect(page.locator('.smenu .smrow.file[aria-pressed="true"]')).toBeFocused();
       await page.keyboard.press("Escape");
-      await expect(strip).toHaveCount(0);
+      await expect(menu.locator('[data-f="menu:lang:en"]')).toHaveAttribute("aria-expanded", "false");
+      await expect.poll(focused).toBe("menu:lang:en");
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
       await expect.poll(focused).toBe("player:subs");
-      // Style: its row opens over the strip, Escape closes it first, then the strip.
+      // Style: its row opens over the foot, Escape closes it first.
       await page.keyboard.press("Enter");
       await page.locator('[data-f="strip:style"]').focus();
       await page.keyboard.press("Enter");
-      await expect(page.locator(".ssstyle .s2")).toBeVisible();
+      await expect(page.locator(".smstyle .s2")).toBeVisible();
       await expect.poll(focused).toBe("strip:smaller");
       await page.keyboard.press("Escape");
-      await expect(page.locator(".ssstyle")).toHaveCount(0);
-      await expect(strip).toBeVisible();
+      await expect(page.locator(".smstyle")).toHaveCount(0);
+      await expect(menu).toBeVisible();
       await expect.poll(focused).toBe("strip:style");
       await page.keyboard.press("Escape");
-      await expect(strip).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
       // Close.
       await subs.click();
       await page.locator('[data-f="strip:close"]').click();
-      await expect(strip).toHaveCount(0);
+      await expect(menu).toHaveCount(0);
       // An outside click only closes it: the controls stay and nothing plays.
       await subs.click();
-      await page.mouse.click(700, 300);
-      await expect(strip).toHaveCount(0);
+      await page.mouse.click(400, 300);
+      await expect(menu).toHaveCount(0);
       await expect(page.locator(".player-scr")).not.toHaveClass(/idle/);
       expect(await page.evaluate(() => document.querySelector("video")?.paused)).toBe(true);
       // Only that press: the next click at once plays, and one more pauses again.
-      await page.mouse.click(700, 300);
+      await page.mouse.click(400, 300);
       await expect.poll(() => page.evaluate(() => document.querySelector("video")?.paused)).toBe(false);
-      await page.mouse.click(700, 300);
+      await page.mouse.click(400, 300);
       await expect.poll(() => page.evaluate(() => document.querySelector("video")?.paused)).toBe(true);
-      // Audio's strip mirrors it over the left, with Choose a version and the note on other languages.
+      // Audio's strip over the left, with Choose a version and the note on other languages.
       await page.locator('[data-f="player:audio"]').click();
       await expect(page.locator(".bstrip.aud")).toBeVisible();
       await expect(page.locator('.bstrip.aud [data-f="audio:versions"]')).toHaveText("Choose a version");
@@ -401,40 +406,67 @@ test.describe("desktop", () => {
     }
   });
 
-  test("Style: size, position and background change the line live and write the profile", async ({ browser }) => {
-    const { page, commands, close } = await open(browser, FILM, "desktop", { viewport: { width: 1440, height: 900 } });
+  test("the menu's search: a few letters leave the languages that match, one opens itself, none says so", async ({ browser }) => {
+    const { page, close } = await open(browser, S1E1, "desktop", { viewport: { width: 1440, height: 900 } });
+    try {
+      await page.locator('[data-f="player:subs"]').click();
+      const menu = page.locator(".smenu");
+      const search = menu.locator('[data-f="menu:search"]');
+      await search.fill("ger");
+      await expect(menu.locator('[data-f^="menu:lang:"]')).toHaveCount(1);
+      await expect(menu.locator('[data-f="menu:lang:de"]')).toHaveAttribute("aria-expanded", "true");
+      await expect(menu.locator(".smrow.file")).toHaveCount(1);
+      // Down from the field: Off, German, then its file; one press turns it on and the menu stays.
+      await search.press("ArrowDown");
+      await expect(menu.locator('[data-f="menu:off"]')).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu.locator('[data-f="menu:lang:de"]')).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu.locator(".smrow.file")).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator('[data-f="player:subs"] small')).toHaveText("German");
+      await expect(menu).toBeVisible();
+      await search.fill("zz");
+      await expect(menu.locator('[data-f^="menu:lang:"]')).toHaveCount(0);
+      await expect(menu.locator(".smstate")).toHaveText("No language matches");
+      await search.fill("");
+      await expect(menu.locator('[data-f^="menu:lang:"]')).toHaveCount(8);
+      // English again for the tests after.
+      await menu.locator('[data-f="menu:lang:en"]').click();
+      await menu.locator(".smrow.file").first().click();
+      await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");
+    } finally {
+      await close();
+    }
+  });
+
+  test("Style: size and position change the line live and write the profile; Background is gone", async ({ browser }) => {
+    const { page, close } = await open(browser, FILM, "desktop", { viewport: { width: 1440, height: 900 } });
     try {
       const cue = page.locator(".cues .cue").first();
       await expect(cue).toBeVisible();
       await page.locator('[data-f="player:subs"]').click();
       await page.locator('[data-f="strip:style"]').click();
+      await expect(page.locator('[data-f^="strip:bg:"]')).toHaveCount(0);
       const fontSize = () => cue.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
       const foot = () => page.locator(".cues").evaluate((el) => el.getBoundingClientRect().bottom);
       const size = await fontSize();
       await page.locator('[data-f="strip:larger"]').click();
-      await expect(page.locator('.ssstyle .si output').first()).toHaveText("125%");
-      await expect.poll(fontSize).toBeGreaterThan(size);
+      await expect(page.locator(".smstyle .si output").first()).toHaveText("125%");
+      await expect.poll(fontSize).toBeCloseTo(size * 1.25, 0);
       const at = await foot();
       await page.locator('[data-f="strip:higher"]').click();
-      await expect(page.locator('.ssstyle .si output').nth(1)).toHaveText("12%");
+      await expect(page.locator(".smstyle .si output").nth(1)).toHaveText("12%");
       await expect.poll(foot).toBeLessThan(at - 10);
-      await page.locator('[data-f="strip:bg:outline"]').click();
-      await expect(page.locator('[data-f="strip:bg:outline"]')).toHaveAttribute("aria-pressed", "true");
-      await expect(page.locator(".player-scr")).toHaveAttribute("data-subbg", "outline");
-      await expect(cue).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      // The cue's foot keeps 8 px over the open strip, Style row included.
-      const [strip, style] = [(await boxes(page, ".sstrip"))[0]!, (await boxes(page, ".ssstyle"))[0]!];
-      expect(await foot()).toBeLessThanOrEqual(Math.min(strip.y, style.y) - 8 + 0.5);
-      // Strip and Style row together stay under half the screen; the picture above is never dimmed.
-      expect((strip.bottom - style.y) / 900).toBeLessThanOrEqual(0.5);
-      if (BENCH) writeFileSync(`${BENCH}/desktop-1440-style.json`, JSON.stringify({ stack: strip.bottom - style.y, strip: strip.h }));
+      // The lines keep to the menu's left.
+      const [lines, menu] = [(await boxes(page, ".cues"))[0]!, (await boxes(page, ".smenu"))[0]!];
+      expect(lines.right).toBeLessThanOrEqual(menu.x);
       await shot(page, "desktop-style");
-      // The profile has them (the core's view, read on a fresh page).
       const c = new Client(`ws://127.0.0.1:${BAR_PORT}/ws`);
       try {
-        const p = (await c.subscribe<{ subtitleSize: string; subtitlePosition: number; subtitleBackground: string }>("settings")).now();
-        expect([p.subtitleSize, p.subtitlePosition, p.subtitleBackground]).toEqual(["large", 12, "outline"]);
-        await c.req("setPrefs", { patch: { subtitleSize: "medium", subtitlePosition: 8, subtitleBackground: "box" } });
+        const p = (await c.subscribe<{ subtitleSize: string; subtitlePosition: number }>("settings")).now();
+        expect([p.subtitleSize, p.subtitlePosition]).toEqual(["large", 12]);
+        await c.req("setPrefs", { patch: { subtitleSize: "medium", subtitlePosition: 8 } });
       } finally {
         c.close();
       }
@@ -443,16 +475,50 @@ test.describe("desktop", () => {
     }
   });
 
-  test("with Style open over a white frame, the strip's labels keep 4.5:1", async ({ browser }) => {
-    // Wide enough that the strip's row holds every chip unscrolled (a label clipped by the scroll is measured whole).
+  test("each look draws as Settings names it: the default's white bold with a shadow and no box, Classic's box", async ({ browser }) => {
+    const { page, close } = await open(browser, FILM, "desktop", { viewport: { width: 1440, height: 900 } });
+    const c = new Client(`ws://127.0.0.1:${BAR_PORT}/ws`);
+    try {
+      const cue = page.locator(".cues .cue").first();
+      await expect(cue).toBeVisible();
+      await expect(page.locator(".player-scr")).toHaveAttribute("data-sublook", "standard");
+      await expect(cue).toHaveCSS("font-weight", "700");
+      await expect(cue).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      expect(await cue.evaluate((el) => getComputedStyle(el).textShadow)).toContain("rgb(0, 0, 0)");
+      // 5.6 percent of the picture's height on screen (a 16:9 picture in 1440 x 900 is 810 px high), the canvas's
+      // scale (--k) taken out of the font size.
+      const drawn = await page.evaluate(() => {
+        const v = document.querySelector("video")!;
+        const r = v.getBoundingClientRect();
+        const k = r.height / v.offsetHeight;
+        const size = parseFloat(getComputedStyle(document.querySelector(".cues .cue")!).fontSize) * k;
+        return { picture: Math.min(r.width / v.videoWidth, r.height / v.videoHeight) * v.videoHeight, size };
+      });
+      expect(drawn.picture).toBeCloseTo(810, 0);
+      expect(drawn.size).toBeCloseTo(drawn.picture * 0.056, 0);
+      await shot(page, "desktop-look-standard");
+      await c.req("setPrefs", { patch: { subtitleLook: "classic" } });
+      await expect(page.locator(".player-scr")).toHaveAttribute("data-sublook", "classic");
+      await expect(cue).toHaveCSS("background-color", "rgba(0, 0, 0, 0.6)");
+      await c.req("setPrefs", { patch: { subtitleLook: "softBox" } });
+      await expect(page.locator(".cues .cue-blk")).toHaveCSS("background-color", "rgba(0, 0, 0, 0.72)");
+      await shot(page, "desktop-look-softbox");
+    } finally {
+      await c.req("setPrefs", { patch: { subtitleLook: "standard" } }).catch(() => undefined);
+      c.close();
+      await close();
+    }
+  });
+
+  test("with Style open over a white frame, the menu's words keep 4.5:1", async ({ browser }) => {
     const { page, close } = await open(browser, FILM, "desktop", { viewport: { width: 1920, height: 1080 } });
     try {
       await page.locator('[data-f="player:subs"]').click();
       await page.locator('[data-f="strip:style"]').click();
       // The brightest picture there is: the video gone, the screen white under the scrims.
       await page.addStyleTag({ content: ".player-scr { background: #fff !important; } .video, .player-bd, .pdim, .cues { visibility: hidden !important; }" });
-      const measured = await drawnContrast(page, ".sstrip", [".chip3 .cl", ".chip3 .ct", ".slb", ".sscard .nm", ".sscard .dt", ".sub-val", ".si output", ".sseg button"], []);
-      expect(measured.length).toBeGreaterThan(8);
+      const measured = await drawnContrast(page, ".smenu", [".smrow .smn", ".smct", ".smb", ".smf", ".sub-val", ".si output"], []);
+      expect(measured.length).toBeGreaterThan(6);
       for (const m of measured) expect(m.ratio, m.what).toBeGreaterThanOrEqual(m.floor);
       await shot(page, "desktop-white");
     } finally {
@@ -481,17 +547,17 @@ test.describe("desktop", () => {
     }
   });
 
-  test("Up Next appearing while the strip is open closes it (D23)", async ({ browser }) => {
+  test("Up Next appearing while the menu is open closes it (D23)", async ({ browser }) => {
     const { page, close } = await open(browser, S1E1, "desktop", { viewport: { width: 1440, height: 900 } });
     try {
       await page.locator('[data-f="player:subs"]').click();
-      await expect(page.locator(".sstrip")).toBeVisible();
+      await expect(page.locator(".smenu")).toBeVisible();
       await page.evaluate(() => {
         const v = document.querySelector("video")!;
         v.currentTime = v.duration - 15;
       });
       await expect(page.locator(".next")).toBeVisible({ timeout: 15_000 });
-      await expect(page.locator(".sstrip")).toHaveCount(0);
+      await expect(page.locator(".smenu")).toHaveCount(0);
     } finally {
       await close();
     }
@@ -596,21 +662,22 @@ test.describe("phone", () => {
           expect(t.h, `${t.key} height`).toBeGreaterThanOrEqual(48);
         }
         await shot(page, `phone-${width}`);
-        // The strip opens along the foot by a tap (a sheet under the picture upright, at most 40 percent of the height
-        // sideways); an outside tap only closes it.
+        // The menu opens over Subtitles by a tap, 48 px rows, whole on screen: upright over the bar, sideways the full
+        // height at the right (a 360 or 390 px screen leaves too few rows over the bar); an outside tap only closes it.
         await page.locator('[data-f="player:subs"]').tap();
-        await expect(page.locator(".sstrip")).toBeVisible();
-        await expect(page.locator('.sstrip .sschips [data-f^="strip:sub:"]')).toHaveCount(4);
-        for (const t of await boxes(page, ".sstrip :is(.chip3, .sub-step, .sub-val, .qb, .sscard)")) expect(t.h, `${t.key} height`).toBeGreaterThanOrEqual(48);
-        const sheet = (await boxes(page, ".sstrip"))[0]!;
-        if (rows !== "upright") expect(sheet.h / height).toBeLessThanOrEqual(0.4);
-        // Pixel walk 2026-11-09 L21: Style and Close stay whole on screen with no sideways swipe; sideways the chips scroll.
-        const ends = await boxes(page, '.sstrip :is([data-f="strip:style"], [data-f="strip:close"])');
-        expect(ends.map((t) => t.key)).toEqual(["strip:style", "strip:close"]);
-        for (const t of ends) expect([t.key, t.x >= 0 && t.right <= width]).toEqual([t.key, true]);
-        await shot(page, `phone-${width}-strip`);
-        await page.touchscreen.tap(width / 2, 80);
-        await expect(page.locator(".sstrip")).toHaveCount(0);
+        const menu = page.locator(".smenu");
+        await expect(menu).toBeVisible();
+        await expect(menu.locator('[data-f^="menu:lang:"]')).toHaveCount(8);
+        for (const t of await boxes(page, ".smenu :is(.smrow, .smf, .sub-step, .sub-val, .qb)")) expect(t.h, `${t.key} height`).toBeGreaterThanOrEqual(48);
+        const [m, osd] = [(await boxes(page, ".smenu"))[0]!, (await boxes(page, ".osd"))[0]!];
+        expect(m.x >= 0 && m.right <= width && m.y >= 0 && m.bottom <= height).toBe(true);
+        if (rows === "upright") expect(m.bottom).toBeLessThanOrEqual(osd.y + 1);
+        else expect(m.x).toBeGreaterThan(width / 4);
+        // The foot (timing, Style, Second line, All subtitle options, Close) stays whole on screen; the list scrolls.
+        for (const t of await boxes(page, '.smfoot [data-f]')) expect([t.key, t.x >= 0 && t.right <= width && t.bottom <= height]).toEqual([t.key, true]);
+        await shot(page, `phone-${width}-menu`);
+        await page.touchscreen.tap(rows === "upright" ? 5 : width / 5, height * 0.4);
+        await expect(menu).toHaveCount(0);
         await expect(page.locator(".osd")).toBeVisible();
         if (BENCH) writeFileSync(`${BENCH}/phone-${width}.json`, JSON.stringify(b));
       } finally {
@@ -689,8 +756,7 @@ test.describe("TV", () => {
         await page.keyboard.press("Enter");
         await page.locator('[data-f="sub:delay"]').focus();
         await page.keyboard.press("Enter");
-        await page.keyboard.press("Escape");
-        await expect(page.locator(".sstrip")).toHaveCount(0);
+        await toBar(page);
       }
       await expect(shiftValue(page)).toHaveText("0.0 s");
       await page.clock.install();
@@ -711,33 +777,37 @@ test.describe("TV", () => {
       await expect(shiftValue(page)).toHaveText("+1.0 s");
       await holdFor("ArrowRight", 300);
       await expect(shiftValue(page)).toHaveText("+1.25 s");
-      // The strip's timing stepper shows the same value; OK on it resets it, with no Reset beside it to move the stops.
+      // The menu's timing stepper shows the same value; OK on it resets it, with no Reset beside it to move the stops.
       await page.keyboard.press("Enter");
       await page.locator('[data-f="player:subs"]').focus();
       await page.keyboard.press("Enter");
-      await expect(page.locator('.sstrip [data-f="sub:delay"]')).toHaveText("+1.25 s");
-      await expect(page.locator('.sstrip [data-f="sub:reset"]')).toBeHidden();
+      await expect(page.locator('.smenu [data-f="sub:delay"]')).toHaveText("+1.25 s");
+      await expect(page.locator('.smenu [data-f="sub:reset"]')).toBeHidden();
       await page.locator('[data-f="sub:delay"]').focus();
       await page.keyboard.press("Enter");
-      await expect(page.locator('.sstrip [data-f="sub:delay"]')).toHaveText("0.0 s");
-      await page.keyboard.press("Escape");
+      await expect(page.locator('.smenu [data-f="sub:delay"]')).toHaveText("0.0 s");
+      await toBar(page);
       await expect(shiftValue(page)).toHaveText("0.0 s");
     } finally {
       await close();
     }
   });
 
-  test("a held Back closes the strip once and never leaves the player in the same press", async ({ browser }) => {
+  test("a held Back takes one step in the menu and never leaves the player in the same press", async ({ browser }) => {
     const { page, close } = await open(browser, S1E1, "tv", tv);
     try {
       await page.locator('[data-f="player:subs"]').focus();
       await page.keyboard.press("Enter");
-      await expect(page.locator(".sstrip")).toBeVisible();
-      // Held: the first keydown and the remote's repeats, then the key let go.
+      const menu = page.locator(".smenu");
+      await expect(menu).toBeVisible();
+      await expect(menu.locator('[data-f="menu:lang:en"]')).toHaveAttribute("aria-expanded", "true");
+      // Held: the first keydown and the remote's repeats, then the key let go. One step: English closes.
       for (let i = 0; i < 4; i++) await page.keyboard.down("Escape");
       await page.keyboard.up("Escape");
       await page.waitForTimeout(500);
-      await expect(page.locator(".sstrip")).toHaveCount(0);
+      await expect(menu.locator('[data-f="menu:lang:en"]')).toHaveAttribute("aria-expanded", "false");
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
       await expect(page).toHaveURL(/\/play\/series\/mqbs\/mqbs:1:1/);
       await expect(page.locator(".osd")).toBeVisible();
     } finally {
@@ -745,146 +815,97 @@ test.describe("TV", () => {
     }
   });
 
-  // plans/subtitle-strip.md 2: on the episode with three English files.
-  test("the strip on a remote: first focus on the playing file, another file in two presses, a chip shows its files without turning them on, Off, Back to Subtitles", async ({ browser }) => {
+  // plans/2026-12-18-subtitle-menu-versions-panel.md 2.2.6: on the episode with three English files.
+  test("the menu on a remote: first focus on the playing file, another file in one press, a language opens in place, Off, the field, the foot, Back", async ({ browser }) => {
     const { page, commands, close } = await open(browser, S1E3, "tv", tv);
     const chosen = () => commands.filter((c) => c.command?.type === "subtitleChosen").length;
     const cue = () => page.locator(".cues").textContent();
+    const press = async (...keys: string[]) => {
+      for (const k of keys) await page.keyboard.press(k);
+    };
     try {
       await page.locator('[data-f="player:subs"]').focus();
       await page.keyboard.press("Enter");
-      const strip = page.locator(".sstrip");
-      await expect(strip).toBeVisible();
-      await expect(page.locator(".osd")).toBeHidden();
-      // First focus: the playing file's card, one of English's three.
-      await expect(strip.locator(".sscard")).toHaveCount(3);
-      await expect(strip.locator('.sscard[aria-pressed="true"]')).toBeFocused();
-      // The subtitle line stands over the strip, 8 px clear, once the strip's size observer has placed it.
-      await expect
-        .poll(async () => {
-          const [lines, strip] = [(await boxes(page, ".cues"))[0]!, (await boxes(page, ".sstrip"))[0]!];
-          return lines.bottom - (strip.y - 8 + 0.5);
-        })
-        .toBeLessThanOrEqual(0);
-      const box = (await boxes(page, ".sstrip"))[0]!;
-      // One line of chips is about 28 percent of the screen; five languages with a long name wrap onto a second line.
-      expect(box.h / 1080).toBeLessThanOrEqual(0.36);
-      await shot(page, "tv-subtitle-strip");
-      // Another English file in two presses: Right (Left from the last), then OK. It plays at once and the strip stays.
+      const menu = page.locator(".smenu");
+      await expect(menu).toBeVisible();
+      await expect(page.locator(".osd")).toBeVisible();
+      // First focus: the playing file, one of English's three, English open in place.
+      await expect(menu.locator(".smrow.file")).toHaveCount(3);
+      await expect(menu.locator('.smrow.file[aria-pressed="true"]')).toBeFocused();
+      // The line keeps to the menu's left.
+      await expect.poll(async () => (await boxes(page, ".cues"))[0]!.right - (await boxes(page, ".smenu"))[0]!.x).toBeLessThanOrEqual(0);
+      await shot(page, "tv-subtitle-menu");
+      // Another English file: Down (Up from the last), then OK. It plays at once and the menu stays.
       const before = (await cue()) ?? "";
-      const playing = await strip.locator('.sscard[aria-pressed="true"]').getAttribute("data-f");
-      await page.keyboard.press("ArrowRight");
-      if ((await focused(page)) === playing) await page.keyboard.press("ArrowLeft");
+      const playing = await menu.locator('.smrow.file[aria-pressed="true"]').getAttribute("data-f");
+      await press("ArrowDown");
+      if (!(await focused(page)).startsWith("menu:file:")) await press("ArrowUp", "ArrowUp");
       const other = await focused(page);
-      expect(other).toMatch(/^card:/);
+      expect(other).toMatch(/^menu:file:/);
       expect(other).not.toBe(playing);
-      await page.keyboard.press("Enter");
+      await press("Enter");
       await expect(page.locator(`[data-f="${other}"]`)).toHaveAttribute("aria-pressed", "true");
-      await expect(strip).toBeVisible();
+      await expect(menu).toBeVisible();
       expect(await focused(page)).toBe(other);
       await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");
       await expect.poll(cue).not.toBe(before);
-      // Up: English's chip. Right: the next language's files show; nothing is turned on.
-      await page.keyboard.press("ArrowUp");
-      expect(await focused(page)).toBe("strip:sub:en");
+      // Up to English's row; OK closes it; Down to the next language; OK opens it in place and nothing turns on.
+      await page.locator('[data-f="menu:lang:en"]').focus();
+      await press("Enter");
+      await expect(menu.locator(".smrow.file")).toHaveCount(0);
       const sent = chosen();
-      await page.keyboard.press("ArrowRight");
+      await press("ArrowDown");
       const next = await focused(page);
-      expect(next).toMatch(/^strip:sub:/);
-      expect(next).not.toBe("strip:sub:en");
-      await expect(page.locator(`[data-f="${next}"]`)).toHaveClass(/\bshown\b/);
-      await expect(strip.locator(".sscard")).toHaveCount(1);
-      await expect(strip.locator('.sscard[aria-pressed="true"]')).toHaveCount(0);
-      await expect(page.locator('[data-f="strip:sub:en"]')).toHaveAttribute("aria-pressed", "true");
+      expect(next).toMatch(/^menu:lang:/);
+      await press("Enter");
+      await expect(page.locator(`[data-f="${next}"]`)).toHaveAttribute("aria-expanded", "true");
+      await expect(menu.locator(".smrow.file")).toHaveCount(1);
+      await expect(menu.locator('.smrow.file[aria-pressed="true"]')).toHaveCount(0);
+      // Opening another closes the one open.
+      await page.locator('[data-f="menu:lang:en"]').focus();
+      await press("Enter");
+      await expect(page.locator(`[data-f="${next}"]`)).toHaveAttribute("aria-expanded", "false");
       await page.waitForTimeout(300);
       expect(chosen()).toBe(sent);
-      // Down to its card and Up back to its chip.
-      await page.keyboard.press("ArrowDown");
-      await expect.poll(() => focused(page)).toMatch(/^card:/);
-      await page.keyboard.press("ArrowUp");
-      expect(await focused(page)).toBe(next);
-      // Off, from the row's start: subtitles go and the strip stays open on Off.
-      await page.keyboard.press("ArrowLeft");
-      await page.keyboard.press("ArrowLeft");
-      expect(await focused(page)).toBe("strip:sub:off");
-      await page.keyboard.press("Enter");
+      // Up: Off, then the field; OK on Off turns subtitles off and the menu stays.
+      await press("ArrowUp");
+      expect(await focused(page)).toBe("menu:off");
+      await press("ArrowUp");
+      expect(await focused(page)).toBe("menu:search");
+      await press("ArrowDown", "Enter");
       await expect(page.locator('[data-f="player:subs"] small')).toHaveText(/^Off/);
-      await expect(page.locator('[data-f="strip:sub:off"]')).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator('[data-f="menu:off"]')).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator(".cues .cue")).toHaveCount(0);
-      await expect(strip).toBeVisible();
-      // English again (its best file), then Back closes the strip and gives the focus to Subtitles.
-      await page.keyboard.press("ArrowRight");
-      expect(await focused(page)).toBe("strip:sub:en");
-      await page.keyboard.press("Enter");
+      await expect(menu).toBeVisible();
+      // English's first file again.
+      await press("ArrowDown", "ArrowDown");
+      expect(await focused(page)).toMatch(/^menu:file:/);
+      await press("Enter");
       await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");
-      await page.keyboard.press("Backspace");
-      await expect(strip).toHaveCount(0);
-      await expect(page.locator(".osd")).toBeVisible();
-      await expect.poll(() => focused(page)).toBe("player:subs");
-      // Timing +0.3 s in 8 presses from Subtitles: OK, Up, Left (Off), Left (Style), Left (plus), OK three times.
-      const press = async (...keys: string[]) => {
-        for (const k of keys) await page.keyboard.press(k);
-      };
-      await press("Enter", "ArrowUp");
-      expect(await focused(page)).toBe("strip:sub:en");
-      await press("ArrowLeft", "ArrowLeft", "ArrowLeft");
+      // Down past the last row reaches the foot; Left and Right walk it.
+      const rows = await menu.locator(".smlist [data-f]").count();
+      for (let i = 0; i < rows; i++) await press("ArrowDown");
+      expect(await focused(page)).toBe("sub:earlier");
+      await press("ArrowRight", "ArrowRight");
       expect(await focused(page)).toBe("sub:later");
+      // Timing +0.3 s in three presses; OK on the value resets it.
       await press("Enter", "Enter", "Enter");
       await expect(page.locator('[data-f="sub:delay"]')).toHaveText("+0.3 s");
-      // OK on the value resets it (no Reset beside it to move the stops); the row's start stops Left.
-      await press("ArrowLeft");
-      expect(await focused(page)).toBe("sub:delay");
-      await press("Enter");
+      await press("ArrowLeft", "Enter");
       await expect(page.locator('[data-f="sub:delay"]')).toHaveText("0.0 s");
-      await press("ArrowLeft", "ArrowLeft");
-      expect(await focused(page)).toBe("sub:earlier");
-      // Up from row 1 and Down from row 2 go nowhere: only Back leaves.
-      await press("ArrowUp");
-      expect(await focused(page)).toBe("sub:earlier");
-      await press("ArrowDown");
-      await expect.poll(() => focused(page)).toMatch(/^card:/);
-      await expect(strip.locator('.sscard[aria-pressed="true"]')).toBeFocused();
-      await press("ArrowDown");
-      await expect(strip.locator('.sscard[aria-pressed="true"]')).toBeFocused();
-      await press("Backspace");
-      await expect(strip).toHaveCount(0);
-      // Style in 5 presses from Subtitles: OK, Up, Left (Off), Left (Style), OK; its row takes the focus.
-      await press("Enter", "ArrowUp", "ArrowLeft", "ArrowLeft");
+      await press("ArrowRight", "ArrowRight");
       expect(await focused(page)).toBe("strip:style");
       await press("Enter");
       await expect.poll(() => focused(page)).toBe("strip:smaller");
       await shot(page, "tv-style");
-      // Down from Style's row comes back to Style; Back closes the row, then the strip.
-      await press("ArrowDown");
-      expect(await focused(page)).toBe("strip:style");
+      // Back closes Style, then English, then the menu; Subtitles has the focus back.
       await press("Backspace");
-      await expect(page.locator(".ssstyle")).toHaveCount(0);
+      await expect(page.locator(".smstyle")).toHaveCount(0);
       await press("Backspace");
-      await expect(strip).toHaveCount(0);
+      await expect(menu.locator(".smrow.file")).toHaveCount(0);
+      await press("Backspace");
+      await expect(menu).toHaveCount(0);
       await expect.poll(() => focused(page)).toBe("player:subs");
-    } finally {
-      await close();
-    }
-  });
-
-  test("held Right walks the cards and stops on the last one, whole on screen; the playing file keeps its check", async ({ browser }) => {
-    const { page, close } = await open(browser, S1E3, "tv", tv);
-    try {
-      await page.locator('[data-f="player:subs"]').focus();
-      await page.keyboard.press("Enter");
-      const strip = page.locator(".sstrip");
-      await expect(strip.locator('.sscard[aria-pressed="true"]')).toBeFocused();
-      await page.keyboard.press("ArrowLeft");
-      await page.keyboard.press("ArrowLeft");
-      // The remote's repeats: one key down and its repeats, then let go.
-      for (let i = 0; i < 8; i++) await page.keyboard.down("ArrowRight");
-      await page.keyboard.up("ArrowRight");
-      await expect(strip.locator(".sscard").last()).toBeFocused();
-      await page.waitForTimeout(800);
-      const [card] = await boxes(page, ".sscard:focus");
-      expect(card!.x).toBeGreaterThanOrEqual(0);
-      expect(card!.right).toBeLessThanOrEqual(1920);
-      await expect(strip.locator('.sscard[aria-pressed="true"]:not(:focus) .ck')).toBeVisible();
     } finally {
       await close();
     }
@@ -914,7 +935,7 @@ test.describe("TV", () => {
       await expect(toast.locator(".qsk")).toHaveText("Up and Down change the file");
       await expect(page.locator(".player-scr > .sr.said")).toHaveText(/^English, 2 of 3, /);
       expect(await focused(page)).toBe("player:subs");
-      await expect(page.locator(".sstrip")).toHaveCount(0);
+      await expect(page.locator(".smenu")).toHaveCount(0);
       await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");
       await expect.poll(() => sent().length).toBe(before + 1);
       const second = url();
@@ -955,10 +976,12 @@ test.describe("TV", () => {
       // With subtitles off there is nothing to swap: Up from Subtitles goes up too.
       await page.locator('[data-f="player:subs"]').focus();
       await page.keyboard.press("Enter");
-      await page.locator('[data-f="strip:sub:off"]').focus();
+      await page.locator('[data-f="menu:off"]').focus();
       await page.keyboard.press("Enter");
+      // Back closes English (still open), then the menu.
       await page.keyboard.press("Backspace");
-      await expect(page.locator(".sstrip")).toHaveCount(0);
+      await page.keyboard.press("Backspace");
+      await expect(page.locator(".smenu")).toHaveCount(0);
       await page.locator('[data-f="player:subs"]').focus();
       await page.keyboard.press("ArrowUp");
       expect(await focused(page)).toBe("player:scrub");
@@ -980,45 +1003,7 @@ test.describe("TV", () => {
     }
   });
 
-  test("OK on the chosen language's chip keeps the file picked in it; a pointer's first press on another chip only shows its files", async ({ browser }) => {
-    const { page, commands, close } = await open(browser, S1E3, "tv", tv);
-    const sent = () => commands.filter((c) => c.command?.type === "subtitleChosen").length;
-    try {
-      await page.locator('[data-f="player:subs"]').focus();
-      await page.keyboard.press("Enter");
-      const strip = page.locator(".sstrip");
-      // Another English file than the start's, then back up to English's chip and OK there.
-      const playing = await strip.locator('.sscard[aria-pressed="true"]').getAttribute("data-f");
-      await page.keyboard.press("ArrowRight");
-      if ((await focused(page)) === playing) await page.keyboard.press("ArrowLeft");
-      const other = await focused(page);
-      await page.keyboard.press("Enter");
-      await expect(page.locator(`[data-f="${other}"]`)).toHaveAttribute("aria-pressed", "true");
-      const picks = sent();
-      await page.keyboard.press("ArrowUp");
-      expect(await focused(page)).toBe("strip:sub:en");
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(400);
-      expect(sent()).toBe(picks);
-      await expect(page.locator(`[data-f="${other}"]`)).toHaveAttribute("aria-pressed", "true");
-      // A click (no focus first, as Safari): another chip shows its files; nothing turns on until a second press.
-      const next = (await strip.locator('.sschips [data-f^="strip:sub:"]:not([data-f="strip:sub:off"]):not([data-f="strip:sub:en"])').first().getAttribute("data-f"))!;
-      await page.locator(`[data-f="${next}"]`).dispatchEvent("click");
-      await expect(page.locator(`[data-f="${next}"]`)).toHaveClass(/\bshown\b/);
-      await expect(strip.locator(".sscard")).toHaveCount(1);
-      await page.waitForTimeout(400);
-      expect(sent()).toBe(picks);
-      // The chip names the cards it shows.
-      await expect(page.locator(`[data-f="${next}"]`)).toHaveAttribute("aria-controls", "subtitle-files");
-      await page.locator(`[data-f="${next}"]`).dispatchEvent("click");
-      await expect(page.locator(`[data-f="${next}"]`)).toHaveAttribute("aria-pressed", "true");
-      await expect.poll(sent).toBe(picks + 1);
-    } finally {
-      await close();
-    }
-  });
-
-  test("a start under the open strip closes it and gives the bar back; a track arriving while it is open adds a card under the focus", async ({ browser }) => {
+  test("a start under the open menu closes it and gives the bar back; a track arriving while it is open adds a row under the focus", async ({ browser }) => {
     let restart = false;
     let late = false;
     const { page, repush, close } = await open(browser, S1E3, "tv", tv, (s) => {
@@ -1034,14 +1019,14 @@ test.describe("TV", () => {
     try {
       await page.locator('[data-f="player:subs"]').focus();
       await page.keyboard.press("Enter");
-      const strip = page.locator(".sstrip");
-      await expect(strip.locator(".sscard")).toHaveCount(3);
+      const strip = page.locator(".smenu");
+      await expect(strip.locator(".smrow.file")).toHaveCount(3);
       const at = await focused(page);
       late = true;
       repush("playback");
-      await expect(strip.locator(".sscard")).toHaveCount(4);
+      await expect(strip.locator(".smrow.file")).toHaveCount(4);
       expect(await focused(page)).toBe(at);
-      // The core starts again (a new source): the strip goes, nothing stays inert under it.
+      // The core starts again (a new source): the menu goes, nothing stays inert under it.
       restart = true;
       repush("playback");
       await expect(strip).toHaveCount(0);
@@ -1056,81 +1041,180 @@ test.describe("TV", () => {
   });
 });
 
-// QA r5 R5-3, R5-4: a strip row too wide for its screen wraps, so nothing is clipped under a neighbour or off the
-// screen, and a remote visits every control in order.
-test.describe("strips show every control", () => {
-  /** Row 1's and Style's controls (the cards scroll sideways by design) that are not whole on screen, or that a neighbour covers at their centre, and its words cut by their box. */
+// QA r5 R5-3, R5-4 carried to the menu: every control whole on screen and uncovered, words never cut.
+test.describe("the menu shows every control", () => {
   const hidden = (page: Page) =>
     page.evaluate(() => {
       const out: string[] = [];
-      for (const el of document.querySelectorAll<HTMLElement>(".sstrip .ss1 [data-f], .ssstyle [data-f]")) {
+      for (const el of document.querySelectorAll<HTMLElement>(".smenu :is(.smfoot, .smstyle, .smsearch) [data-f]")) {
         if (el.offsetWidth === 0 || (el as HTMLButtonElement).disabled) continue;
         const r = el.getBoundingClientRect();
         const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
         const whole = r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
         if (!whole || !top || !el.contains(top)) out.push(`${el.dataset.f} ${whole ? "covered" : "off screen"}`);
       }
-      for (const el of document.querySelectorAll<HTMLElement>(".sstrip .ss1 .cl, .ssstyle :is(.slb, .snote)")) if (el.scrollWidth > el.clientWidth + 1) out.push(`${el.textContent} cut`);
+      for (const el of document.querySelectorAll<HTMLElement>(".smenu :is(.smf, .slb, .snote)")) if (el.scrollWidth > el.clientWidth + 1) out.push(`${el.textContent} cut`);
       return out;
     });
+
+  for (const [name, form, options] of [
+    ["desktop 1440", "desktop", { viewport: { width: 1440, height: 900 } }],
+    ["phone across", "phone", { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }],
+    ["phone upright", "phone", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }],
+    ["TV", "tv", { viewport: { width: 1920, height: 1080 } }],
+  ] as const) {
+    test(`${name}: the search, the timing stepper, Style, Second line, All subtitle options and Style's row are all in sight`, async ({ browser }) => {
+      const { page, close } = await open(browser, S1E3, form, options);
+      try {
+        await page.locator('[data-f="player:subs"]').dispatchEvent("click");
+        await expect(page.locator(".smenu")).toBeVisible();
+        await expect(page.locator('[data-f="strip:all"]')).toBeVisible();
+        expect(await hidden(page)).toEqual([]);
+        await page.waitForTimeout(400);
+        await shot(page, `menu-${name.replace(/ /g, "-")}`);
+        await page.locator('[data-f="strip:style"]').dispatchEvent("click");
+        await expect(page.locator('[data-f="strip:larger"]')).toBeVisible();
+        expect(await hidden(page)).toEqual([]);
+      } finally {
+        await close();
+      }
+    });
+  }
+});
+
+// plans/2026-12-18-subtitle-menu-versions-panel.md 2.3: the versions panel over the paused film. The film's one version
+// is 1080p and plays; the core's list is put in at the socket: two 4K versions, one 720p, and five over 10 GB left out
+// (three 4K, two Other, so Other lists nothing).
+test.describe("versions panel", () => {
+  const GB10 = 10 * 1024 ** 3;
+  let shown = false;
+  const list = (s: Json): Json => {
+    const first = s?.rows?.[0] ?? s?.recommended;
+    if (!first) return s;
+    const uhd = [0, 1].map((i) => ({ ...first, key: `${first.key}#4k${i}`, quality: "2160p", pick: false, sizeBytes: 6 * 1024 ** 3 }));
+    const hd = { ...first, key: `${first.key}#hd`, quality: "720p", pick: false };
+    return {
+      ...s,
+      recommended: first,
+      rows: [first, ...uhd, hd],
+      sections: [
+        { quality: "fhd", keys: [first.key] },
+        { quality: "uhd", keys: uhd.map((r) => r.key) },
+        { quality: "hd", keys: [hd.key] },
+      ],
+      largerHidden: shown ? null : { count: 5, overBytes: GB10, byQuality: { uhd: 3, fhd: 0, hd: 0, other: 2 }, direct: 0 },
+    };
+  };
+  const larger = (commands: Open["commands"]) => commands.filter((c) => c.command?.type === "showLarger").map((c) => c.command.show);
   const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.f ?? "");
 
-  test("desktop 1440: the language chips, All languages, the timing stepper, Style and Background are all in sight", async ({ browser }) => {
-    const { page, close } = await open(browser, S1E1, "desktop", { viewport: { width: 1440, height: 900 } });
+  test("desktop: opens on the playing quality with its row marked; filters with counts; an emptied filter says why; the foot and Show them; closing gives the pill back", async ({ browser }) => {
+    shown = false;
+    const { page, commands, close } = await open(browser, FILM, "desktop", { viewport: { width: 1440, height: 900 } }, (s) => s, false, list);
     try {
-      await page.locator('[data-f="player:subs"]').click();
-      await expect(page.locator(".sstrip")).toBeVisible();
-      await expect(page.locator('[data-f="strip:all"]')).toBeVisible();
-      expect(await hidden(page)).toEqual([]);
-      await page.locator('[data-f="strip:style"]').click();
-      await expect(page.locator('[data-f="strip:bg:shadow"]')).toBeVisible();
-      expect(await hidden(page)).toEqual([]);
+      await page.locator('[data-f="player:versionsact"]').click();
+      const panel = page.locator(".vpanel");
+      await expect(panel).toBeVisible();
+      await expect(page).toHaveURL(/[?&]versions/);
+      expect(await page.evaluate(() => document.querySelector("video")?.paused)).toBe(true);
+      // The film stays in sight at its left: the panel is a right-hand column, not the whole screen.
+      const box = (await boxes(page, ".vpanel"))[0]!;
+      expect(box.right).toBeCloseTo(1440, -1);
+      expect(box.x).toBeGreaterThan(300);
+      const chip = (id: string) => panel.locator(`[data-f="vpf:${id}"]`);
+      await expect(chip("fhd")).toHaveAttribute("aria-pressed", "true");
+      await expect(chip("all")).toContainText("4");
+      await expect(chip("uhd")).toContainText("2");
+      await expect(chip("hd")).toContainText("1");
+      await expect(chip("other")).toContainText("0");
+      await expect(chip("uhd")).toHaveAccessibleName("4K, 2 versions");
+      await expect(panel.locator(".vprow")).toHaveCount(1);
+      await expect(panel.locator(".vprow.playing")).toContainText("Playing");
+      await expect(panel.locator(".vprow.playing")).toHaveAccessibleName(/, Playing$/);
+      await shot(page, "panel-desktop");
+      await chip("uhd").click();
+      await expect(panel.locator(".vprow")).toHaveCount(2);
+      await expect(panel.locator(".vprow.playing")).toHaveCount(0);
+      // Other: every one of its versions is over the cap, so it lists none and says so, with Show them.
+      await chip("other").click();
+      await expect(panel.locator(".vprow")).toHaveCount(0);
+      await expect(panel.locator(".vpempty")).toContainText("All 2 Other versions are over 10 GB");
+      await expect(panel.locator(".vpfoot")).toContainText("5 versions over 10 GB are not listed");
+      // One line per version, never wrapped: every row one height.
+      await chip("all").click();
+      const heights = new Set((await boxes(page, ".vprow")).map((r) => Math.round(r.h)));
+      expect(heights.size).toBe(1);
+      shown = true;
+      await panel.locator('[data-f="larger:panel"]').click();
+      await expect.poll(() => larger(commands)).toEqual([true]);
+      // Escape closes it; the pill that opened it has the focus back.
+      await page.keyboard.press("Escape");
+      await expect(panel).toHaveCount(0);
+      await expect(page).not.toHaveURL(/[?&]versions/);
+      await expect.poll(() => focused(page)).toBe("player:versionsact");
+      // Leaving the player puts the size filter back for the next list.
+      await page.locator('[data-f="player:leave"]').click();
+      await expect.poll(() => larger(commands)).toEqual([true, false]);
     } finally {
       await close();
     }
   });
 
-  test("phone upright: the chips, the timing stepper, Style's note and Background are all in sight", async ({ browser }) => {
-    const { page, close } = await open(browser, S1E1, "phone", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test("TV: the focus opens on the playing row; Up to the filters, Left and Right along them and OK switches; Down past the last row reaches Show them; Back closes to the pill", async ({ browser }) => {
+    shown = false;
+    const { page, close } = await open(browser, FILM, "tv", { viewport: { width: 1920, height: 1080 } }, (s) => s, false, list);
+    const press = async (...keys: string[]) => {
+      for (const k of keys) await page.keyboard.press(k);
+    };
     try {
-      await page.locator('[data-f="player:subs"]').tap();
-      await expect(page.locator(".sstrip")).toBeVisible();
-      expect(await hidden(page)).toEqual([]);
-      await page.locator('[data-f="strip:style"]').tap();
-      await expect(page.locator('[data-f="strip:bg:shadow"]')).toBeVisible();
-      expect(await hidden(page)).toEqual([]);
-      await page.waitForTimeout(500);
-      await shot(page, "phone-390-style-wrapped");
+      await page.locator('[data-f="player:versionsact"]').focus();
+      await press("Enter");
+      const panel = page.locator(".vpanel");
+      await expect(panel).toBeVisible();
+      await expect(panel.locator(".vprow.playing")).toBeFocused();
+      // 1260 of 1920 at the right.
+      const box = (await boxes(page, ".vpanel"))[0]!;
+      expect(box.w).toBeCloseTo(1260, -1);
+      await shot(page, "panel-tv");
+      await press("ArrowUp");
+      expect(await focused(page)).toBe("vpf:fhd");
+      await press("ArrowLeft");
+      expect(await focused(page)).toBe("vpf:uhd");
+      await press("Enter");
+      await expect(page.locator('[data-f="vpf:uhd"]')).toHaveAttribute("aria-pressed", "true");
+      await expect(panel.locator(".vprow")).toHaveCount(2);
+      await press("ArrowDown");
+      await expect.poll(() => focused(page)).toMatch(/^v:.*#4k0$/);
+      await press("ArrowDown", "ArrowDown");
+      expect(await focused(page)).toBe("larger:panel");
+      await press("ArrowUp");
+      await expect.poll(() => focused(page)).toMatch(/^v:.*#4k1$/);
+      await press("Backspace");
+      await expect(panel).toHaveCount(0);
+      await expect.poll(() => focused(page)).toBe("player:versionsact");
     } finally {
       await close();
     }
   });
 
-  test("TV: Right visits every control of the strip in order and Left comes back the same way", async ({ browser }) => {
-    const { page, close } = await open(browser, S1E1, "tv", { viewport: { width: 1920, height: 1080 } });
-    try {
-      await page.locator('[data-f="player:subs"]').focus();
-      await page.keyboard.press("Enter");
-      await expect(page.locator(".sstrip")).toBeVisible();
-      expect(await hidden(page)).toEqual([]);
-      const order = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".sstrip .ss1 [data-f]")].filter((e) => e.offsetWidth > 0).map((e) => e.dataset.f ?? ""));
-      // Off, the languages, All languages, the timing stepper's minus, value and plus, Style.
-      expect(order.length).toBeGreaterThan(6);
-      await page.locator(`[data-f="${order[0]}"]`).focus();
-      const forward = [order[0]];
-      for (let i = 1; i < order.length; i++) {
-        await page.keyboard.press("ArrowRight");
-        forward.push(await focused(page));
+  for (const [name, width, height] of [["phone-844", 844, 390], ["phone-390", 390, 844]] as const) {
+    test(`${name}: every filter and row a 48 px target, the panel whole on screen`, async ({ browser }) => {
+      shown = false;
+      const { page, close } = await open(browser, FILM, "phone", { viewport: { width, height }, hasTouch: true, isMobile: true }, (s) => s, false, list);
+      try {
+        await page.locator('[data-f="player:versionsact"]').tap();
+        const panel = page.locator(".vpanel");
+        await expect(panel).toBeVisible();
+        await page.waitForTimeout(400);
+        for (const t of await boxes(page, ".vpanel :is(.chip3, .vprow, .vpshow, .qb)")) expect(t.h, `${t.key} height`).toBeGreaterThanOrEqual(48);
+        const b = (await boxes(page, ".vpanel"))[0]!;
+        expect(b.x >= 0 && b.right <= width + 0.5 && b.y >= 0 && b.bottom <= height + 0.5).toBe(true);
+        await shot(page, `panel-${name}`);
+        await panel.locator('[data-f="vpanel:close"]').tap();
+        await expect(panel).toHaveCount(0);
+      } finally {
+        await close();
       }
-      expect(forward).toEqual(order);
-      const back = [order.at(-1)];
-      for (let i = 1; i < order.length; i++) {
-        await page.keyboard.press("ArrowLeft");
-        back.push(await focused(page));
-      }
-      expect(back).toEqual([...order].reverse());
-    } finally {
-      await close();
-    }
-  });
+    });
+  }
 });

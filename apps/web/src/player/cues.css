@@ -1,0 +1,11 @@
+/* A subtitle line in the profile's look (lib/looks.ts lookVars sets the variables on an ancestor): the player's lines
+ * and Settings' look previews draw through the same rules, so a preview is what plays. */
+.cue { padding: var(--cue-pad, 0); border-radius: var(--cue-radius, 0); font: var(--cue-weight, 700) var(--cue-size, 44px) / var(--cue-lh, 1.25) var(--cue-font, var(--font-text));
+  color: var(--cue-color, #fff); text-shadow: var(--cue-shadow, none); background: var(--cue-bg, transparent); text-align: center;
+  -webkit-backdrop-filter: var(--cue-blur, none); backdrop-filter: var(--cue-blur, none); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* Glass's pills are apart; the hairline edge as the app's glass. */
+.cue + .cue { margin-top: var(--cue-gap, 0); }
+[data-sublook="glass"] .cue { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+/* One box around the whole subtitle (Soft box, Mono), lines flush left inside it for Mono. */
+.cue-blk { display: flex; flex-direction: column; align-items: var(--blk-align, center); padding: var(--blk-pad, 0); border-radius: var(--blk-radius, 0); background: var(--blk-bg, transparent); text-align: var(--blk-text, center); }
+.cue-blk .cue { text-align: inherit; }

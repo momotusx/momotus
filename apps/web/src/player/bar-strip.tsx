@@ -18,7 +18,6 @@ import Minus from "lucide-solid/icons/minus";
 import Plus from "lucide-solid/icons/plus";
 import X from "lucide-solid/icons/x";
 import { createEffect, createMemo, For, type JSX, on, onCleanup, Show } from "solid-js";
-import type { SubtitleBackground } from "../core/generated/SubtitleBackground";
 import { form } from "../form";
 import { barWords, shiftName } from "../lib/bar";
 import { delayText, hold, nudge, QUICK, QUICK_STEP } from "../lib/delay";
@@ -169,16 +168,13 @@ function Stepper(props: { label: string; tune: Tune; keys: [string, string]; wor
   );
 }
 
-const BACKGROUNDS: SubtitleBackground[] = ["box", "outline", "shadow"];
-
-/** The Style row (plans/player-bar.md 5): Size, Position and Background, the profile's look; the subtitle strip shows it
- * over its first row while Style is on. */
+/** The Style row (plans/player-bar.md 5, plans/2026-12-18-subtitle-menu-versions-panel.md 2.1.5): Size and Position;
+ * the look itself is Settings' Subtitle look. The subtitle menu shows it over its foot while Style is on. */
 export function StyleRow(props: {
   size: Tune;
   position: Tune;
   /** Why Position does nothing here (an upright phone draws in the band under the picture). */
   positionNote?: string;
-  background: { value: SubtitleBackground; set: (b: SubtitleBackground) => void };
 }) {
   return (
     <div class="bsrow s2">
@@ -192,21 +188,6 @@ export function StyleRow(props: {
         icons={[<ChevronDown aria-hidden />, <ChevronUp aria-hidden />]}
         note={props.positionNote}
       />
-      <span class="svr" aria-hidden="true" />
-      <span class="si">
-        <span class="slb" id="strip-bg">
-          {barWords.background}
-        </span>
-        <span class="sseg" role="group" aria-labelledby="strip-bg">
-          <For each={BACKGROUNDS}>
-            {(b) => (
-              <button data-f={`strip:bg:${b}`} aria-pressed={props.background.value === b} onClick={() => props.background.set(b)}>
-                {barWords.backgrounds[b]}
-              </button>
-            )}
-          </For>
-        </span>
-      </span>
     </div>
   );
 }

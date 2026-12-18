@@ -1,6 +1,8 @@
 import "./lib/compat";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource/ibm-plex-mono/latin-400.css";
+// The Mono subtitle look draws at 500 (lib/looks.ts).
+import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./theme/tokens.css";
 import "./theme/app.css";
 import { render } from "solid-js/web";
