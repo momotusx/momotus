@@ -6,20 +6,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import app.marquee.core.client.CoreClient
 import app.marquee.core.client.CoreJson
 import app.marquee.core.client.StateThreadRule
+import app.marquee.core.client.saveShot
 import app.marquee.core.model.Group
 import app.marquee.core.model.HiddenSummary
 import app.marquee.core.model.LargerHidden
@@ -55,6 +59,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
@@ -220,6 +225,19 @@ class TvVersionsPanelTest {
         compose.waitForIdle()
         assertEquals(listOf("u1"), played)
         assertTrue(!open, "the panel stayed after a play")
+    }
+
+    /** The panel on a 1920 by 1080 screen, saved for the eye (android-shots): 1260 of its 1920 px at the right. */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the panel takes the right 1260 of 1920, the film in sight beside it`() {
+        show(playing = "f2")
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val panel = compose.onNode(hasTestTag(VERSIONS_PANEL_TAG)).fetchSemanticsNode().boundsInRoot
+        assertEquals(root.right, panel.right, 1f)
+        assertEquals(root.width * 1260 / 1920, panel.width, 2f)
+        saveShot(compose.onRoot().captureToImage().asAndroidBitmap(), "panel-tv-1920x1080")
     }
 
     @Test
