@@ -487,6 +487,7 @@ struct SettingsScreen: View {
                 if let p = prefs.snapshot {
                     VStack(alignment: .leading, spacing: tvForm ? 20 : 16) {
                         panel { subtitlesAudio(p) }
+                        panel { SubtitleLookChooser(selected: p.subtitleLook ?? .standard) { set(["subtitleLook": $0.rawValue]) } }
                         panel { secondLine(p) }
                     }
                     .modifier(FirstRow(section: .subtitles, focus: $focus))
@@ -583,6 +584,8 @@ struct SettingsScreen: View {
             }
             Text("Icons: Lucide 1.58.0, ISC licence. Fonts: Inter and IBM Plex Mono, SIL Open Font License 1.1; the name is drawn from Unbounded, same licence.")
                 .modifier(Note())
+            // The still behind Subtitle look's previews (apps/shared/subtitle-look-still.jpg).
+            Text(StreamChoice.words.looks.credit).modifier(Note())
             // The playback libraries' texts ship in the app: Resources/Licences.
             Text("Playback: AetherEngine 7.36.0, LGPL-3 with App Store exception. FFmpeg and libzvbi, LGPL-2.1. dav1d, BSD. zimg, WTFPL. LibTrueHD, LibDTSX and LibDovi, MIT and Apache-2.0.")
                 .modifier(Note())

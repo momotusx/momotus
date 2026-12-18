@@ -51,6 +51,23 @@ struct StreamChoiceWords: Decodable, Sendable {
         let sharper: String
         /// "uhd", "fhd", "hd", "other" to the section's heading.
         let sections: [String: String]
+        /// The versions panel's column heads (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3.4): "features",
+        /// "sharedBy", "starts", "size".
+        let columns: [String: String]
+        /// Shared by for a row with no people count, by its kind: "torrent", "debrid", "direct".
+        let by: [String: String]
+        /// The version playing, in words.
+        let playing: String
+        /// The size filter's words (2.4.6, 2.3.6).
+        let larger: Larger
+
+        struct Larger: Decodable, Sendable {
+            /// "{n} versions over {size} are not listed", a pair like the plurals.
+            let foot: [String]
+            /// "All {n} {quality} versions are over {size}", a pair like the plurals.
+            let emptied: [String]
+            let show: String
+        }
     }
 
     /// The Versions page's kind chips (plans/plugins-and-marketplace.md 4.2).
@@ -110,6 +127,32 @@ struct StreamChoiceWords: Decodable, Sendable {
         /// The player bar (plans/player-bar.md): the quick shift, the strips and their Style row, and what a
         /// screen reader says of them.
         let bar: Bar
+        /// The subtitle menu the Subtitles pill opens (plans/2026-12-18-subtitle-menu-versions-panel.md 2.2).
+        let menu: Menu
+
+        struct Menu: Decodable, Sendable {
+            /// "Search {languages}".
+            let search: String
+            let noMatch: String
+            let stillLooking: String
+            let none: String
+            let allOptions: String
+            let badges: Badges
+            /// A source family id ("web", "disc", ...) to its word ("WEB", "BluRay", ...).
+            let families: [String: String]
+
+            struct Badges: Decodable, Sendable {
+                let matchesFile: String
+                let sameGroup: String
+                /// "Same source, {family}".
+                let sameSource: String
+                let timingAdjusted: String
+                /// "Converted from {fps} fps".
+                let convertedFrom: String
+                let hearingImpaired: String
+                let forced: String
+            }
+        }
 
         struct Bar: Decodable, Sendable {
             let earlier: String
@@ -121,15 +164,12 @@ struct StreamChoiceWords: Decodable, Sendable {
             let `default`: String
             let lower: String
             let higher: String
-            let background: String
-            let backgrounds: [String: String]
             let off: String
             let stillSearching: String
             let moreLanguages: String
             let chooseVersion: String
             let next: String
             let close: String
-            let setByDevice: String
             let sidewaysOnly: String
             let saidLater: String
             let saidEarlier: String
@@ -170,10 +210,6 @@ struct StreamChoiceWords: Decodable, Sendable {
                 /// Style's state: SwiftUI has no expanded trait.
                 let expanded: String
                 let collapsed: String
-            }
-
-            func backgroundName(_ background: SubtitleBackground) -> String {
-                backgrounds[background.rawValue] ?? background.rawValue.capitalized
             }
         }
     }
@@ -227,6 +263,7 @@ struct StreamChoiceWords: Decodable, Sendable {
             let label: String
             let custom: String
             let choices: [Choice<Int64>]
+            let hideLarger: HideLarger
         }
 
         struct Seeders: Decodable, Sendable {
@@ -256,6 +293,14 @@ struct StreamChoiceWords: Decodable, Sendable {
             let label: String
             let measureAgain: String
             let measuring: String
+        }
+
+        /// The switch under File size (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.7).
+        struct HideLarger: Decodable, Sendable {
+            let label: String
+            /// "Versions over {size} are left out of the list."
+            let help: String
+            let anySize: String
         }
 
         let title: String
@@ -292,6 +337,37 @@ struct StreamChoiceWords: Decodable, Sendable {
     let question: Question
     let settings: Settings
     let conditions: Conditions
+    /// Settings' Subtitle look (plans/2026-12-18-subtitle-menu-versions-panel.md 2.6).
+    let looks: Looks
+
+    struct Looks: Decodable, Sendable {
+        struct Look: Decodable, Sendable {
+            let name: String
+            let text: String
+        }
+
+        let title: String
+        /// The preview still's attribution, said in About.
+        let credit: String
+        let standard, classic, cleanEdge, softBox, bars, yellow, system, large, serif, glass, band, mono: Look
+
+        func look(_ look: SubtitleLook) -> Look {
+            switch look {
+            case .standard: standard
+            case .classic: classic
+            case .cleanEdge: cleanEdge
+            case .softBox: softBox
+            case .bars: bars
+            case .yellow: yellow
+            case .system: system
+            case .large: large
+            case .serif: serif
+            case .glass: glass
+            case .band: band
+            case .mono: mono
+            }
+        }
+    }
 
     /// The bundled file: the app's own bundle, or the test bundle that compiles this file.
     static let shared: StreamChoiceWords = {
@@ -347,6 +423,13 @@ enum StreamChoice {
     static func counted(_ what: String, _ n: Int) -> String {
         let forms = words.plurals[what] ?? ["{n}", "{n}"]
         return forms[n == 1 ? 0 : 1].replacingOccurrences(of: "{n}", with: grouped(n))
+    }
+
+    /// One of a pair worded like the plurals (`page.larger.foot`): the first for one, else the second; nil when a
+    /// field it names is unknown. `{n}` is the grouped count.
+    static func pair(_ forms: [String], _ n: Int, _ fields: [String: String?] = [:]) -> String? {
+        guard let form = n == 1 ? forms.first : forms.last else { return nil }
+        return fill(form, fields.merging(["n": grouped(n)]) { own, _ in own })
     }
 
     /// "1,204".
@@ -509,6 +592,13 @@ enum StreamChoice {
         classes(prefs.learned).contains { _, l in
             l.epoch >= prefs.learnedEpoch && choices.contains { counter(l, $0) != 0 }
         }
+    }
+
+    /// The File size switch's help (2.4.7): the cap in use (`StreamPrefs.hideOverBytes`), or at Any size, which
+    /// has none, that nothing is left out.
+    static func hideLargerHelp(_ cap: Int64?) -> String {
+        let w = words.settings.size.hideLarger
+        return cap.map { w.help.replacingOccurrences(of: "{size}", with: bytes($0)) } ?? w.anySize
     }
 
     /// "Up to 5 GB, shared by at least 50 people": the Settings row's line.

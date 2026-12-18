@@ -206,7 +206,7 @@ private final class ManualTime: @unchecked Sendable {
 @Test func theCaptionSettingsAreReadOnceNotOnEveryCue() throws {
     // Review P3-13; and Style, an opener, is never said as selected (review P3-10).
     let screen = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player/PlayerScreen.swift"), encoding: .utf8)
-    #expect(screen.contains("CaptionStyle.current.with(background, systemInsists: insists)"))
+    #expect(screen.contains("let drawn = SubtitleLooks.drawn(look, systemInsists: insists)"))
     #expect(screen.contains("model.captionInsists = CaptionStyle.systemInsists"))
     let strip = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player/PlayerStrip.swift"), encoding: .utf8)
     #expect(!strip.contains("CaptionStyle.systemInsists"))
@@ -461,25 +461,6 @@ private func longRight(subtitle: String) -> [BarFit.Pill] {
     // Every other line keeps its 5 s and no priority.
     #expect(model.contains("private func showStatus(_ words: String, untilPlay: Bool = false, seconds: Double = 5, priority: Bool = false)"))
     #expect(!model.contains("traktNotice ="), "no separate Trakt flag")
-}
-
-// MARK: the background (D8)
-
-@Test func theBackgroundMapsToTheCaptionStyleUnlessTheSystemInsists() {
-    let base = CaptionStyle(
-        face: nil, scale: 1, text: .white, highlight: .black.opacity(0.8), window: .clear, oneBoxFill: .black.opacity(0.8),
-        radius: 4, edge: .none)
-    // Box keeps today's look.
-    let box = base.with(.box, systemInsists: false)
-    #expect(box.highlight == base.highlight && box.edge == .none)
-    // Outline and Shadow draw no box, only an edge.
-    let outline = base.with(.outline, systemInsists: false)
-    #expect(outline.highlight == .clear && outline.window == .clear && outline.oneBoxFill == .clear && outline.edge == .uniform)
-    let shadow = base.with(.shadow, systemInsists: false)
-    #expect(shadow.highlight == .clear && shadow.edge == .dropShadow)
-    // The viewer's caption settings win over the profile.
-    let insisted = base.with(.outline, systemInsists: true)
-    #expect(insisted.highlight == base.highlight && insisted.edge == .none)
 }
 
 // MARK: the playhead's reach (QA R5-23)
