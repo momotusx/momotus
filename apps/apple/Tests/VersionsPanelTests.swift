@@ -126,7 +126,9 @@ private let fourKHidden = #"{"count": 3, "overBytes": 10737418240, "byQuality": 
 @Test func theFootNamesTheCountAndTheCap() throws {
     // The count and the cap the filter used, never the profile's.
     #expect(Rules.foot(try snapshot(hidden: fourKHidden), cap: 5 * gb) == .hidden("3 versions over 10 GB are not listed"))
-    #expect(Rules.foot(try snapshot(hidden: fourKHidden, showing: false), cap: nil)?.lists == true)
+    #expect(Rules.foot(try snapshot(hidden: fourKHidden), cap: nil)?.lists == true)
+    // Not listing them (false, or nil from an older core): the count, never the listed line.
+    #expect(Rules.foot(try snapshot(hidden: fourKHidden, showing: false), cap: 5 * gb) == .hidden("3 versions over 10 GB are not listed"))
     let one = try snapshot(hidden: #"{"count": 1, "overBytes": 21474836480, "byQuality": {"uhd": 1, "fhd": 0, "hd": 0, "other": 0}, "direct": 0}"#)
     #expect(Rules.foot(one, cap: nil) == .hidden("1 version over 20 GB is not listed"))
     // Nothing hidden (the core sends no largerHidden then; an older one may send a count of 0): no foot.
@@ -143,8 +145,8 @@ private let fourKHidden = #"{"count": 3, "overBytes": 10737418240, "byQuality": 
     #expect(listed == .listed("Versions over 10 GB are listed"))
     #expect(listed?.lists == false)
     #expect(Rules.foot(try snapshot(hidden: fourKHidden, showing: true), cap: 2 * gb)?.line == "Versions over 2 GB are listed")
-    // A cap not known yet: Hide them alone.
-    #expect(Rules.foot(try snapshot(showing: true), cap: nil) == .listed(nil))
+    // No cap to name (Any size, or the profile not read yet): no foot, never Hide them alone.
+    #expect(Rules.foot(try snapshot(showing: true), cap: nil) == nil)
     #expect(Rules.Foot.hidden("x").lists && Rules.Foot.hidden("x").line == "x")
     #expect(StreamChoice.words.page.larger.hide == "Hide them")
 }
