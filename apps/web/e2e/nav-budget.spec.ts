@@ -16,13 +16,16 @@ const ROUTE_BUDGETS: Record<number, number> = { 1: Number(process.env.NAV_ROUTE_
 /** `route`: the press opens or leaves a page. */
 type Step = [action: string, key: string, wait?: number, route?: "route"];
 const SLOW = 1500;
+/** OK held this long opens a Continue Watching tile's title page (OK alone plays it): components/kids.tsx HOLD_MS. */
+const HOLD = 500;
 const WALK: Step[] = [
   ["home down", "ArrowDown"], ["home down", "ArrowDown"], ["home down", "ArrowDown"],
   ["home right", "ArrowRight"], ["home right", "ArrowRight"], ["home right", "ArrowRight"], ["home right", "ArrowRight"], ["home right", "ArrowRight"],
   // Up to Continue Watching: its title (the suite's sample film) opens with its versions, offline too. Versions, not Play:
-  // a play moves the film's resume point, which later specs on the shared core read. Down from Play lands on Versions.
+  // a play moves the film's resume point, which later specs on the shared core read. OK held opens the title (OK alone
+  // plays), timed from the hold's end. Down from Play lands on Versions.
   ["home up", "ArrowUp"], ["home up", "ArrowUp"],
-  ["open title", "Enter", SLOW, "route"], ["title down", "ArrowDown"], ["open versions", "Enter", SLOW, "route"],
+  ["open title", "Hold", SLOW, "route"], ["title down", "ArrowDown"], ["open versions", "Enter", SLOW, "route"],
   ["back to title", "Escape", SLOW, "route"], ["back to home", "Escape", SLOW, "route"],
   ["home up", "ArrowUp"], ["home up", "ArrowUp"],
   ["bar to discover", "ArrowRight", SLOW], ["discover down", "ArrowDown"], ["discover down", "ArrowDown"],
@@ -69,7 +72,11 @@ for (const rate of [1, 4]) {
     await cdp.send("Emulation.setCPUThrottlingRate", { rate });
     let keptHome: boolean | null = null;
     for (const [action, key, wait] of WALK) {
-      await page.keyboard.press(key);
+      if (key === "Hold") {
+        await page.keyboard.down("Enter");
+        await page.waitForTimeout(HOLD + 100);
+        await page.keyboard.up("Enter");
+      } else await page.keyboard.press(key);
       await page.waitForTimeout(wait ?? 500);
       if (process.env.NAV_BENCH) console.log(`nav-budget step ${action} ${await page.evaluate(() => location.pathname)} ${await focused(page)}`);
       if (action === "back to home") keptHome = await page.evaluate(() => !!(document.querySelector(".home main") as unknown as { kept?: boolean } | null)?.kept);
@@ -77,7 +84,7 @@ for (const rate of [1, 4]) {
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
     const rows = await page.evaluate(() => (window as unknown as { __nav: { change: number | null }[] }).__nav.map((r) => r.change));
     // A press whose change never showed is over any budget.
-    const walked = WALK.map(([action, , , route], i) => ({ action, route: !!route, ms: rows[i] ?? Number.POSITIVE_INFINITY }));
+    const walked = WALK.map(([action, key, , route], i) => ({ action, route: !!route, ms: (rows[i] ?? Number.POSITIVE_INFINITY) - (key === "Hold" ? HOLD : 0) }));
     if (process.env.NAV_BENCH) for (const w of walked) console.log(`nav-budget ${JSON.stringify({ date: new Date().toISOString().slice(0, 10), cpuThrottle: rate, ...w })}`);
     expect(walked.filter((w) => w.ms === Number.POSITIVE_INFINITY).map((w) => w.action), "presses that showed no change").toEqual([]);
     const presses = walked.filter((w) => !w.route).map((w) => w.ms);
