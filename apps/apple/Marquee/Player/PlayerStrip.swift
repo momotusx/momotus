@@ -1,9 +1,9 @@
 import SwiftUI
 
 // The player bar's strips and its quick shift (plans/player-bar.md section 5; design/exploration/player-controls/
-// round3.html, variant 1 "Toolbar strip"). tvOS keeps its full pickers: none of this is built there.
+// round3.html, variant 1 "Toolbar strip"). tvOS builds the chips and the Style row (the subtitle menu draws them there
+// too); the strips and the quick shift are not built there.
 
-#if !os(tvOS)
 private var bar: StreamChoiceWords.Player.Bar { StreamChoice.words.player.bar }
 
 /// The 16 percent white of the bar's pills and chips; a checked chip takes the selected fill and a light inner edge.
@@ -58,6 +58,8 @@ extension StripChip where Mark == EmptyView {
 @MainActor private var divider: some View {
     Rectangle().fill(.white.opacity(0.24)).frame(width: 1, height: 26).accessibilityHidden(true)
 }
+
+#if !os(tvOS)
 
 /// One strip row: its parts in glass, one line while they fit, wrapping onto more lines when the bar is narrower than
 /// them, as the web's strips do: every chip and group stays in sight and in reach, `pinned` (Style, Close) last. A
@@ -218,119 +220,30 @@ struct QuickShift: View {
     }
 }
 
-/// The subtitle strip (section 5): right-aligned over the bar's right end. The label, the language chips (D5),
-/// More languages, the shift while a timeable subtitle is on, Style and Close; Style adds a row above it with
-/// Size, Position and Background, each written to the profile on its press.
-struct SubtitleStrip: View {
+#endif
+
+/// The subtitle menu's Style row (plans/player-bar.md D6, D7; plans/2026-12-18-subtitle-menu-versions-panel.md 2.1.5):
+/// Size and Position, each written to the profile on its press. The look itself is Settings' Subtitle look.
+struct SubtitleStyleRow: View {
     let model: PlayerModel
-    let phone: Bool
     /// An upright phone: Position does nothing there (D7) and says so.
     let upright: Bool
-    let chevrons: Bool
-    let moreLanguages: () -> Void
-    let close: () -> Void
-    var holding: (Bool) -> Void = { _ in }
-    @FocusState private var focus: String?
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 10) {
-            if model.styleOpen { StripRow { styleRow } }
-            StripRow { mainRow } pinned: { mainEnd }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(bar.names.subtitles)
-        .onAppear { if KeyboardNavigation.on { focus = checked ?? "off" } }
-    }
-
-    private var languages: [TrackPicker.Language] {
-        TrackPicker.lineLanguages(
-            .first, tracks: model.playback?.subtitles ?? [], file: model.fileTextTracks, first: nil,
-            second: model.secondOn ? model.secondLanguage : nil)
-    }
-
-    /// The language on, nil for Off.
-    private var checked: String? { TrackPicker.chosen(languages, subtitle: model.subtitle, fileIndex: model.textTrack) }
-
-    @ViewBuilder private var mainRow: some View {
-        stripLabel("captions", bar.names.subtitles)
-        let all = languages
-        let on = checked
-        HStack(spacing: 8) {
-            StripChip(title: bar.off, checked: on == nil) { model.chooseSubtitle(nil) }
-                .focused($focus, equals: "off")
-            ForEach(BarRules.chips(all, on: on, preferred: model.subtitleLanguages, cap: BarRules.chipCap(phone: phone))) { l in
-                StripChip(title: l.name, checked: on == l.language) {
-                    FlagMark(tag: l.language)
-                } action: {
-                    switch TrackPicker.press(.language(l.language), languages: all, open: nil) {
-                    case .turnOn(.file(let index)): model.selectText(index)
-                    case .turnOn(.track(let track)): model.chooseSubtitle(track)
-                    default: break
-                    }
-                }
-                .focused($focus, equals: l.language)
-            }
-            if all.isEmpty, model.playback?.subtitlesPending == true || model.playback?.phase != "ready" {
-                Text(bar.stillSearching).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted).fixedSize()
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(bar.names.subtitleLanguage)
-        StripChip(title: bar.moreLanguages, ghost: true, mark: { EmptyView() }, action: moreLanguages)
-        if let key = model.timingKey {
+        FlowRow(spacing: 8, middle: true) {
+            let size = model.subtitleSize
+            stepper(bar.size, value: BarRules.sizeText(size), down: ("minus", bar.names.smaller), up: ("plus", bar.names.larger),
+                    lower: BarRules.sizeStep(size, by: -1).map { s in { model.setSubtitleSize(s) } },
+                    higher: BarRules.sizeStep(size, by: 1).map { s in { model.setSubtitleSize(s) } })
             divider
-            QuickShift(value: model.subtitleDelay, atRest: model.subtitleLine.atRest, track: key, chevrons: chevrons,
-                       textSize: phone ? 14 : Theme.type.callout, move: { by, spoken in model.shiftSubtitles(by: by, spoken: spoken) },
-                       reset: { model.resetTiming(quick: true) }, holding: holding)
-        }
-    }
-
-    /// Style and Close: at the row's end, wrapping with it.
-    @ViewBuilder private var mainEnd: some View {
-        divider
-        // Nothing in Style applies to a subtitle drawn as pictures.
-        if !model.pictureFirst {
-            StripChip(title: bar.style, checked: model.styleOpen, choice: false) {
-                Glyph("text-align-start", size: 16)
-            } action: {
-                withAnimation(Theme.Motion.panel) { model.styleOpen.toggle() }
-            }
-            .accessibilityAddTraits(.isButton)
-            .accessibilityValue(model.styleOpen ? bar.names.expanded : bar.names.collapsed)
-        }
-        closeButton(close)
-    }
-
-    @ViewBuilder private var styleRow: some View {
-        let size = model.subtitleSize
-        stepper(bar.size, value: BarRules.sizeText(size), down: ("minus", bar.names.smaller), up: ("plus", bar.names.larger),
-                lower: BarRules.sizeStep(size, by: -1).map { s in { model.setSubtitleSize(s) } },
-                higher: BarRules.sizeStep(size, by: 1).map { s in { model.setSubtitleSize(s) } })
-        divider
-        let position = model.subtitlePosition
-        stepper(bar.position, value: BarRules.positionText(position), down: ("chevron-down", bar.lower), up: ("chevron-up", bar.higher),
-                lower: BarRules.positionStep(position, by: -1).map { p in { model.setSubtitlePosition(p) } },
-                higher: BarRules.positionStep(position, by: 1).map { p in { model.setSubtitlePosition(p) } })
-        if upright { note(bar.sidewaysOnly) }
-        divider
-        Text(bar.background).textFont(Theme.type.callout, weight: .semibold, relativeTo: .callout).foregroundStyle(Theme.Palette.muted).fixedSize()
-            .accessibilityHidden(true)
-        // The viewer's caption settings decide it (D8): the buttons wait, with the reason.
-        let insists = model.captionInsists
-        HStack(spacing: 4) {
-            ForEach(SubtitleBackground.allCases, id: \.self) { b in
-                StripChip(title: bar.backgroundName(b), checked: !insists && model.subtitleBackground == b) { model.setSubtitleBackground(b) }
-                    .disabled(insists)
+            let position = model.subtitlePosition
+            stepper(bar.position, value: BarRules.positionText(position), down: ("chevron-down", bar.lower), up: ("chevron-up", bar.higher),
+                    lower: BarRules.positionStep(position, by: -1).map { p in { model.setSubtitlePosition(p) } },
+                    higher: BarRules.positionStep(position, by: 1).map { p in { model.setSubtitlePosition(p) } })
+            if upright {
+                Text(bar.sidewaysOnly).textFont(Theme.type.caption, relativeTo: .caption).foregroundStyle(Theme.Palette.muted).fixedSize()
             }
         }
-        .opacity(insists ? 0.5 : 1)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(bar.background)
-        if insists { note(bar.setByDevice) }
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text).textFont(Theme.type.caption, relativeTo: .caption).foregroundStyle(Theme.Palette.muted).fixedSize()
     }
 
     /// Size or Position: its name, a step down, its value, a step up; one adjustable element for a reader.
@@ -365,6 +278,7 @@ struct SubtitleStrip: View {
     }
 }
 
+#if !os(tvOS)
 /// The audio strip (section 5): left-aligned over the bar's left end, one chip per track; with one track or none
 /// listed, that one and Choose a version.
 struct AudioStrip: View {

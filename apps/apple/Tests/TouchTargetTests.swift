@@ -49,10 +49,11 @@ private func source(_ path: String) throws -> String {
     let row = try body(of: "private struct StripRow<Content: View, Pinned: View>: View", in: strip)
     #expect(row.contains("FlowRow(spacing: 8, middle: true) {\n            content\n            pinned\n        }"))
     #expect(!row.contains("ScrollView"), "a strip row scrolls again")
-    let subtitles = try body(of: "struct SubtitleStrip: View", in: strip)
-    #expect(subtitles.contains("StripRow { mainRow } pinned: { mainEnd }"))
-    let end = try body(of: "@ViewBuilder private var mainEnd: some View", in: subtitles)
-    #expect(end.contains("closeButton(close)") && end.contains("title: bar.style"))
+    #expect(try body(of: "struct AudioStrip: View", in: strip).contains("} pinned: {\n            closeButton(close)\n        }"))
+    // The subtitle menu (plans/2026-12-18-subtitle-menu-versions-panel.md 2.2.4): its foot and its Style row wrap too.
+    let menu = try source("Player/SubtitleMenuPanel.swift")
+    #expect(try body(of: "@ViewBuilder private var footView: some View", in: menu).contains("FlowRow(spacing: 8, middle: true) {"))
+    #expect(try body(of: "struct SubtitleStyleRow: View", in: strip).contains("FlowRow(spacing: 8, middle: true) {"))
 }
 
 @MainActor @Test func aWrappingRowKeepsEveryItemInsideItsWidth() {

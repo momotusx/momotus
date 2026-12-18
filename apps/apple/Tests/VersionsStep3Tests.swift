@@ -471,8 +471,9 @@ private func row(_ json: String) throws -> VersionRow {
             #expect(!source.contains("ByteCountFormatter"), "\(folder)/\(file)")
         }
     }
-    let controls = try String(contentsOf: app.appending(path: "Player/PlayerControls.swift"), encoding: .utf8)
-    #expect(controls.contains("Choice(text: VersionWords.rowSpoken(row), selected: row.key == playingKey)"))
+    // The versions panel over the player says each size as the page does (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3).
+    let panel = try String(contentsOf: app.appending(path: "Versions/VersionsPanel.swift"), encoding: .utf8)
+    #expect(panel.contains("Text(row.sizeBytes.map(StreamChoice.bytes) ?? \"\")"))
     let row = try JSONDecoder().decode(VersionRow.self, from: Data(#"{"key": "k", "quality": "720p", "features": [], "sizeBytes": 1610612736, "status": {"kind": "direct"}, "via": "Sample Source", "releaseName": "A.mp4", "languages": [], "reasons": [], "group": "best", "failoverCount": 0, "line": {"kind": "quick"}}"#.utf8))
     #expect(VersionWords.rowSpoken(row) == "720p, 1.5 GB, direct link, starts quickly")
 }
