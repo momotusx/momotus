@@ -17,7 +17,6 @@ import androidx.compose.ui.test.performTouchInput
 import app.marquee.core.model.NextEpisode
 import app.marquee.core.model.Segment
 import app.marquee.core.model.SegmentKind
-import app.marquee.core.model.SubtitleBackground
 import app.marquee.core.model.SubtitleSize
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
@@ -47,7 +46,6 @@ class PhonePlayerBarTest {
     private val controller get() = play.controller
     private val sizes = mutableListOf<SubtitleSize>()
     private val positions = mutableListOf<Int>()
-    private val backgrounds = mutableListOf<SubtitleBackground>()
     private val nexts = mutableListOf<String>()
 
     @After
@@ -74,7 +72,6 @@ class PhonePlayerBarTest {
                     {},
                     onSubtitleSize = { sizes += it },
                     onSubtitlePosition = { positions += it },
-                    onSubtitleBackground = { backgrounds += it },
                 )
             }
         }
@@ -145,11 +142,11 @@ class PhonePlayerBarTest {
         compose.onNodeWithText("Size").assertExists()
         compose.onNodeWithContentDescription("Larger").performClick()
         compose.onNodeWithContentDescription("Higher").performClick()
-        compose.onNodeWithText("Outline").performClick()
+        // The look is Settings' now: the Style row has no Background (2.1.5).
+        compose.onNodeWithText("Outline").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(listOf(SubtitleSize.Large), sizes)
             assertEquals(listOf(12), positions)
-            assertEquals(listOf(SubtitleBackground.Outline), backgrounds)
         }
         back()
         compose.waitForIdle()

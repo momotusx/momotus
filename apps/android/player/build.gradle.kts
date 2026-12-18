@@ -18,6 +18,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // The subtitle looks' Inter and Plex Mono (SubtitleLooksTest) load from the design module's fonts.
+        unitTests.isIncludeAndroidResources = true
         unitTests.all {
             // Robolectric and Compose outgrow Gradle's 512 MB default test heap; near it the collector stalls the JVM
             // for minutes and a test's wait runs out (CI, 2026-11-14).
@@ -28,6 +30,9 @@ android {
             it.inputs.dir("../../../crates/mq-server/tests/corpus")
             // LevelerTest reads the leveling reference vectors: a change reruns it.
             it.inputs.file("../../shared/audio-leveling-vectors.json")
+            // SubtitleLooksTest reads the cue wrap vectors and draws over the preview still.
+            it.inputs.file("../../shared/cue-wrap-vectors.json")
+            it.inputs.file("../../shared/subtitle-look-still.jpg")
         }
     }
 }

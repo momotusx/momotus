@@ -335,7 +335,7 @@ class PhoneSubtitleSheetTest {
             }
         }
         compose.onNodeWithText("Size").assertExists()
-        compose.onNodeWithText("130%").assertExists()
+        compose.onNodeWithText("125%").assertExists()
         compose.onNodeWithText("Larger").performClick()
         compose.onNodeWithText("Smaller").performClick()
         compose.runOnIdle { assertEquals(listOf(SubtitleSize.ExtraLarge, SubtitleSize.Medium), sizes) }
