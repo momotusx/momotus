@@ -2347,9 +2347,9 @@ async fn plugin_repositories_over_the_protocol() {
 }
 
 /// Plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.5: `showLarger`
-/// lists the versions over the size filter's cap (the snapshot then says
-/// nothing is left out), `show: false` leaves them out again, and anything
-/// but a bool is refused.
+/// lists the versions over the size filter's cap (the snapshot says so in
+/// `showingLarger`), `show: false` leaves them out again, and anything but
+/// a bool is refused.
 #[tokio::test]
 async fn show_larger_takes_an_optional_bool() {
     let core = Core::temporary("p").unwrap();
@@ -2363,9 +2363,9 @@ async fn show_larger_takes_an_optional_bool() {
     )
     .await;
     let sub = subscribed["result"]["sub"].as_u64().unwrap();
-    let capped = |s: &Value| s.get("largerHidden").is_some_and(|l| !l.is_null());
-    let lifted = |s: &Value| s.get("largerHidden").is_some_and(Value::is_null);
-    push_until(&mut rx, sub, |s| s["done"] == true && capped(s)).await;
+    let capped = |s: &Value| s["showingLarger"] == false;
+    let lifted = |s: &Value| s["showingLarger"] == true;
+    assert!(capped(&subscribed["result"]["snapshot"]), "{subscribed}");
     // The reply, and the snapshot the command pushed, in either order.
     async fn answered(
         session: &mut Session,
