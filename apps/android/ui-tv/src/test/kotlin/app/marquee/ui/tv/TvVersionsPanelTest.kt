@@ -1,0 +1,234 @@
+package app.marquee.ui.tv
+
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import app.marquee.core.client.CoreClient
+import app.marquee.core.client.CoreJson
+import app.marquee.core.client.StateThreadRule
+import app.marquee.core.model.Group
+import app.marquee.core.model.HiddenSummary
+import app.marquee.core.model.LargerHidden
+import app.marquee.core.model.Network
+import app.marquee.core.model.Playability
+import app.marquee.core.model.QualityCounts
+import app.marquee.core.model.RankKey
+import app.marquee.core.model.ReasonLine
+import app.marquee.core.model.SectionQuality
+import app.marquee.core.model.SourceClass
+import app.marquee.core.model.Speed
+import app.marquee.core.model.VersionRow
+import app.marquee.core.model.VersionSection
+import app.marquee.core.model.VersionStatus
+import app.marquee.core.model.VersionsConditions
+import app.marquee.core.model.VersionsSnapshot
+import app.marquee.core.views.VersionsView
+import app.marquee.design.Form
+import app.marquee.design.MarqueeTheme
+import app.marquee.player.VERSIONS_PANEL_TAG
+import app.marquee.player.VersionsPanel
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.CoroutineContext
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The versions panel on a TV remote (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3.5). */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w960dp-h540dp")
+class TvVersionsPanelTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @get:Rule
+    val stateThread = StateThreadRule()
+    private val client = CoreClient(stateThread.dispatcher)
+    private val main =
+        object : CoroutineDispatcher() {
+            private val handler = Handler(Looper.getMainLooper())
+
+            override fun dispatch(
+                context: CoroutineContext,
+                block: Runnable,
+            ) {
+                handler.post(block)
+            }
+        }
+    private val scope = CoroutineScope(SupervisorJob() + main)
+    private val sent = CopyOnWriteArrayList<String>()
+    private val played = mutableListOf<String>()
+    private var open by mutableStateOf(true)
+
+    @After
+    fun stop() {
+        scope.cancel()
+        client.close()
+    }
+
+    private val gib = 1L shl 30
+
+    private fun row(
+        key: String,
+        quality: String,
+        seeds: Int,
+    ) = VersionRow(
+        key = key,
+        quality = quality,
+        sizeBytes = 2 * gib,
+        status = VersionStatus.Torrent(seeds),
+        via = "Torrentio",
+        releaseName = "$key.mkv",
+        group = Group.Best,
+        failoverCount = 0,
+        line = ReasonLine.Quick(seeds, 2 * gib),
+        sourceClass = SourceClass.Swarm,
+        score = RankKey(true, true, true, true, true, true, 3, 0, Playability.Native, true, 2, false, 1080, 3, 0),
+    )
+
+    private val snapshot =
+        VersionsSnapshot(
+            conditions =
+                VersionsConditions(
+                    1080,
+                    false,
+                    Network.Wifi,
+                    Speed(42f, 3),
+                    Speed(10f, 0),
+                    minSeeders = 50,
+                    engine = true,
+                    account = false,
+                ),
+            rows =
+                listOf(
+                    row("u1", "4K", 10),
+                    row("f1", "1080p", 900),
+                    row("f2", "1080p", 800),
+                    row("f3", "1080p", 700),
+                ),
+            hidden = HiddenSummary(0),
+            done = true,
+            frozen = false,
+            nobodySharing = false,
+            sections =
+                listOf(
+                    VersionSection(SectionQuality.Uhd, listOf("u1")),
+                    VersionSection(SectionQuality.Fhd, listOf("f1", "f2", "f3")),
+                ),
+            largerHidden = LargerHidden(2, 10 * gib, QualityCounts(2, 0, 0, 0), 0),
+        )
+
+    private fun show(playing: String) {
+        client.attach { text ->
+            sent += text
+            val msg = CoreJson.parseToJsonElement(text).jsonObject
+            val id = msg["id"]?.jsonPrimitive?.longOrNull ?: return@attach
+            val result =
+                if (msg["op"]?.jsonPrimitive?.content == "subscribe") {
+                    """{"sub":7,"snapshot":${CoreJson.encodeToString(VersionsSnapshot.serializer(), snapshot)}}"""
+                } else {
+                    "{}"
+                }
+            client.onMessage("""{"id":$id,"ok":true,"result":$result}""")
+        }
+        val view = VersionsView(client, scope, JsonObject(emptyMap()))
+        compose.setContent {
+            MarqueeTheme(Form.Tv) {
+                if (open) VersionsPanel("Sintel", view, playing, onPlay = { played += it }, onClose = { open = false })
+            }
+        }
+        compose.waitForIdle()
+        view.open()
+        val deadline = System.currentTimeMillis() + 60_000
+        while (view.snapshot == null || compose.onAllNodes(shared("")).fetchSemanticsNodes().isEmpty()) {
+            check(System.currentTimeMillis() < deadline) { "the panel never drew the snapshot" }
+            Snapshot.sendApplyNotifications()
+            compose.waitForIdle()
+            Thread.sleep(10)
+        }
+        compose.waitForIdle()
+    }
+
+    /** A row by its Shared by, as a screen reader says it. */
+    private fun shared(people: String) = hasContentDescription("Shared by $people", substring = true)
+
+    private fun focused(): SemanticsNodeInteraction = compose.onNode(isFocused())
+
+    private fun press(key: Key) = focused().performKeyInput { pressKey(key) }
+
+    private fun SemanticsNodeInteraction.assert(matcher: androidx.compose.ui.test.SemanticsMatcher) =
+        also { assertTrue(matcher.matches(fetchSemanticsNode()), "focus is on ${fetchSemanticsNode().config}") }
+
+    @Test
+    fun `it opens on the playing quality and row, Up reaches the filters, OK plays a row and closes`() {
+        show(playing = "f2")
+        // 1080p chosen, its rows only, the playing one focused and said as playing.
+        compose.onNode(shared("900,")).assertExists()
+        assertTrue(compose.onAllNodes(shared("10,")).fetchSemanticsNodes().isEmpty(), "4K's row is listed")
+        focused().assert(hasContentDescription("Playing", substring = true))
+        focused().assert(shared("800,"))
+        press(Key.DirectionUp)
+        press(Key.DirectionUp)
+        // Up from the first row: a filter.
+        focused().assert(hasContentDescription("versions", substring = true))
+        // Left along the filters to 4K, OK switches to it: its row, and the foot for the two left out.
+        var steps = 0
+        while (!hasContentDescription("4K, ", substring = true).matches(focused().fetchSemanticsNode()) &&
+            steps++ < 4
+        ) {
+            press(Key.DirectionLeft)
+        }
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        compose.onNodeWithText("2 versions over 10 GB are not listed").assertExists()
+        press(Key.DirectionDown)
+        if (!shared("10,").matches(focused().fetchSemanticsNode())) press(Key.DirectionDown)
+        focused().assert(shared("10,"))
+        press(Key.DirectionDown)
+        focused().assert(hasText("Show them"))
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { sent.any { "\"showLarger\"" in it } }
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        assertEquals(listOf("u1"), played)
+        assertTrue(!open, "the panel stayed after a play")
+    }
+
+    @Test
+    fun `Back in the panel closes it, and nothing plays`() {
+        show(playing = "f1")
+        compose.onNode(hasTestTag(VERSIONS_PANEL_TAG)).assertExists()
+        press(Key.Back)
+        compose.waitForIdle()
+        assertTrue(!open)
+        assertEquals(emptyList(), played)
+    }
+}

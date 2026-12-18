@@ -1,6 +1,9 @@
 package app.marquee.core
 
 import app.marquee.core.StreamChoiceCopy.Bar
+import app.marquee.core.StreamChoiceCopy.HideLarger
+import app.marquee.core.StreamChoiceCopy.Looks
+import app.marquee.core.StreamChoiceCopy.Menu
 import app.marquee.core.StreamChoiceCopy.Setting
 import app.marquee.core.StreamChoiceCopy.UpDown
 import app.marquee.core.model.EmptyKind

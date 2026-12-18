@@ -5,7 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import app.marquee.core.model.NextEpisode
 import app.marquee.core.model.Segment
@@ -22,7 +24,7 @@ import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
 import app.marquee.player.PlaybackController
 import app.marquee.player.SHIFT_TAG
-import app.marquee.player.STRIP_TAG
+import app.marquee.player.SUBTITLE_MENU_TAG
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -33,7 +35,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The phone's bar (plans/player-bar.md, L2): what left it, the quick shift, the strips, Next. Landscape at the
+ * The phone's bar (plans/player-bar.md, L2): what left it, the quick shift, the subtitle menu (2.2), Next. Landscape at the
  * Pixel's 891 by 411 dp.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -98,7 +100,7 @@ class PhonePlayerBarTest {
         playing(trakt = "on")
         for (gone in listOf("Trakt", "Mute", "Volume")) assertTrue(!shows(gone), "$gone is still in the player")
         assertEquals(0, compose.onAllNodesWithText("Trakt", substring = true).fetchSemanticsNodes().size)
-        assertTrue(!shows("More") || shows("More languages"), "a More button is on the bar")
+        assertTrue(!shows("More"), "a More button is on the bar")
     }
 
     @Test
@@ -131,13 +133,24 @@ class PhonePlayerBarTest {
         compose.waitUntil(5_000) { shift() == 0 }
     }
 
-    @Test
-    fun `Subtitles opens its strip, Back and its button close it, and the Style row closes first`() {
-        playing()
+    private fun menu() = compose.onAllNodes(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun openMenu() {
         compose.onNodeWithContentDescription("Subtitles, Off, 2 languages").performClick()
-        compose.onNodeWithText("More languages").assertExists()
-        // Off, then the languages, as chips.
-        compose.onNode(hasText("English")).assertExists()
+        compose.waitForIdle()
+        assertTrue(menu(), "the menu did not open")
+    }
+
+    @Test
+    fun `Subtitles opens the menu, Back closes Style, then the open language, then the menu, as its pill does`() {
+        playing()
+        openMenu()
+        // Search, Off, then every language; nothing on, so none is open.
+        compose.onNodeWithContentDescription("Search 2 languages").assertExists()
+        compose.onNodeWithContentDescription("Off").assertExists()
+        compose.onNodeWithContentDescription("English, 1 file").assertExists()
+        compose.onNodeWithContentDescription("Turkish, Türkçe, 1 file").assertExists()
+        compose.onNodeWithText("All subtitle options").assertExists()
         compose.onNodeWithText("Style").performClick()
         compose.onNodeWithText("Size").assertExists()
         compose.onNodeWithContentDescription("Larger").performClick()
@@ -148,73 +161,93 @@ class PhonePlayerBarTest {
             assertEquals(listOf(SubtitleSize.Large), sizes)
             assertEquals(listOf(12), positions)
         }
+        compose.onNodeWithContentDescription("English, 1 file").performClick()
+        compose.onNodeWithContentDescription("CAKES, WEB 1080p", substring = true).assertExists()
         back()
         compose.waitForIdle()
         compose.onNodeWithText("Size").assertDoesNotExist()
-        compose.onNodeWithText("More languages").assertExists()
+        compose.onNodeWithContentDescription("CAKES, WEB 1080p", substring = true).assertExists()
         back()
         compose.waitForIdle()
-        compose.onNodeWithText("More languages").assertDoesNotExist()
+        compose.onNodeWithContentDescription("CAKES, WEB 1080p", substring = true).assertDoesNotExist()
+        assertTrue(menu(), "Back closed the menu with a language open")
+        back()
+        compose.waitForIdle()
+        assertTrue(!menu(), "the menu stayed")
         compose.onNodeWithContentDescription("Back 10 seconds").assertExists()
-        // The button again closes it too.
+        // The pill again closes it too.
+        openMenu()
         compose.onNodeWithContentDescription("Subtitles, Off, 2 languages").performClick()
-        compose.onNodeWithText("More languages").assertExists()
-        compose.onNodeWithContentDescription("Subtitles, Off, 2 languages").performClick()
-        compose.onNodeWithText("More languages").assertDoesNotExist()
+        compose.waitForIdle()
+        assertTrue(!menu(), "the pill did not close the menu")
     }
 
-    /**
-     * Pixel walk 2026-11-09 L21: with a subtitle on, its shift and the languages made the strip wider than the screen
-     * across, and Style and Close started past its right edge. They stay whole on screen; the rest scrolls. A small
-     * phone across (640 dp), where this strip is wider than the screen.
-     */
+    /** A small phone across (640 dp): the menu stays whole on screen, its list scrolling inside it. */
     @Test
     @Config(qualifiers = "w640dp-h360dp")
-    fun `Style and Close stay on screen in a strip wider than the phone`() {
+    fun `the menu stays on screen on a small phone, over the bar and clear of the title`() {
         playing()
-        compose.onNodeWithContentDescription("Subtitles, Off, 2 languages").performClick()
-        compose.onNode(hasText("English")).performClick()
-        compose.waitUntil(10_000) { shift() >= 1 }
+        openMenu()
+        compose.onNodeWithContentDescription("English, 1 file").performClick()
         compose.waitForIdle()
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
-        for (name in listOf("Style", "Close")) {
-            val box = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
-            assertTrue(box.width >= 48f && box.left >= root.left && box.right <= root.right, "$name at $box in $root")
-        }
-        compose.onNodeWithText("Style").performClick()
-        compose.onNodeWithText("Size").assertExists()
+        val box = compose.onNode(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNode().boundsInRoot
+        val bar = compose.onNodeWithContentDescription("Position").fetchSemanticsNode().boundsInRoot
+        assertTrue(box.left >= root.left && box.right <= root.right && box.top >= root.top, "$box in $root")
+        assertTrue(box.bottom <= bar.top, "the menu covers the bar: $box, $bar")
+        compose.onNodeWithText("All subtitle options").assertExists()
     }
 
     @Test
-    fun `a chip turns its language on, and More languages opens the full picker`() {
+    fun `a file turns its language on and the menu stays, the search finds one language and opens it`() {
         playing()
-        compose.onNodeWithContentDescription("Subtitles, Off, 2 languages").performClick()
-        compose.onNode(hasText("English")).performClick()
+        openMenu()
+        compose.onNodeWithContentDescription("English, 1 file").performClick()
+        compose.onNodeWithContentDescription("CAKES, WEB 1080p", substring = true).performClick()
         compose.waitUntil(5_000) { controller.subtitleOn }
-        compose.waitUntil(5_000) { shift() == 2 }
-        compose.onNodeWithText("More languages").performClick()
-        compose.onNodeWithText("More languages").assertDoesNotExist()
+        compose.waitForIdle()
+        assertTrue(menu(), "picking a file closed the menu")
+        // Its file shows the check, and the timing stepper is in the foot now.
+        compose.onNode(hasContentDescription("CAKES, WEB 1080p", substring = true) and isSelected()).assertExists()
+        assertTrue(compose.onAllNodesWithText("Timing").fetchSemanticsNodes().isNotEmpty(), "no timing in the foot")
+        // A search with one result opens it; one with none says so.
+        compose.onNodeWithContentDescription("English, 1 file").performClick()
+        compose.onNodeWithContentDescription("Search 2 languages").performTextInput("türk")
+        compose.onNodeWithContentDescription("Turkish, Türkçe, 1 file").assertExists()
+        compose.onNodeWithContentDescription("Turkish 1", substring = true).assertExists()
+        compose.onNodeWithContentDescription("English, 1 file").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Search 2 languages").performTextClearance()
+        compose.onNodeWithContentDescription("Search 2 languages").performTextInput("xyz")
+        compose.onNodeWithText("No language matches").assertExists()
+    }
+
+    @Test
+    fun `All subtitle options opens the full picker and closes the menu`() {
+        playing()
+        openMenu()
+        compose.onNodeWithText("All subtitle options").performClick()
+        compose.waitForIdle()
+        assertTrue(!menu(), "the menu stayed under the picker")
         compose.onNodeWithContentDescription(app.marquee.player.SEARCH_LANGUAGES).assertExists()
     }
 
     @Test
-    fun `a tap outside an open strip only closes it, the controls stay and nothing seeks`() {
+    fun `a tap outside an open menu only closes it, the controls stay and nothing seeks`() {
         playing()
-        compose.onNodeWithContentDescription("Subtitles, Off, 2 languages").performClick()
-        compose.onNodeWithText("More languages").assertExists()
+        openMenu()
         compose.onRoot().performTouchInput { click(Offset(width * 0.25f, height * 0.3f)) }
         // Past the double tap's wait, when a single tap counts.
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
-        compose.onNodeWithText("More languages").assertDoesNotExist()
+        assertTrue(!menu(), "the menu stayed")
         compose.onNodeWithContentDescription("Back 10 seconds").assertExists()
         compose.runOnIdle { assertEquals(60_000L, play.player.currentPosition) }
         // Play, Back 10 and Forward 10 count as outside too: the first press only closes the strip (D21).
         for (press in listOf("Play", "Back 10 seconds", "Forward 10 seconds")) {
-            compose.onNodeWithContentDescription("Subtitles, Off, 2 languages").performClick()
-            compose.onNodeWithText("More languages").assertExists()
+            openMenu()
             compose.onNodeWithContentDescription(press).performClick()
-            compose.onNodeWithText("More languages").assertDoesNotExist()
+            compose.waitForIdle()
+            assertTrue(!menu(), "$press left the menu open")
             compose.runOnIdle {
                 assertEquals(60_000L, play.player.currentPosition, "$press seeked")
                 assertEquals(PlaybackController.Stage.Paused, controller.stage, "$press played")
@@ -223,18 +256,17 @@ class PhonePlayerBarTest {
     }
 
     @Test
-    fun `a strip opened while Skip shows sits over it, never on it`() {
+    fun `a menu opened while Skip shows sits over it, never on it`() {
         playing { controller.segments = listOf(Segment(SegmentKind.Intro, 0, 120_000, "TheIntroDB")) }
         compose.onNodeWithText("Skip intro").assertExists()
-        compose.onNodeWithContentDescription("Subtitles, Off, 2 languages").performClick()
-        compose.waitForIdle()
-        val strip = compose.onNode(hasTestTag(STRIP_TAG)).fetchSemanticsNode().boundsInRoot
+        openMenu()
+        val strip = compose.onNode(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNode().boundsInRoot
         val skip = compose.onNodeWithText("Skip intro").fetchSemanticsNode().boundsInRoot
-        assertTrue(!strip.overlaps(skip), "the strip $strip meets Skip $skip")
+        assertTrue(!strip.overlaps(skip), "the menu $strip meets Skip $skip")
     }
 
     @Test
-    fun `Next shows only with a next episode, plays it, and Up Next coming closes an open strip`() {
+    fun `Next shows only with a next episode, plays it, and Up Next coming closes an open menu`() {
         playing()
         assertTrue(!shows("Next episode"))
         compose.runOnIdle {
@@ -243,11 +275,8 @@ class PhonePlayerBarTest {
         }
         compose.onNodeWithContentDescription("Next episode, S1:E2 The Second").performClick()
         compose.runOnIdle { assertEquals(listOf("tt1:1:2"), nexts) }
-        compose.onNodeWithContentDescription("Subtitles, Off, 2 languages").performClick()
-        compose.onNodeWithText("More languages").assertExists()
+        openMenu()
         compose.runOnIdle { controller.seekTo(590_000) }
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("More languages").fetchSemanticsNodes().isEmpty()
-        }
+        compose.waitUntil(5_000) { !menu() }
     }
 }
