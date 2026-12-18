@@ -276,14 +276,14 @@ export async function startIfPaused(page: Page) {
   if ((await toggle.getAttribute("aria-label")) === "Play") await toggle.press("Enter");
 }
 
-/** The full subtitle picker, as a viewer reaches it (plans/subtitle-strip.md 2): Subtitles opens the strip along the
- * foot, and its All languages opens the picker in its place. By a dispatched click (no pointer moves, the controls
- * stay as they are), or by keys when `keys` is set (Enter on Subtitles, then on All languages). */
+/** The full subtitle picker, as a viewer reaches it (plans/2026-12-18-subtitle-menu-versions-panel.md 2.2): Subtitles
+ * opens the menu over it, and its All subtitle options opens the picker in its place. By a dispatched click (no pointer
+ * moves, the controls stay as they are), or by keys when `keys` is set (Enter on Subtitles, then on All subtitle options). */
 export async function openSubtitlePicker(page: Page, keys = false) {
   const subs = page.locator('[data-f="player:subs"]');
   const more = page.locator('[data-f="strip:all"]');
-  // A pick in the picker leaves the strip open: from there, All languages alone.
-  const open = (await page.locator(".sstrip").count()) > 0;
+  // A pick in the picker leaves the menu open: from there, All subtitle options alone.
+  const open = (await page.locator(".smenu").count()) > 0;
   if (keys) {
     if (!open) {
       await subs.focus();

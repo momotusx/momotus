@@ -99,14 +99,11 @@ test("plays a direct source through the core's stream server", async ({ page }) 
   await expect.poll(() => focused(page)).toBe("player:toggle");
   for (let i = 0; i < 4 && (await focused(page)) !== "player:subs"; i++) await page.keyboard.press("ArrowRight");
   await expect.poll(() => focused(page)).toBe("player:subs");
-  // OK opens the strip along the foot on the playing file's card (English started on its own); Up goes to its
-  // language's chip, and Right walks row 1 to All languages, which opens the picker.
+  // OK opens the menu over Subtitles on the playing file (English started on its own); Down walks the rows to the foot,
+  // and Right along it to All subtitle options, which opens the picker.
   await page.keyboard.press("Enter");
-  await expect.poll(() => focused(page), { timeout: 30_000 }).toMatch(/^(card:http|strip:sub:)/);
-  if ((await focused(page))?.startsWith("card:")) {
-    await page.keyboard.press("ArrowUp");
-    await expect.poll(() => focused(page)).toBe("strip:sub:en");
-  }
+  await expect.poll(() => focused(page), { timeout: 30_000 }).toMatch(/^menu:(file:|off)/);
+  for (let i = 0; i < 30 && !(await focused(page))?.startsWith("sub:") && (await focused(page)) !== "strip:style"; i++) await page.keyboard.press("ArrowDown");
   for (let i = 0; i < 10 && (await focused(page)) !== "strip:all"; i++) await page.keyboard.press("ArrowRight");
   await expect.poll(() => focused(page)).toBe("strip:all");
   await page.keyboard.press("Enter");

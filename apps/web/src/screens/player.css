@@ -166,122 +166,172 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
   /* A hovered pill's value brightens with its fill, so it keeps 4.5:1 over a white picture. */
   [data-form="desktop"] .osd .pill:hover small { color: rgba(255, 255, 255, .9); }
 }
-/* The subtitle strip (plans/subtitle-strip.md 2, subtitle-picker-2026-11-30.html layout 2): full width along the foot,
- * the player's strong glass, about 28 percent of a TV's height. The bar, the title and both scrims hide under it, so the
- * picture above stays undimmed and the lines stand over the strip (player.tsx placeCues). Row 1 is the languages and
- * the tools, row 2 the shown language's files as cards; each scrolls sideways on its own and keeps room for a TV's
- * focus lift. Sizes count in --u: 1.15 px on a TV (chips 55 px, no text under 23 px), a screen px on a desktop, a px on a
- * phone. */
-.player-scr.subs .osd, .player-scr.subs .osd-top, .player-scr.subs .osd-bot, .player-scr.subs .ptitle, .player-scr.subs .clock { visibility: hidden; }
-.sstrip { --u: 1px; position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: calc(6 * var(--u));
-  padding: calc(14 * var(--u)) 0 calc(var(--safe-bottom) * .5); background: var(--glass-strong); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)); box-shadow: inset 0 1px 0 var(--edge), var(--glass-highlight), var(--glass-shadow); color: var(--text); }
-[data-form="tv"] .sstrip { --u: 1.15px; }
-[data-form="desktop"] .sstrip { --u: calc(1px / var(--k, 1)); }
-/* A fade only: the lines over it are placed from where it stands, so it never slides in under them. */
-@media (prefers-reduced-motion: no-preference) { .sstrip { animation: sstrip-in var(--motion-panel) var(--ease); } }
-@keyframes sstrip-in { from { opacity: 0; } }
-.ss1 { display: flex; align-items: center; gap: calc(10 * var(--u)); padding-right: var(--safe-side); }
-.sschips, .sscards { display: flex; align-items: center; min-width: 0; padding: calc(8 * var(--u)) calc(10 * var(--u)) calc(8 * var(--u)) var(--safe-side); scroll-padding: 0 var(--safe-side); }
-/* Chips too many for the row wrap onto another line, none hidden (QA r5 R5-3); a remote visits them in order
- * (sub-strip.tsx). A phone sideways has no height for that: its chips scroll under a fade instead. */
-.sschips { flex: 1; flex-wrap: wrap; gap: calc(8 * var(--u)); }
-.sstail { display: flex; flex: none; align-items: center; gap: calc(10 * var(--u)); }
-/* The timing stepper and Style before Off, set off by a hairline: on a remote they are one or two Lefts from the
- * chosen language's chip, never past every language. */
-.sstools { display: flex; flex: none; align-items: center; gap: calc(10 * var(--u)); padding: 0 calc(10 * var(--u)) 0 var(--safe-side); box-shadow: inset -1px 0 0 rgba(255, 255, 255, .16); }
-.sstools + .sschips { padding-left: calc(10 * var(--u)); }
-/* The count in the label's own colour, set apart by its weight: the dim tone on the checked chip's grey fell to 3.5:1. */
-.sschips .chip3 .ct { font-weight: 400; color: var(--text); }
-/* The language whose files row 2 shows while the focus is elsewhere: a lighter fill than the checked one's, its name
- * read with the cards' row. */
-.sschips .chip3.shown:not([aria-pressed="true"]) { background: rgba(255, 255, 255, .26); }
-/* The focused card is always whole, the next one peeking (data-hscroll="96"); the last stops at the safe side. */
-.sscards { align-items: stretch; gap: calc(16 * var(--u)); padding-right: var(--safe-side); padding-bottom: calc(10 * var(--u)); }
-.sscard { position: relative; flex: none; display: flex; flex-direction: column; gap: calc(4 * var(--u)); width: calc(314 * var(--u)); min-height: calc(120 * var(--u));
-  padding: calc(14 * var(--u)) calc(18 * var(--u)); border-radius: calc(16 * var(--u)); background: rgba(255, 255, 255, .08); color: var(--text); text-align: left; }
-.sscard.on { background: var(--raised); }
-.sscard .nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding-right: calc(30 * var(--u)); overflow: hidden; overflow-wrap: anywhere; font: 600 calc(20 * var(--u)) / 1.25 var(--font-text); }
-.sscard .ck { position: absolute; right: calc(14 * var(--u)); top: calc(14 * var(--u)); width: calc(24 * var(--u)); height: calc(24 * var(--u)); visibility: hidden; stroke-width: 2.5; }
-.sscard.on .ck { visibility: visible; }
-/* A card's line, as the picker's: the fit in full white and semibold, the rest quiet; three lines at most. */
-.sstrip .dt, .qswap .dt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font: 400 calc(20 * var(--u)) / 1.3 var(--font-text); color: var(--dim); }
+/* The subtitle menu (plans/2026-12-18-subtitle-menu-versions-panel.md 2.2, the design page's C3): the player's strong
+ * glass over the Subtitles pill at the bar's right end, the bar in sight (inert) under it. Sizes count in --u, a TV's
+ * 1920 px canvas: 1 px there, a screen px share on a desktop, a phone's own px across. Language rows 27 u, file rows
+ * 25 u, the foot under a hairline. */
+.smenu { --u: 1px; --at: calc(var(--safe-bottom) + var(--osd-h, 120px) + 16 * var(--u)); position: absolute; z-index: 3; right: var(--safe-side); bottom: var(--at); display: flex; flex-direction: column;
+  width: calc(900 * var(--u)); max-width: calc(100% - 2 * var(--safe-side)); max-height: calc(100% - var(--safe-top) - var(--at));
+  padding: calc(22 * var(--u)) calc(18 * var(--u)); border-radius: calc(30 * var(--u)); background: var(--glass-strong); color: var(--text);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow: inset 0 0 0 1px var(--edge), var(--glass-highlight), var(--glass-shadow); font: 500 calc(27 * var(--u)) / 1.3 var(--font-text); }
+[data-form="desktop"] .smenu { --u: calc(.62px / var(--k, 1)); }
+@media (prefers-reduced-motion: no-preference) { .smenu { animation: strip-in var(--motion-panel) var(--ease); } }
+.player-scr.subs .ptitle { visibility: hidden; }
+.smsearch { display: flex; flex: none; align-items: center; gap: calc(12 * var(--u)); margin-bottom: calc(10 * var(--u)); padding: 0 calc(19 * var(--u)); border-radius: calc(16 * var(--u)); background: var(--fill); }
+.smsearch svg { flex: none; width: 1em; height: 1em; color: var(--muted); }
+.smsearch input { flex: 1; min-width: 0; height: calc(60 * var(--u)); border: 0; background: none; color: var(--text); font: inherit; outline: none; }
+.smsearch input::placeholder { color: var(--muted); }
+.smsearch input::-webkit-search-cancel-button { display: none; }
+.smsearch:focus-within { box-shadow: 0 0 0 var(--focus-ring) var(--key); }
+.smlist { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: calc(12 * var(--u)); }
+.smrow { display: flex; align-items: center; gap: calc(14 * var(--u)); width: 100%; min-height: calc(58 * var(--u)); padding: calc(8 * var(--u)) calc(19 * var(--u));
+  border-radius: calc(14 * var(--u)); color: var(--text); font: inherit; text-align: left; white-space: nowrap; }
+.smrow .flag, .smfl { flex: none; width: calc(31 * var(--u)); height: calc(31 * var(--u)); border-radius: 50%; }
+.smrow .flag.none { font-size: calc(12 * var(--u)); }
+.smn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.smrow.on .smn, .smrow.file[aria-pressed="true"] .smn, .smrow[data-f="menu:off"][aria-pressed="true"] .smn { font-weight: 700; }
+.smct { color: var(--muted); }
+.smsp { flex: 1; }
+.smrow .chev { flex: none; width: 1em; height: 1em; color: var(--muted); }
+.smrow .ck { flex: none; width: 1em; height: 1em; margin-left: auto; stroke-width: 2.5; visibility: hidden; }
+.smrow .ck.on, .smrow[aria-pressed="true"] .ck { visibility: visible; }
+.smrow.lang .ck.on { margin-left: 0; }
+.smrow.open { background: rgba(255, 255, 255, .08); }
+/* A file: indented under its language, its badges at the right in the plan's order, they clip last (the label says all). */
+.smrow.file { gap: calc(12 * var(--u)); padding-left: calc(64 * var(--u)); font-size: calc(25 * var(--u)); }
+.smrow.file .smn { flex: 0 1 auto; }
+.smbs { display: flex; flex: 1 1 auto; justify-content: flex-end; gap: calc(8 * var(--u)); min-width: 0; overflow: hidden; }
+.smrow.file .ck { margin-left: 0; }
+.smb { display: inline-flex; flex: none; align-items: center; gap: calc(6 * var(--u)); padding: calc(4 * var(--u)) calc(11 * var(--u)); border-radius: var(--radius-pill);
+  font-size: calc(20 * var(--u)); font-weight: 600; color: var(--muted); white-space: nowrap; }
+.smb svg { width: 1em; height: 1em; }
+.smb.match { background: #fff; color: #000; }
+.smb:is(.fit, .source, .time) { background: rgba(255, 255, 255, .14); color: var(--text); }
+.smstate { display: flex; align-items: center; gap: calc(12 * var(--u)); margin: 0; padding: calc(10 * var(--u)) calc(19 * var(--u)); color: var(--muted); }
+.smstate svg { width: 1em; height: 1em; }
+.smstate.note { color: var(--dim); font-size: calc(22 * var(--u)); }
+.smfoot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: calc(10 * var(--u)) calc(20 * var(--u)); margin-top: calc(8 * var(--u)); padding: calc(12 * var(--u)) calc(10 * var(--u)) 0;
+  box-shadow: inset 0 1px 0 var(--edge); font-size: calc(23 * var(--u)); font-weight: 600; }
+.smf { display: inline-flex; align-items: center; gap: calc(8 * var(--u)); height: calc(52 * var(--u)); padding: 0 calc(12 * var(--u)); border-radius: var(--radius-pill); color: var(--text); font: inherit; white-space: nowrap; }
+.smf svg { width: 1em; height: 1em; }
+.smf[aria-expanded="true"] { background: var(--selected-fill); }
+.smfoot .sx { margin-left: auto; }
+/* The timing stepper in the foot: the picker's, in the menu's units; OK on the value resets (no Reset beside it). */
+.smfoot .sub-delay { gap: calc(8 * var(--u)); margin: 0; font: inherit; }
+.smfoot .sub-delay > span:first-child { display: none; }
+.smfoot .sub-step { width: calc(52 * var(--u)); height: calc(52 * var(--u)); background: var(--fill); }
+.smfoot .sub-step svg { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
+.smfoot .sub-val { min-width: 3.4em; height: calc(52 * var(--u)); }
+.smfoot .sub-reset { display: none; }
+.smstyle { flex: none; margin-top: calc(10 * var(--u)); font-size: calc(23 * var(--u)); font-weight: 600; }
+.smstyle .bsrow.s2 { justify-content: flex-start; background: var(--fill); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* TV: the white focus with the lift, never a ring (design/DECISION.md); a badge drawn white is outlined inside it (2.2.8). */
+[data-form="tv"] .smenu { --focus-ring: 0px; }
+[data-form="tv"] .smenu :is(.smrow, .smf, .stb, .sub-step, .sub-val, .qb):focus { --text: var(--on-primary); --muted: rgba(0, 0, 0, .64); background: var(--primary); color: var(--on-primary); box-shadow: var(--lift-focus-edge); }
+[data-form="tv"] .smenu .smrow:focus .smb:is(.fit, .source, .time) { background: rgba(0, 0, 0, .1); color: var(--on-primary); }
+[data-form="tv"] .smenu .smrow:focus .smb.match { background: #000; color: #fff; }
+[data-form="tv"] .smenu .smsearch:focus-within { background: var(--primary); --text: var(--on-primary); --muted: rgba(0, 0, 0, .64); box-shadow: var(--lift-focus-edge); }
+@media (hover: hover) {
+  [data-form="desktop"] .smenu :is(.smrow, .smf, .stb:not(:disabled), .qb, .sub-step):hover { background-color: rgba(255, 255, 255, .14); }
+}
+/* Phone: anchored over Subtitles at the right, 44 px rows (WEB-20), it scrolls. Sideways a 390 px screen leaves the list
+ * three rows over the bar, so it takes the full height at the right, the bar's left half in sight (it is inert under the
+ * menu anyway); upright it sits over the bar across the width. */
+[data-form="phone"] .smenu { --u: .54px; --at: calc(var(--safe-bottom) + var(--osd-h, 120px) + 6px); right: calc(12px + env(safe-area-inset-right)); width: min(440px, calc(100% - 24px));
+  max-width: none; max-height: calc(100% - var(--at) - 8px - env(safe-area-inset-top)); padding: 8px 6px; border-radius: 18px; font-size: 15px; }
+[data-form="phone"] .smrow, [data-form="phone"] .smf { min-height: 48px; }
+[data-form="phone"] .smrow.file { font-size: 14px; padding-left: 40px; }
+[data-form="phone"] .smb { font-size: 11px; }
+[data-form="phone"] .smsearch input { height: 48px; font-size: 16px; }
+[data-form="phone"] .smfoot { font-size: 14px; gap: 4px 8px; }
+[data-form="phone"] .smfoot .sub-step, [data-form="phone"] .smfoot .sub-val { height: 48px; }
+[data-form="phone"] .smfoot .sub-step { width: 48px; }
+[data-form="phone"] .smstyle { font-size: 14px; }
+[data-form="phone"] .smstyle .svr { display: none; }
+@media (orientation: portrait) {
+  [data-form="phone"] .smenu { left: calc(12px + env(safe-area-inset-left)); width: auto; }
+}
+@media (orientation: landscape) {
+  [data-form="phone"] .smenu { --at: calc(8px + env(safe-area-inset-bottom)); }
+}
+/* A file's fit line in the quick swap's toast: the fit in full white and semibold, the rest quiet. */
+.qswap .dt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font: 400 20px / 1.3 var(--font-text); color: var(--dim); }
 .dt .part { white-space: nowrap; }
-/* The release, already cut in the middle, ends in an ellipsis where a card is narrower still. */
 .dt .part.rel { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .dt .part > svg { display: inline-block; width: 1em; height: 1em; margin-right: .25em; vertical-align: -.14em; }
 .dt .sep { padding-right: .3em; }
 .dt .fit, .dt .warn { color: var(--text); }
 .dt .fit { font-weight: 600; }
-.ssempty { display: grid; align-content: center; gap: calc(6 * var(--u)); min-height: calc(120 * var(--u)); font: 400 calc(20 * var(--u)) / 1.3 var(--font-text); color: var(--muted); }
-.ssempty p { display: flex; align-items: center; gap: calc(10 * var(--u)); padding: 0 var(--safe-side); }
-.ssempty svg { width: 1.2em; height: 1.2em; }
-.ssempty .ssnote { color: var(--dim); }
-/* The timing stepper at row 1's end: the picker's, in the strip's units. */
-.sstrip .sub-delay { gap: calc(8 * var(--u)); margin: 0; font: 600 calc(21 * var(--u)) / 1 var(--font-text); }
-.sstrip .sub-delay > span:first-child { flex: none; color: var(--muted); }
-/* TV and desktop keep the row for the languages: the stepper's name is said (Subtitle timing), its minus and plus
- * around the value show what it is; an upright phone has the room to write it. */
-[data-form="tv"] .sstrip .sub-delay > span:first-child, [data-form="desktop"] .sstrip .sub-delay > span:first-child { display: none; }
-.sstrip .sub-step { width: calc(48 * var(--u)); height: calc(48 * var(--u)); background: var(--fill); }
-.sstrip .sub-step svg { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
-.sstrip .sub-val { min-width: 3.4em; height: calc(48 * var(--u)); }
-/* No Reset beside it here (it would move the stops a remote counts): OK on the value resets, as its name says. */
-.sstrip .sub-reset { display: none; }
-/* Style's row (size, position, background) floats over row 1's end while it is open. */
-.ssstyle { position: absolute; right: var(--safe-side); bottom: calc(100% + 12 * var(--u)); max-width: calc(100% - 2 * var(--safe-side)); font: 600 calc(21 * var(--u)) / 1 var(--font-text); }
-.ssstyle .bsrow { justify-content: flex-end; }
-/* TV: the white focus with the lift, never a ring (design/DECISION.md), as the bar's. */
-[data-form="tv"] .sstrip { --focus-ring: 0px; }
-[data-form="tv"] .sstrip :is(.chip3, .stb, .sseg button, .sub-step, .sub-val, .sub-reset):focus { --text: var(--on-primary); --dim: rgba(0, 0, 0, .64); background: var(--primary); color: var(--on-primary);
-  box-shadow: var(--lift-focus-edge); transform: scale(var(--focus-scale-card)); }
-[data-form="tv"] .sstrip .sscard:focus { --text: var(--on-primary); --dim: rgba(0, 0, 0, .64); background: var(--primary); color: var(--on-primary); box-shadow: var(--lift-focus-edge);
-  transform: scale(var(--focus-scale-tile)); }
-@media (prefers-reduced-motion: reduce) { [data-form="tv"] .sstrip :focus { transform: none; } }
+[data-form="phone"] .qswap .dt { -webkit-line-clamp: 2; font-size: 13px; }
+
+/* The versions panel (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3, the design page's B11): the player's strong
+ * glass at the right, 1260 of a TV's 1920 px, 640 of a phone's 844, the paused film in sight beside it. One line per
+ * version in fixed columns that never wrap; the size filter's foot pinned under the list. Sizes in --u as the menu's. */
+.vpanel-scr { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .35); }
+.vpanel { --u: 1px; position: absolute; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: calc(1260 * var(--u)); max-width: 100%;
+  padding: calc(56 * var(--u)) calc(80 * var(--u)) 0 calc(56 * var(--u)); background: var(--glass-strong); color: var(--text); box-shadow: inset 1px 0 0 var(--edge), var(--glass-shadow);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)); font: 500 calc(27 * var(--u)) / 1.3 var(--font-text); }
+[data-form="desktop"] .vpanel { --u: calc(.62px / var(--k, 1)); }
+@media (prefers-reduced-motion: no-preference) { .vpanel { animation: vpanel-in var(--motion-panel) var(--ease); } }
+@keyframes vpanel-in { from { opacity: 0; transform: translateX(calc(40 * var(--u))); } }
+.vphead { display: flex; align-items: baseline; gap: calc(18 * var(--u)); margin-bottom: calc(22 * var(--u)); }
+.vphead h2 { margin: 0; font-size: calc(44 * var(--u)); font-weight: 700; }
+.vpname { min-width: 0; overflow: hidden; color: var(--muted); font-size: calc(31 * var(--u)); text-overflow: ellipsis; white-space: nowrap; }
+.vpsp { flex: 1; }
+.vphead .qb { align-self: center; }
+.vpf { display: flex; flex: none; align-items: center; gap: calc(10 * var(--u)); overflow-x: auto; padding: calc(4 * var(--u)) 0; scrollbar-width: none; }
+.vpf .chip3 { font-size: calc(25 * var(--u)); height: calc(54 * var(--u)); padding: 0 calc(20 * var(--u)); }
+.vpf .chip3 .n { margin-left: calc(4 * var(--u)); color: var(--muted); font-weight: 500; }
+.vpdiv { flex: none; width: 1px; height: calc(36 * var(--u)); margin: 0 calc(6 * var(--u)); background: rgba(255, 255, 255, .25); }
+.vpstatus { min-height: calc(24 * var(--u)); margin: calc(6 * var(--u)) 0; color: var(--muted); font-size: calc(22 * var(--u)); }
+.vpcols, .vprow { display: grid; grid-template-columns: calc(290 * var(--u)) calc(160 * var(--u)) minmax(0, 1fr) calc(150 * var(--u)) calc(170 * var(--u)); align-items: center;
+  gap: calc(18 * var(--u)); padding: 0 calc(22 * var(--u)); white-space: nowrap; }
+.vpcols { padding-bottom: calc(8 * var(--u)); margin-bottom: calc(8 * var(--u)); border-bottom: 1px solid rgba(255, 255, 255, .25); color: var(--dim); font-size: calc(24 * var(--u)); font-weight: 600; }
+.vpcols .r, .vprow .r { text-align: right; }
+.vplist { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(16 * var(--u)); scroll-padding: calc(12 * var(--u)); }
+.vprow { width: 100%; height: calc(62 * var(--u)); border-radius: calc(14 * var(--u)); color: var(--text); font: 500 calc(27 * var(--u)) / 1 var(--font-text); text-align: left; }
+.vprow.playing { background: rgba(255, 255, 255, .1); }
+.vprow > span { min-width: 0; overflow: hidden; }
+.vpb { display: flex; align-items: center; gap: calc(8 * var(--u)); }
+.vpb .vbd { display: inline-flex; flex: none; align-items: center; padding: calc(2 * var(--u)) calc(9 * var(--u)); border: 1.5px solid rgba(255, 255, 255, .25); border-radius: calc(7 * var(--u));
+  color: var(--muted); font-size: calc(20 * var(--u)); font-weight: 600; line-height: 1.3; }
+.vpb .vbd.q { color: var(--text); }
+.vpb .vbd.lang { border-style: dashed; }
+.vpb .tagb { flex: none; padding: calc(1 * var(--u)) calc(12 * var(--u)); border: 1.5px solid rgba(255, 255, 255, .55); border-radius: var(--radius-pill); font-size: calc(22 * var(--u)); font-weight: 600; }
+.vpst { display: flex; align-items: center; gap: calc(8 * var(--u)); color: var(--muted); font-size: calc(25 * var(--u)); }
+.vpst > span { overflow: hidden; text-overflow: ellipsis; }
+.vpst svg { flex: none; width: 1em; height: 1em; }
+.vpst:is(.warn, .bad) { color: var(--text); }
+.vprow .sz { font-weight: 700; }
+.vpon { display: flex; justify-content: flex-end; align-items: center; gap: calc(6 * var(--u)); font-weight: 700; }
+.vpon svg { width: 1em; height: 1em; stroke-width: 2.5; }
+.vpempty { display: flex; flex-wrap: wrap; align-items: center; gap: calc(16 * var(--u)); padding: calc(24 * var(--u)) calc(22 * var(--u)); color: var(--muted); }
+.vpempty p { margin: 0; }
+[data-form="tv"] .vpanel { --focus-ring: 0px; }
+[data-form="tv"] .vpanel :is(.vprow, .chip3, .qb):focus { --text: var(--on-primary); --muted: rgba(0, 0, 0, .64); --dim: rgba(0, 0, 0, .64); background: var(--primary); color: var(--on-primary); box-shadow: var(--lift-focus-edge); }
+[data-form="tv"] .vpanel .vprow:focus .vbd { border-color: rgba(0, 0, 0, .35); }
+[data-form="tv"] .vpanel .vprow:focus .tagb { border-color: rgba(0, 0, 0, .5); }
 @media (hover: hover) {
-  [data-form="desktop"] .sstrip :is(.chip3, .sscard, .stb:not(:disabled), .qb, .sseg button, .sub-step):hover { background-color: rgba(255, 255, 255, .22); }
+  [data-form="desktop"] .vpanel :is(.vprow, .chip3, .qb):hover { background-color: rgba(255, 255, 255, .14); }
 }
-/* Phone: a sheet along the foot, 48 px targets; sideways it keeps under 40 percent of the height (its chips scroll),
- * upright it sits under the picture's band with every chip in sight. */
-[data-form="phone"] .sstrip { gap: 4px; padding: 8px 0 calc(6px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; }
-[data-form="phone"] .ss1 { padding-right: calc(12px + env(safe-area-inset-right)); }
-[data-form="phone"] .sschips, [data-form="phone"] .sscards { padding: 0 8px 0 calc(12px + env(safe-area-inset-left)); scroll-padding: 0 12px; }
-[data-form="phone"] .sstools { gap: 6px; padding: 0 8px 0 calc(12px + env(safe-area-inset-left)); }
-[data-form="phone"] .sstools + .sschips { padding-left: 8px; }
-[data-form="phone"] .sschips { flex-wrap: nowrap; padding-right: 32px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent); }
-[data-form="phone"] .sscards { gap: 8px; padding-top: 4px; }
-[data-form="phone"] .sscard { width: 200px; min-height: 68px; gap: 2px; padding: 8px 12px; border-radius: 12px; }
-[data-form="phone"] .sscard .nm { padding-right: 22px; font-size: 15px; }
-[data-form="phone"] .sscard .ck { right: 10px; top: 10px; width: 16px; height: 16px; color: var(--key); }
-[data-form="phone"] .sstrip .dt, [data-form="phone"] .qswap .dt { -webkit-line-clamp: 2; font-size: 13px; }
-/* Sideways a card keeps one line for its name and one for its fit (the whole in its name), so the strip stays under
- * 40 percent of a 360 px high screen. */
-@media (orientation: landscape) {
-  [data-form="phone"] .sscard { min-height: 56px; }
-  [data-form="phone"] .sscard .nm, [data-form="phone"] .sstrip .dt { -webkit-line-clamp: 1; }
-}
-[data-form="phone"] .ssempty { min-height: 68px; font-size: 13px; }
-[data-form="phone"] .ssempty p { padding: 0 12px; }
-[data-form="phone"] .sstrip .sub-delay { font-size: 13px; }
-[data-form="phone"] .sstrip .sub-delay > span:first-child { display: none; }
-[data-form="phone"] .sstrip .sub-step { width: 48px; height: 48px; }
-[data-form="phone"] .sstrip .sub-val { height: 48px; min-width: 4em; }
-/* Style keeps its icon and its name (aria-label); upright, the tools take a row of their own under the languages. */
-[data-form="phone"] .sstrip .sty .cl { display: none; }
-[data-form="phone"] .sstrip .sty { width: 48px; padding: 0; justify-content: center; }
+[data-form="phone"] .vpanel { --u: .5px; width: min(640px, 100%); padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 0 16px; }
+[data-form="phone"] .vprow { min-height: 48px; font-size: 13px; }
+[data-form="phone"] .vpf .chip3 { height: 48px; font-size: 13px; }
+[data-form="phone"] .vphead h2 { font-size: 20px; }
+[data-form="phone"] .vpname { font-size: 15px; }
+/* Upright, five columns do not fit 390 px: each version on two lines, its badges, size and Playing, then how it starts
+ * and who shares it; the header row goes (every row says its own words). */
 @media (orientation: portrait) {
-  [data-form="phone"] .ss1 { flex-wrap: wrap; row-gap: 4px; }
-  [data-form="phone"] .sschips { order: -1; flex: 1 0 100%; flex-wrap: wrap; padding-right: 8px; -webkit-mask-image: none; mask-image: none; }
-  [data-form="phone"] .sstools + .sschips { padding-left: calc(12px + env(safe-area-inset-left)); }
-  [data-form="phone"] .sstools { box-shadow: none; }
-  [data-form="phone"] .sstail { flex: 1; flex-wrap: wrap; row-gap: 4px; padding-left: 12px; }
-  [data-form="phone"] .sstail .sx { margin-left: auto; }
-  [data-form="phone"] .sstrip .sub-delay > span:first-child { display: inline; }
+  [data-form="phone"] .vpanel { width: 100%; top: auto; height: 86%; border-radius: 20px 20px 0 0; padding-top: 14px; }
+  [data-form="phone"] .vpcols { display: none; }
+  [data-form="phone"] .vprow { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "b sz on" "st st sh"; gap: 6px 10px; height: auto; padding: 8px 12px; }
+  [data-form="phone"] .vprow .vpb { grid-area: b; }
+  [data-form="phone"] .vprow .vpst { grid-area: st; }
+  [data-form="phone"] .vprow > .r:not(.sz) { grid-area: sh; color: var(--muted); }
+  [data-form="phone"] .vprow .sz { grid-area: sz; }
+  [data-form="phone"] .vprow .vpon { grid-area: on; }
 }
-[data-form="phone"] .ssstyle { left: 12px; right: 12px; max-width: none; font-size: 14px; }
-[data-form="phone"] .ssstyle .bsrow.s2 { justify-content: center; padding: 4px 10px; border-radius: 26px; }
-[data-form="phone"] .ssstyle .svr { display: none; }
 
 /* The quick swap's toast (plans/subtitle-strip.md 2), for 3 s: top right under the clock, so the line it changed stays
  * in sight over the bar. */
@@ -468,37 +518,20 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="phone"] .round.main svg { width: 26px; height: 26px; }
 [data-form="phone"] .next { left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + var(--osd-h, 120px) + 24px); padding: 14px; gap: 14px; }
 [data-form="phone"] .next img { width: 120px; height: 68px; }
-/* The page's own lines (player.tsx places them, lib/cues.ts), at the
- * profile's size (Prefs.subtitleSize: 0.8, 1, 1.25 and 1.5 times); 85% while
+/* The page's own lines (player.tsx places them, lib/cues.ts), drawn in the profile's look (lib/looks.ts lookVars sets
+ * the variables on .player-scr, --cue-size the look's share of the picture's height times the Size step); 85% while
  * they would meet the transport. A side panel or the Up next card draws over them. */
 .cues { position: absolute; left: 12px; right: 12px; z-index: 1; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
-/* The caption box is the design's 60% black (--halo): 5.2:1 for white text over a white picture (owner, 2026-10-28). */
-.cue { --cue-size: 44px; padding: 0 6px; font: 500 var(--cue-size) / 1.3 var(--font-text); color: var(--text); background: var(--halo); text-align: center; }
-[data-subsize="small"] :is(.cue, .cue-box) { --cue-size: 35px; }
-[data-subsize="large"] :is(.cue, .cue-box) { --cue-size: 55px; }
-[data-subsize="extraLarge"] :is(.cue, .cue-box) { --cue-size: 66px; }
-.cues.small :is(.cue, .cue-box) { --cue-size: 37.4px; }
-[data-subsize="small"] .cues.small :is(.cue, .cue-box) { --cue-size: 29.75px; }
-[data-subsize="large"] .cues.small :is(.cue, .cue-box) { --cue-size: 46.75px; }
-[data-subsize="extraLarge"] .cues.small :is(.cue, .cue-box) { --cue-size: 56.1px; }
-[data-form="phone"] :is(.cue, .cue-box) { --cue-size: 16px; }
-[data-form="phone"] [data-subsize="small"] :is(.cue, .cue-box) { --cue-size: 13px; }
-[data-form="phone"] [data-subsize="large"] :is(.cue, .cue-box) { --cue-size: 20px; }
-[data-form="phone"] [data-subsize="extraLarge"] :is(.cue, .cue-box) { --cue-size: 24px; }
-[data-form="phone"] .cues.small :is(.cue, .cue-box) { --cue-size: 13.6px; }
-[data-form="phone"] [data-subsize="small"] .cues.small :is(.cue, .cue-box) { --cue-size: 11px; }
-[data-form="phone"] [data-subsize="large"] .cues.small :is(.cue, .cue-box) { --cue-size: 17px; }
-[data-form="phone"] [data-subsize="extraLarge"] .cues.small :is(.cue, .cue-box) { --cue-size: 20.4px; }
+/* A line in its look: player/cues.css, shared with Settings' previews. */
+.cues.small .cue { font-size: calc(var(--cue-size) * .85); }
+/* Large's soft dark floor over the screen's foot while a line shows (the design page's A6). */
+.cue-floor { position: absolute; left: 0; right: 0; bottom: 0; height: 38%; z-index: 1; pointer-events: none; background: linear-gradient(to top, rgba(0, 0, 0, .62), rgba(0, 0, 0, .38) 45%, transparent); }
 /* The second subtitle line (plans/dual-subtitles.md 4): 85% of the first, over it, 0.25 em apart; One box keeps
  * both in one box with the caption background behind both and the gap; Split hangs it from the top at full size. */
 .cue.cue2 { font-size: calc(var(--cue-size) * .85); }
 .cue2 + .cue:not(.cue2) { margin-top: .25em; }
-.cue-box { --cue-size: 44px; display: flex; flex-direction: column; align-items: center; padding: .3em .7em .35em; border-radius: .35em; background: var(--halo); font-size: var(--cue-size); }
-.cue-box .cue { background: none; padding: 0; }
-/* The profile's background (Prefs.subtitleBackground, the strip's Style row): Box is the default above; Outline and
- * Shadow drop the box for a dark edge or a soft drop shadow around the letters. */
-[data-subbg="outline"] :is(.cue, .cue-box) { background: none; text-shadow: -.05em -.05em 0 #000, .05em -.05em 0 #000, -.05em .05em 0 #000, .05em .05em 0 #000, 0 .06em 0 #000, 0 -.06em 0 #000, .06em 0 0 #000, -.06em 0 0 #000; }
-[data-subbg="shadow"] :is(.cue, .cue-box) { background: none; text-shadow: 0 .05em .12em rgba(0, 0, 0, .95), 0 0 .3em rgba(0, 0, 0, .7); }
+.cue-box { display: flex; flex-direction: column; align-items: center; padding: .3em .7em .35em; border-radius: .35em; background: var(--halo); font-size: var(--cue-size); }
+.cue-box .cue { background: none; padding: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .cues.cues-top { justify-content: flex-start; }
 /* TV and desktop keep the lines inside the title-safe sides; a phone's are 12 px from its edges. */
 [data-form="tv"] .cues, [data-form="desktop"] .cues { left: var(--safe-side); right: var(--safe-side); }
