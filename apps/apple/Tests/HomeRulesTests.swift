@@ -184,7 +184,7 @@ private struct Refused: LocalizedError { var errorDescription: String? { "timed 
     #expect(strip.contains("#if os(iOS)") && strip.contains("RemoveTileButton(name: tile.name) { removal.remove(tile) }"), "the card lost its X")
     let line = try body(of: "private struct RemovalLine: View", in: rows)
     #expect(line.contains("action: (\"Undo\", removal.undo)"))
-    #expect(try String(contentsOf: here.appending(path: "../Marquee/Home/HomeScreen.swift"), encoding: .utf8).contains("removal: model.removal)"))
+    #expect(try String(contentsOf: here.appending(path: "../Marquee/Home/HomeScreen.swift"), encoding: .utf8).contains("removal: model.removal, play: start)"))
     // Start over in sight beside Resume (Mac, iPad, TV), and on the iPhone with Trailer and Versions.
     let actions = try String(contentsOf: here.appending(path: "../Marquee/Title/TitleActions.swift"), encoding: .utf8)
     let play = try body(of: "struct PlayBlock: View", in: actions)

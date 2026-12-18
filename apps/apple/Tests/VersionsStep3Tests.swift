@@ -442,7 +442,7 @@ private func row(_ json: String) throws -> VersionRow {
     let title = try String(contentsOf: app.appending(path: "Title/TitleScreen.swift"), encoding: .utf8)
     let home = try String(contentsOf: app.appending(path: "Home/HomeScreen.swift"), encoding: .utf8)
     #expect(try body(of: "private func play(_ episode: Episode)", in: title).contains("case .inert: break"))
-    #expect(try body(of: "private func playHero(", in: home).contains("case .inert: break"))
+    #expect(try body(of: "private func start(", in: home).contains("case .inert: break"))
 }
 
 @Test func theTitlesLineUnderPlayIsTheCoresWarningOnly() throws {
