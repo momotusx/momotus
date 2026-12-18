@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -43,10 +44,12 @@ import app.marquee.core.model.EmptyVersions
 import app.marquee.core.model.Group
 import app.marquee.core.model.HiddenSummary
 import app.marquee.core.model.KindChip
+import app.marquee.core.model.LargerHidden
 import app.marquee.core.model.LearnedChoice
 import app.marquee.core.model.LearnedNote
 import app.marquee.core.model.Network
 import app.marquee.core.model.Playability
+import app.marquee.core.model.QualityCounts
 import app.marquee.core.model.QualityPref
 import app.marquee.core.model.RankKey
 import app.marquee.core.model.ReasonLine
@@ -227,6 +230,25 @@ class PhoneVersionsTest {
             compose.waitForIdle()
             Thread.sleep(10)
         }
+    }
+
+    @Test
+    fun `the size filter's foot says what it left out, and Show them asks the core for them`() {
+        val larger = LargerHidden(3, 10 * gib, QualityCounts(3, 0, 0, 0), 0)
+        show(
+            snapshot(row("best", ReasonLine.Ready("TorBox", gib)), listOf(row("a", ReasonLine.Quick(1204, 2 * gib))))
+                .copy(largerHidden = larger),
+        )
+        compose.onNodeWithText("3 versions over 10 GB are not listed").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Show them").performScrollTo().performClick()
+        compose.waitUntil(5_000) { sent.any { "\"showLarger\"" in it && "\"show\":true" in it } }
+    }
+
+    @Test
+    fun `no foot while the size filter left nothing out`() {
+        val none = LargerHidden(0, 10 * gib, QualityCounts(0, 0, 0, 0), 0)
+        show(snapshot(row("best", ReasonLine.Ready("TorBox", gib)), emptyList()).copy(largerHidden = none))
+        compose.onAllNodesWithText("Show them").assertCountEquals(0)
     }
 
     @Test
