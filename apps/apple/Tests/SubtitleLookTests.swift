@@ -112,8 +112,9 @@ private func source(_ path: String) throws -> String {
     #expect(try JSONDecoder().decode(Prefs.self, from: JSONSerialization.data(withJSONObject: json)).subtitleLook == .cleanEdge)
 }
 
-/// S1 (2.6): every look named in the shared words, Default and Classic as the plan says; the chooser draws with the
-/// player's renderer and writes `subtitleLook`; About credits the still, which the app bundles.
+/// S1 (2.6): every look named in the shared words, Default and Classic as the plan says; the chooser draws the shared
+/// sample with the player's renderer, names the look under it and writes `subtitleLook`; About credits the still,
+/// which the app bundles.
 @Test func theLookChooserNamesEveryLookAndWritesTheProfile() throws {
     let words = StreamChoice.words.looks
     #expect(words.title == "Subtitle look")
@@ -124,7 +125,12 @@ private func source(_ path: String) throws -> String {
     #expect(settings.contains("SubtitleLookChooser(selected: p.subtitleLook ?? .standard) { set([\"subtitleLook\": $0.rawValue]) }"))
     #expect(settings.contains("Text(StreamChoice.words.looks.credit).modifier(Note())"))
     let chooser = try source("Settings/SubtitleLookChooser.swift")
-    #expect(chooser.contains("SubtitleBlock(\n                                first: w.name,"))
+    #expect(chooser.contains("SubtitleBlock(\n                                first: words.sample,"))
+    // The shared sample is the cue in every tile, the name sits under it, and the one line is said with the name.
+    #expect(words.sample == "Just admit it.")
+    #expect(chooser.contains("Text(w.name)\n                        .textFont(Theme.type.callout, weight: .semibold"))
+    #expect(chooser.contains(".accessibilityLabel(\"\\(w.name), \\(w.text)\")"))
+    #expect(!chooser.contains("Text(w.text)"))
     #expect(chooser.contains("forResource: \"subtitle-look-still\", withExtension: \"jpg\""))
     #expect(try String(contentsOf: app.appending(path: "../project.yml"), encoding: .utf8).contains("- path: ../shared/subtitle-look-still.jpg"))
     // Larger than life: the design's 3.6 times the look's share of the still.

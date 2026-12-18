@@ -10,6 +10,8 @@ struct VersionsPanel: View {
     let heading: String
     /// The version playing: its row is tinted and says Playing, and the panel opens on it.
     let playingKey: String?
+    /// The profile's size cap (`streams.hideOverBytes`), which the foot names while larger versions are listed.
+    let cap: Int64?
     let choose: (String) -> Void
     let close: () -> Void
     /// nil until the list first holds versions: then the playing one's section, else All.
@@ -33,7 +35,7 @@ struct VersionsPanel: View {
     private var chips: [Rules.Chip] { Rules.filters(all, in: snapshot) }
     private var shown: [VersionRow] { Rules.rows(selected, all, in: snapshot) }
     private var selectedIndex: Int { chips.firstIndex { $0.filter == selected } ?? 0 }
-    private var foot: String? { Rules.foot(snapshot) }
+    private var foot: Rules.Foot? { Rules.foot(snapshot, cap: cap) }
 
     private static var form: Rules.Form {
         #if os(tvOS)
@@ -258,27 +260,30 @@ struct VersionsPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(line).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            showButton
+            largerButton(lists: true)
         }
         .padding(.vertical, 12)
         .padding(.horizontal, rowPad)
     }
 
-    /// The size filter's foot: how many it left out and over what size, and Show them.
-    private func footBar(_ line: String) -> some View {
+    /// The size filter's foot: how many it left out and over what size, and Show them; Hide them while they are listed.
+    private func footBar(_ foot: Rules.Foot) -> some View {
         HStack(spacing: 12) {
-            Glyph("eye-off", size: 18).foregroundStyle(Theme.Palette.muted).accessibilityHidden(true)
-            Text(line).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted).lineLimit(2)
+            if let line = foot.line {
+                Glyph(foot.lists ? "eye-off" : "eye", size: 18).foregroundStyle(Theme.Palette.muted).accessibilityHidden(true)
+                Text(line).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted).lineLimit(2)
+            }
             Spacer(minLength: 8)
-            showButton
+            largerButton(lists: foot.lists)
         }
         .padding(.vertical, Self.form == .phone ? 8 : 16)
         .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.line).frame(height: 1) }
         .accessibilityElement(children: .contain)
     }
 
-    private var showButton: some View {
-        Button(words.page.larger.show) { model.showLarger() }
+    /// Show them (`showLarger`), or Hide them (`showLarger(false)`) while they are listed.
+    private func largerButton(lists: Bool) -> some View {
+        Button(lists ? words.page.larger.show : words.page.larger.hide) { model.showLarger(lists) }
             .buttonStyle(ChipStyle(selected: false))
             .overlay { if keyLit(.show) { keyRing(Capsule()) } }
             .focused($focus, equals: .show)
@@ -332,7 +337,7 @@ struct VersionsPanel: View {
         switch current {
         case .filter(let i): if chips.indices.contains(i) { pick(chips[i].filter) }
         case .row(let i): if shown.indices.contains(i) { choose(shown[i].key) }
-        case .show: model.showLarger()
+        case .show: model.showLarger(foot?.lists ?? true)
         case nil: return .ignored
         }
         return .handled
@@ -344,18 +349,22 @@ private extension VersionStatus {
     var isTorrent: Bool { if case .torrent = self { true } else { false } }
 }
 
-/// The size filter's foot under a versions list (2.4.6): how many it left out and over what size, and Show them.
+/// The size filter's foot under a versions list (2.4.6): how many it left out and over what size, and Show them;
+/// Hide them while they are listed. `showLarger` gets what the button sends.
 struct LargerFoot: View {
-    let line: String
-    let show: () -> Void
+    let foot: VersionsPanelRules.Foot
+    let showLarger: (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Glyph("eye-off", size: 18).foregroundStyle(Theme.Palette.muted).accessibilityHidden(true)
-            Text(line).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            if let line = foot.line {
+                Glyph(foot.lists ? "eye-off" : "eye", size: 18).foregroundStyle(Theme.Palette.muted).accessibilityHidden(true)
+                Text(line).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 8)
-            Button(StreamChoice.words.page.larger.show, action: show).buttonStyle(ChipStyle(selected: false))
+            let words = StreamChoice.words.page.larger
+            Button(foot.lists ? words.show : words.hide) { showLarger(foot.lists) }.buttonStyle(ChipStyle(selected: false))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

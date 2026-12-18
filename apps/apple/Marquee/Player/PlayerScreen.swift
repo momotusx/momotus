@@ -228,7 +228,8 @@ struct PlayerScreen: View {
             if showVersions, let versions = model.versions {
                 // The versions panel over the player, which waits paused under it (plans/2026-12-18-subtitle-menu-versions-panel.md
                 // 2.3): a pick replaces the play, Back returns to it.
-                VersionsPanel(model: versions, heading: model.route.target.title, playingKey: model.playback?.key ?? model.route.key, choose: { key in
+                VersionsPanel(model: versions, heading: model.route.target.title, playingKey: model.playback?.key ?? model.route.key,
+                              cap: model.hideOverBytes, choose: { key in
                     model.switchVersion(key)
                     closeVersions()
                 }, close: { closeVersions() })

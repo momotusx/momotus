@@ -67,6 +67,9 @@ struct StreamChoiceWords: Decodable, Sendable {
             /// "All {n} {quality} versions are over {size}", a pair like the plurals.
             let emptied: [String]
             let show: String
+            /// The foot while `showLarger` lists them: "Versions over {size} are listed", and "Hide them".
+            let showing: String
+            let hide: String
         }
     }
 
@@ -347,6 +350,8 @@ struct StreamChoiceWords: Decodable, Sendable {
         }
 
         let title: String
+        /// The preview cue every app draws in each look over the still: "Just admit it."
+        let sample: String
         /// The preview still's attribution, said in About.
         let credit: String
         let standard, classic, cleanEdge, softBox, bars, yellow, system, large, serif, glass, band, mono: Look
