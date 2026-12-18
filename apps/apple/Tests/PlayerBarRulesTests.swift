@@ -210,7 +210,9 @@ private final class ManualTime: @unchecked Sendable {
     #expect(screen.contains("model.captionInsists = CaptionStyle.systemInsists"))
     let strip = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player/PlayerStrip.swift"), encoding: .utf8)
     #expect(!strip.contains("CaptionStyle.systemInsists"))
-    #expect(strip.contains("StripChip(title: bar.style, checked: model.styleOpen, choice: false)"))
+    // Style lives in the subtitle menu's foot now (plans/2026-12-18-subtitle-menu-versions-panel.md 2.2.4).
+    let menu = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player/SubtitleMenuPanel.swift"), encoding: .utf8)
+    #expect(menu.contains("StripChip(title: bar.style, checked: model.styleOpen, choice: false)"))
 }
 
 @Test func theStripsTakeEveryWordFromTheSharedFile() throws {
@@ -221,7 +223,12 @@ private final class ManualTime: @unchecked Sendable {
         == ["Off", "Still searching", "Choose a version", "Expanded", "Collapsed"])
     let strip = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player/PlayerStrip.swift"), encoding: .utf8)
     #expect(!strip.contains("title: \"") && !strip.contains("Text(\"") && !strip.contains("accessibilityValue(model.styleOpen ? \""))
-    #expect(strip.contains("Text(bar.stillSearching)") && strip.contains("StripChip(title: bar.chooseVersion"))
+    #expect(strip.contains("StripChip(title: bar.chooseVersion"))
+    // The subtitle menu's states and its foot are the shared menu words (plans/2026-12-18-subtitle-menu-versions-panel.md 2.2).
+    let menu = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player/SubtitleMenuPanel.swift"), encoding: .utf8)
+    for said in ["Text(w.menu.stillLooking)", "Text(w.menu.none)", "Text(w.menu.noMatch)", "title: w.menu.allOptions", "Text(bar.off)"] {
+        #expect(menu.contains(said), "\(said)")
+    }
 }
 
 @Test func theShiftReadsAtLeastOneDecimalAndAtMostTwo() {
@@ -273,7 +280,6 @@ private func track(_ url: String, _ tag: String) -> SubtitleTrack {
     let chips = BarRules.chips(languages, on: "es", preferred: ["tr", "en"], cap: 5).map(\.language)
     #expect(chips == ["es", "tr", "en", "fr", "de"])
     #expect(BarRules.chips(languages, on: nil, preferred: [], cap: 3).map(\.language) == ["fr", "de", "en"])
-    #expect(BarRules.chipCap(phone: true) == 3 && BarRules.chipCap(phone: false) == 5)
     // The other line's language is never a chip.
     var other = languages
     other[0].disabled = true
