@@ -11,7 +11,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -26,7 +25,7 @@ import app.marquee.core.model.SegmentKind
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
 import app.marquee.player.PlaybackController
-import app.marquee.player.STRIP_TAG
+import app.marquee.player.SUBTITLE_MENU_TAG
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -39,7 +38,7 @@ import android.view.KeyEvent as NativeKeyEvent
 
 /**
  * The TV bar on a remote (plans/player-bar.md section 6): the focus row, the shift's adjust mode and held keys, Back's
- * order, and the way into an open strip. A series, English on (a subtitle that can be timed), paused so the controls
+ * order, and the way through the subtitle menu (2.2.6). A series, English on (a subtitle that can be timed), paused so the controls
  * stay.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -189,30 +188,33 @@ class TvPlayerBarKeysTest {
         compose.runOnIdle { assertEquals(0L, controller.subtitleDelayMs) }
     }
 
-    /** Opens the subtitle strip by remote from Play: OK on Subtitles. */
-    private fun openStrip() {
+    private fun menu() = compose.onAllNodes(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNodes().isNotEmpty()
+
+    /** Opens the subtitle menu by remote from Play: OK on Subtitles. */
+    private fun openMenu() {
         repeat(2) { press(Key.DirectionRight) }
         press(Key.DirectionCenter)
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("More languages").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { menu() }
         compose.waitForIdle()
     }
 
     @Test
-    fun `Reset in the strip puts the shift to 0 and leaves the focus on the value, never on nothing`() {
+    fun `Reset in the menu's foot puts the timing to 0 and leaves the focus in the menu, never on nothing`() {
         playing()
         compose.runOnIdle { controller.setSubtitleDelay(500) }
-        openStrip()
+        openMenu()
         var steps = 0
         while (!hasContentDescription("Reset, Resets to 0.0 seconds").matches(focused().fetchSemanticsNode()) &&
             steps++ < 10
         ) {
-            press(Key.DirectionRight)
+            press(Key.DirectionDown)
         }
         press(Key.DirectionCenter)
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(0L, controller.subtitleDelayMs) }
         compose.onNodeWithContentDescription("Reset, Resets to 0.0 seconds").assertDoesNotExist()
-        focused().assert(value)
+        assertEquals(1, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size, "the focus went nowhere")
+        assertTrue(menu())
     }
 
     @Test
@@ -229,29 +231,29 @@ class TvPlayerBarKeysTest {
     @Test
     fun `Back closes the Style row first, the focus back on Style`() {
         playing()
-        openStrip()
+        openMenu()
         compose.onNodeWithText("Style").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Size").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         press(Key.Back)
         compose.waitForIdle()
         compose.onNodeWithText("Size").assertDoesNotExist()
-        compose.onNodeWithText("More languages").assertExists()
+        assertTrue(menu(), "Back closed the menu with the Style row")
         focused().assert(hasText("Style"))
     }
 
     @Test
-    fun `a strip opened while Skip shows sits over it, never on it`() {
+    fun `a menu opened while Skip shows sits over it, never on it`() {
         playing(focus = false) {
             controller.segments = listOf(Segment(SegmentKind.Intro, 0, 120_000, "TheIntroDB"))
         }
         compose.onNodeWithText("Skip intro").assertExists()
         compose.onNode(hasContentDescription("Subtitles, ", substring = true)).performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("More languages").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { menu() }
         compose.waitForIdle()
-        val strip = compose.onNode(hasTestTag(STRIP_TAG)).fetchSemanticsNode().boundsInRoot
+        val box = compose.onNode(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNode().boundsInRoot
         val skip = compose.onNodeWithText("Skip intro").fetchSemanticsNode().boundsInRoot
-        assertTrue(!strip.overlaps(skip), "the strip $strip meets Skip $skip")
+        assertTrue(!box.overlaps(skip), "the menu $box meets Skip $skip")
     }
 
     @Test
@@ -318,37 +320,59 @@ class TvPlayerBarKeysTest {
     }
 
     @Test
-    fun `OK on Subtitles opens the strip on the checked chip, Down goes back, Up returns, Back closes it`() {
+    fun `OK on Subtitles opens the menu on the file on, OK opens a language, Back closes in steps`() {
         playing()
-        repeat(2) { press(Key.DirectionRight) }
-        press(Key.DirectionCenter)
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("More languages").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitForIdle()
-        focused().assert(hasText("English"))
-        // Reset shows only while the value is not 0 (D22).
-        assertTrue(
-            compose.onAllNodesWithContentDescription("Reset, Resets to 0.0 seconds").fetchSemanticsNodes().isEmpty(),
-        )
-        press(Key.DirectionDown)
-        focused().assert(hasContentDescription("Subtitles", substring = true))
-        compose.onNodeWithText("More languages").assertExists()
+        openMenu()
+        val file = hasContentDescription("CAKES, WEB 1080p", substring = true)
+        val english = hasContentDescription("English, 1 file")
+        val turkish = hasContentDescription("Turkish, Türkçe, 1 file")
+        // On the file on, its language open (2.2.6).
+        focused().assert(file)
         press(Key.DirectionUp)
-        focused().assert(hasText("English"))
-        compose.runOnIdle { controller.setSubtitleDelay(500) }
-        compose.onNodeWithContentDescription("Reset, Resets to 0.0 seconds").assertExists()
+        focused().assert(english)
+        press(Key.DirectionUp)
+        focused().assert(hasContentDescription("Off"))
+        // Up from the first row: the search field; OK there would open the keyboard.
+        press(Key.DirectionUp)
+        focused().assert(hasContentDescription("Search 2 languages"))
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        focused().assert(english)
+        // OK on a language closes it, and opens it again.
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        compose.onNode(file).assertDoesNotExist()
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        compose.onNode(file).assertExists()
+        // Opening Turkish closes English; OK on its file turns it on and the menu stays.
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        focused().assert(turkish)
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        compose.onNode(file).assertDoesNotExist()
+        press(Key.DirectionDown)
+        focused().assert(hasContentDescription("Turkish 1", substring = true))
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { controller.text.any { it.selected && it.language == "tr" } }
+        assertTrue(menu(), "a file closed the menu")
+        // Down past the list reaches the foot, Left and Right across it.
+        var steps = 0
+        while (!hasText("All subtitle options").matches(focused().fetchSemanticsNode()) && steps++ < 12) {
+            press(
+                if (hasText("Style").matches(focused().fetchSemanticsNode())) Key.DirectionRight else Key.DirectionDown,
+            )
+        }
+        focused().assert(hasText("All subtitle options"))
+        // Back: the open language first, then the menu, the focus back on Subtitles.
         press(Key.Back)
         compose.waitForIdle()
-        compose.onNodeWithText("More languages").assertDoesNotExist()
-        focused().assert(hasContentDescription("Subtitles", substring = true))
-        // From the scrubber Up reaches an open strip as well; from Play, not under it, Up goes to the scrubber.
-        press(Key.DirectionCenter)
+        assertTrue(menu(), "Back closed the menu with a language open")
+        compose.onNodeWithContentDescription("Turkish 1", substring = true).assertDoesNotExist()
+        press(Key.Back)
         compose.waitForIdle()
-        press(Key.DirectionDown)
-        repeat(2) { press(Key.DirectionLeft) }
-        focused().assert(hasContentDescription("Play"))
-        press(Key.DirectionUp)
-        focused().assert(hasContentDescription("Position"))
-        press(Key.DirectionUp)
-        focused().assert(hasText("English"))
+        assertTrue(!menu(), "the menu stayed")
+        focused().assert(hasContentDescription("Subtitles", substring = true))
     }
 }

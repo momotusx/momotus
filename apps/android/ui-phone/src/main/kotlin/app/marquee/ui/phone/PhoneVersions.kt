@@ -338,6 +338,24 @@ fun PhoneVersions(
                     }
                 }
             }
+            // The size filter's foot (2.4.6): what it left out, one tap from the list.
+            snapshot?.largerHidden?.takeIf { it.count > 0 }?.let { larger ->
+                item(key = "larger") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = Marquee.space.xs),
+                        horizontalArrangement = Arrangement.spacedBy(Marquee.space.s),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MqText(
+                            StreamChoiceCopy.largerFoot(larger.count, larger.overBytes),
+                            Modifier.weight(1f),
+                            role = TextRole.Callout,
+                            color = colors.muted,
+                        )
+                        SecondaryButton(StreamChoiceCopy.LARGER_SHOW, { versions?.showLarger() })
+                    }
+                }
+            }
             snapshot?.note?.let { note -> item(key = "note") { LearnedLine(note, onUndo) } }
         }
         sheet?.let { row ->

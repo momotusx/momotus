@@ -207,7 +207,7 @@ class SubtitleLooksTest {
     }
 
     @Test
-    fun `boxes: square per line for classic and bars, a pill per line for glass, one rounded box for soft box`() {
+    fun `boxes, square per line for classic and bars, a pill per line for glass, one rounded box for soft box`() {
         for (of in listOf(
             SubtitleLook.Classic,
             SubtitleLook.Glass,
@@ -264,7 +264,7 @@ class SubtitleLooksTest {
     }
 
     @Test
-    fun `a look's style is its colour, typeface and outline, with no Media3 box; the device's style wins`() {
+    fun `a look's style is its colour, typeface and outline, with no Media3 box, and the device's style wins`() {
         for (of in SubtitleLook.entries) {
             val look = look(of)
             val style = look.captionStyle(look.typeface(context))

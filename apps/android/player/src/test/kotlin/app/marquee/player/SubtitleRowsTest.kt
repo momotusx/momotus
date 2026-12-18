@@ -1,6 +1,8 @@
 package app.marquee.player
 
 import app.marquee.core.client.CoreJson
+import app.marquee.core.model.SourceFamily
+import app.marquee.core.model.SubtitleTiming
 import app.marquee.core.model.SubtitleTrack
 import kotlinx.serialization.decodeFromString
 import java.io.File
@@ -63,7 +65,15 @@ class SubtitleRowsTest {
                 ),
                 TrackChoice("late:u/eng1", "OpenSubtitles v3 1", section = "English", language = "en"),
                 // Loaded: the player's id and state.
-                TrackChoice("ext:1", "OpenSubtitles v3 2", "For the hard of hearing", true, "English", language = "en"),
+                TrackChoice(
+                    "ext:1",
+                    "OpenSubtitles v3 2",
+                    "For the hard of hearing",
+                    true,
+                    "English",
+                    language = "en",
+                    hearingImpaired = true,
+                ),
                 TrackChoice(
                     "late:u/pob",
                     "OpenSubtitles v3",
@@ -86,6 +96,14 @@ class SubtitleRowsTest {
         val row = subtitleRows(listOf(hashed), emptyMap(), emptySet(), emptyList(), "late:")[1]
         assertEquals(true, row.hashMatch)
         assertEquals(25f, row.madeForFps)
+        // The menu's badges (2.2.3): the source family, and the automatic timing only while drawn at it.
+        val web = core[1].copy(sameSource = SourceFamily.Web, ratio = 25f / 24f, timing = SubtitleTiming(25f / 24f, 0))
+        val webRow = subtitleRows(listOf(web), emptyMap(), emptySet(), emptyList(), "late:")[1]
+        assertEquals(SourceFamily.Web, webRow.sameSource)
+        assertEquals(25f / 24f, webRow.automaticRatio)
+        val moved = subtitleRows(listOf(web.copy(delayMs = 300)), emptyMap(), emptySet(), emptyList(), "late:")[1]
+        assertNull(moved.automaticRatio)
+        assertNull(row.automaticRatio)
     }
 
     @Test
