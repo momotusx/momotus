@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,7 +49,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -78,6 +83,7 @@ import app.marquee.core.model.AddonInfo
 import app.marquee.core.model.LanguageChoice
 import app.marquee.core.model.PluginsAnswer
 import app.marquee.core.model.SubtitleLayout
+import app.marquee.core.model.SubtitleLook
 import app.marquee.core.model.SubtitleSize
 import app.marquee.core.model.Tile
 import app.marquee.core.session.CoreSession
@@ -109,6 +115,7 @@ import app.marquee.design.focusClickable
 import app.marquee.design.focusPalette
 import app.marquee.design.focusSoon
 import app.marquee.design.marqueeFocus
+import app.marquee.player.LookPreview
 import app.marquee.player.POSITIONS
 import app.marquee.player.positionWords
 import app.marquee.ui.tv.FocusMemory
@@ -1112,6 +1119,9 @@ private fun SubtitlesAudio(
             SubtitleLanguage(prefs.subtitleLanguages, load) {
                 set("Changing the subtitle languages", "subtitleLanguages", json(it))
             }
+            LookChooser(prefs.subtitleLook) {
+                if (prefs.subtitleLook != it) set("Changing the subtitle look", "subtitleLook", JsonPrimitive(it.wire))
+            }
             MqText("Subtitle size", role = TextRole.Headline, weight = FontWeight.Bold)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Marquee.space.xs),
@@ -1148,6 +1158,64 @@ private fun SubtitlesAudio(
             onLayout = { set("Changing the layout", "subtitleLayout", JsonPrimitive(it.wire)) },
             onPaused = { set("Changing the second line", "secondOnPause", JsonPrimitive(it)) },
         )
+    }
+}
+
+/**
+ * Subtitle look (2.6): a grid of the looks, each previewed by the player's own renderer over the still, its name and
+ * its one line under it; the one on is outlined and said as selected.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun LookChooser(
+    on: SubtitleLook,
+    onPick: (SubtitleLook) -> Unit,
+) {
+    val tv = Marquee.form == Form.Tv
+    val words = StreamChoiceCopy.Looks
+    // A look from a newer core is shown as the default, which is how the player draws it.
+    val chosen = on.takeIf { it in words.ALL } ?: SubtitleLook.Standard
+    MqText(words.TITLE, role = TextRole.Headline, weight = FontWeight.Bold)
+    FlowRow(
+        Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(Marquee.space.s),
+        verticalArrangement = Arrangement.spacedBy(Marquee.space.s),
+        maxItemsInEachRow = if (tv) 4 else 2,
+    ) {
+        for ((look, named) in words.ALL) {
+            val (name, line) = named
+            val selected = look == chosen
+            val shape = RoundedCornerShape(Marquee.radius.m)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .marqueeFocus(Marquee.radius.m)
+                    .clip(shape)
+                    .then(if (selected) Modifier.border(2.dp, Marquee.colors.text, shape) else Modifier)
+                    .focusClickable({ onPick(look) }, Role.RadioButton)
+                    .clearAndSetSemantics {
+                        contentDescription = "$name, $line"
+                        this.selected = selected
+                    }.padding(bottom = Marquee.space.xs),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                LookPreview(look, name)
+                MqText(
+                    name,
+                    Modifier.padding(horizontal = Marquee.space.xs),
+                    role = TextRole.Callout,
+                    weight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                MqText(
+                    line,
+                    Modifier.padding(horizontal = Marquee.space.xs),
+                    role = TextRole.Caption,
+                    color = Marquee.colors.muted,
+                    maxLines = 2,
+                )
+            }
+        }
     }
 }
 
