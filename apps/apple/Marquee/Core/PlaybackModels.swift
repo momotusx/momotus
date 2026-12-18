@@ -39,6 +39,9 @@ struct VersionsSnapshot: Decodable, Hashable, Sendable {
     /// What the size filter left out of the lists (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.4); nil
     /// when it hides nothing (switched off, Any size, `showLarger`), and from an older core.
     var largerHidden: LargerHidden?
+    /// `showLarger` lists what the size filter would hide, until `showLarger` with false; nil from an older core
+    /// (read it as false).
+    var showingLarger: Bool?
 }
 
 /// The versions over the size filter's cap, each counted once: by section quality, and those a direct link plays.

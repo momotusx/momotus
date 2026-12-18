@@ -181,6 +181,7 @@ const DEFAULTED = new Map([
   ["Prefs.subtitleLook", "SubtitleLook.Standard"],
   ["StreamPrefs.sizeChosen", "false"],
   ["StreamPrefs.hideLarger", "true"],
+  ["VersionsSnapshot.showingLarger", "false"],
 ]);
 const INT = new Set([
   // Tile.rank: a Top 10 tile's place, 1 to 10.

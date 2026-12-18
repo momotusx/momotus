@@ -1446,7 +1446,7 @@ fn dedupe(scored: Vec<Scored>, input: &RankInput<'_>) -> Vec<RankedRow> {
 
 /// Same release across addons: lowercase title, resolution, group and size
 /// rounded to 100 MB.
-fn release_identity(s: &ParsedStream) -> String {
+pub fn release_identity(s: &ParsedStream) -> String {
     let r = &s.release;
     format!(
         "rel:{}:{}:{}:{}",

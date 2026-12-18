@@ -204,9 +204,12 @@ pub struct VersionsSnapshot {
     pub selected_kind: Option<SourceKind>,
     /// What the size filter leaves out of the addons', the Archive's and the
     /// plugins' lists (plans/2026-12-18-subtitle-menu-versions-panel.md
-    /// 2.4.4); null while no cap hides anything: the filter off, Any size,
-    /// Show them, or a cap that would have left nothing.
+    /// 2.4.4); null while it hides nothing: none over the cap, the filter
+    /// off, Any size, Show them, or a cap that would have left nothing.
     pub larger_hidden: Option<LargerHidden>,
+    /// `showLarger` lists what the size filter would hide, until
+    /// `showLarger` with `show: false`.
+    pub showing_larger: bool,
 }
 
 /// The versions the size filter hides, each counted once (the ranking's
@@ -533,10 +536,10 @@ struct State {
     /// them lifted it or it would leave nothing (2.4.3).
     cap: Option<u64>,
     /// The version playing (its start confirmed, `PickHandle::ready`) and
-    /// the one picked and not yet started: the size filter never hides
-    /// either.
+    /// the sources of the pick not yet started and not yet failed: the
+    /// size filter never hides either.
     playing: Option<String>,
-    starting: Option<String>,
+    starting: Vec<String>,
 }
 
 pub struct VersionsView {
@@ -621,11 +624,10 @@ impl PickHandle {
         let mut s = lock(&state);
         s.recommendation_failed = true;
         s.recommendation_starting = false;
-        // A start that failed pins nothing; the version playing before it
+        // The pick stays pinned while one of its sources may still start;
+        // once all failed it pins nothing. The version playing before it
         // stays pinned until another one starts.
-        if s.starting.as_deref() == Some(key) {
-            s.starting = None;
-        }
+        s.starting.retain(|k| k != key);
         relearn(&self.core, &mut s, Some(key));
         self.snapshot.set(render(&s));
     }
@@ -652,9 +654,9 @@ impl PickHandle {
         if self.recommended {
             s.recommendation_starting = false;
         }
-        let moved = s.playing.as_deref() != Some(key) || s.starting.is_some();
+        let moved = s.playing.as_deref() != Some(key) || !s.starting.is_empty();
         s.playing = Some(key.to_owned());
-        s.starting = None;
+        s.starting.clear();
         // Only a cap hides by the pins: without one nothing ranks again.
         if let Some(ranking) = s.ranking.clone().filter(|r| moved && r.cap.is_some()) {
             rerank(&mut s, &ranking);
@@ -1275,7 +1277,7 @@ impl VersionsView {
             show_larger: false,
             cap: None,
             playing: None,
-            starting: None,
+            starting: Vec::new(),
         }));
         let snapshot = SharedObservable::new(render(&lock(&state)));
         let mut tasks = JoinSet::new();
@@ -1401,7 +1403,7 @@ impl VersionsView {
             show_larger: false,
             cap: None,
             playing: None,
-            starting: None,
+            starting: Vec::new(),
         };
         Self {
             core: core.clone(),
@@ -1610,8 +1612,12 @@ impl VersionsView {
         if recommended {
             s.recommendation_starting = true;
         }
-        // Pinned while it starts (2.4.3); `ready` or `failed` ends that.
-        s.starting = Some(key.to_owned());
+        // Pinned while it starts (2.4.3), every source it may fail over to:
+        // `ready`, or `failed` for each of them, ends that.
+        s.starting = std::iter::once(key)
+            .chain(candidates.iter().map(|c| c.key.as_str()))
+            .map(str::to_owned)
+            .collect();
         let l = &self.learning;
         // A pick under a kind chip was made among one kind only: it teaches
         // nothing.
@@ -2689,20 +2695,28 @@ fn input<'a>(
 
 /// What the size filter never hides (2.4.3): the version playing and the
 /// one starting, the frozen pick, and the release a Resume plays; the binge
-/// group pins through `last_binge_group`.
+/// group pins through `last_binge_group`. A pinned release is pinned in
+/// every list: its sources in the addons', the Archive's and the plugins'.
 fn pins(s: &State, ranking: &Ranking) -> Vec<String> {
     let frozen = (s.recommended.as_ref())
         .filter(|_| s.frozen)
         .map(|r| r.stream.key.clone());
-    [
-        s.playing.clone(),
-        s.starting.clone(),
-        frozen,
-        ranking.remembered.clone(),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+    let mut pins: Vec<String> = [s.playing.clone(), frozen, ranking.remembered.clone()]
+        .into_iter()
+        .flatten()
+        .chain(s.starting.iter().cloned())
+        .collect();
+    let all = || s.streams.iter().chain(&s.archive).chain(&s.plugins);
+    let releases: std::collections::HashSet<String> = all()
+        .filter(|st| pins.contains(&st.key))
+        .map(mq_streams::release_identity)
+        .collect();
+    pins.extend(
+        all()
+            .filter(|st| releases.contains(&mq_streams::release_identity(st)))
+            .map(|st| st.key.clone()),
+    );
+    pins
 }
 
 /// The addons', the Archive's and the plugins' lists, each ranked alone
@@ -2716,15 +2730,20 @@ fn rank_lists(s: &mut State, ranking: &Ranking) {
 
 fn rerank(s: &mut State, ranking: &Ranking) {
     let params = &ranking.params;
-    // The size filter hides only while the lists together keep a version
-    // (2.4.3): with nothing left its cap comes off every list at once, and
-    // goes back on at the next rerank that leaves one (a late Archive or
-    // plugin answer).
+    // The size filter hides only while a list the pick comes from (the
+    // addons', else the plugins') keeps a version (2.4.3): with none left
+    // its cap comes off every list at once, and goes back on at the next
+    // rerank that leaves one (a late plugin answer). The Archive is never
+    // the pick, so its rows never put the cap back on.
     s.cap = ranking.cap.filter(|_| !s.show_larger);
     rank_lists(s, ranking);
-    let lists = [&s.ranked, &s.archive_ranked, &s.plugins_ranked];
-    let over = |r: &&Ranked| r.hidden.iter().any(|h| h.reason == HideReason::OverCap);
-    if lists.iter().all(|r| r.rows.is_empty()) && lists.iter().any(over) {
+    let over = |r: &Ranked| r.hidden.iter().any(|h| h.reason == HideReason::OverCap);
+    let pickable = [&s.ranked, &s.plugins_ranked];
+    if pickable.iter().all(|r| r.rows.is_empty())
+        && [&s.ranked, &s.archive_ranked, &s.plugins_ranked]
+            .into_iter()
+            .any(over)
+    {
         s.cap = None;
         rank_lists(s, ranking);
     }
@@ -3027,7 +3046,8 @@ fn render(s: &State) -> VersionsSnapshot {
         },
         kinds: kinds(s),
         selected_kind: s.kind,
-        larger_hidden: s.cap.map(|cap| larger_hidden(s, cap)),
+        larger_hidden: (s.cap.map(|cap| larger_hidden(s, cap))).filter(|l| l.count > 0),
+        showing_larger: s.show_larger,
     }
 }
 
@@ -4059,6 +4079,7 @@ mod tests {
         view.show_larger(true);
         assert!(lists(&view, "BIG") && lists(&view, "FIT"));
         assert_eq!(view.snapshot().larger_hidden, None);
+        assert!(view.snapshot().showing_larger);
         {
             let mut s = lock(&view.state);
             let ranking = s.ranking.clone().unwrap();
@@ -4069,13 +4090,26 @@ mod tests {
         view.show_larger(false);
         assert!(!lists(&view, "BIG"));
         assert_eq!(view.snapshot().larger_hidden.map(|l| l.count), Some(1));
+        assert!(!view.snapshot().showing_larger);
     }
 
-    /// 2.4.3: the cap hides only while the lists together keep a version;
-    /// with nothing left it comes off, and it is back once an Archive row
-    /// lands, the frozen pick still listed and still the pick.
+    /// 2.4.4: a cap that hides nothing says nothing.
     #[tokio::test]
-    async fn the_cap_comes_off_only_when_every_list_would_be_empty() {
+    async fn a_cap_that_hides_nothing_says_nothing() {
+        let core = Core::temporary("p").unwrap();
+        let view = capped_view(
+            &core,
+            vec![sized('d', 300, "Movie.2020.1080p.WEBRip.x264-FIT", 3.0)],
+        );
+        assert!(lists(&view, "FIT"));
+        assert_eq!(view.snapshot().larger_hidden, None);
+    }
+
+    /// 2.4.3: the cap hides only while a list the pick comes from keeps a
+    /// version; with none left it comes off. An Archive row landing later
+    /// never puts it back: the pick and the rows stay (no freeze here).
+    #[tokio::test]
+    async fn a_late_archive_row_never_hides_the_pick() {
         let core = Core::temporary("p").unwrap();
         let view = capped_view(
             &core,
@@ -4088,8 +4122,6 @@ mod tests {
             lists(&view, "BIG") && lists(&view, "FAT"),
             "nothing else left"
         );
-        assert_eq!(view.snapshot().larger_hidden, None);
-        view.freeze();
         let pick = view.snapshot().recommended.unwrap().key;
         let mut s = lock(&view.state);
         s.archive = vec![wire(
@@ -4100,20 +4132,45 @@ mod tests {
         let snap = render(&s);
         drop(s);
         assert_eq!(snap.archive.rows.len(), 1);
-        assert_eq!(snap.recommended.map(|r| r.key), Some(pick.clone()));
-        let keys: Vec<&str> = snap.rows.iter().map(|r| r.key.as_str()).collect();
-        assert_eq!(
-            keys,
-            [pick.as_str()],
-            "the frozen pick stays, the rest is hidden"
-        );
-        assert_eq!(snap.larger_hidden.map(|l| l.count), Some(1));
+        assert_eq!(snap.recommended.map(|r| r.key), Some(pick));
+        assert_eq!(snap.rows.len(), 2);
+        assert_eq!(snap.larger_hidden, None);
     }
 
-    /// 2.4.3: what plays never leaves the list. A pick pins while it starts
-    /// and, once started, as the version playing, its other sources too
-    /// (a failover that started pins its release); a start that fails pins
-    /// nothing; a switch that started replaces the version before it.
+    /// 2.4.3: a plugin row, which can be the pick, puts the cap back on.
+    #[tokio::test]
+    async fn a_plugin_row_puts_the_cap_back_on() {
+        let core = Core::temporary("p").unwrap();
+        let view = capped_view(
+            &core,
+            vec![
+                sized('a', 400, "Movie.2020.2160p.BluRay.x265-BIG", 14.0),
+                sized('c', 300, "Movie.2020.1080p.BluRay.x264-FAT", 12.0),
+            ],
+        );
+        assert_eq!(view.snapshot().larger_hidden, None);
+        let mut s = lock(&view.state);
+        s.plugins = vec![wire(
+            r#"{"title":"Movie.2020.720p.WEB-DL.x264-PLG","url":"https://plugin.example/m.mp4","behaviorHints":{"videoSize":1073741824}}"#,
+        )];
+        let ranking = s.ranking.clone().unwrap();
+        rerank(&mut s, &ranking);
+        let snap = render(&s);
+        drop(s);
+        assert!(snap.rows.is_empty());
+        assert_eq!(snap.plugins.rows.len(), 1);
+        assert!(
+            snap.recommended
+                .is_some_and(|r| r.release_name.ends_with("-PLG"))
+        );
+        assert_eq!(snap.larger_hidden.map(|l| l.count), Some(2));
+    }
+
+    /// 2.4.3: what plays never leaves the list. A pick pins while one of
+    /// its sources may still start and, once started, as the version
+    /// playing, its other sources too (a failover that started pins its
+    /// release); a pick whose every source failed pins nothing; a switch
+    /// that started replaces the version before it.
     #[tokio::test]
     async fn the_playing_version_stays_through_a_failure_a_failover_and_a_switch() {
         let core = Core::temporary("p").unwrap();
@@ -4127,25 +4184,30 @@ mod tests {
                 sized('d', 300, "Movie.2020.1080p.WEBRip.x264-FIT", 3.0),
             ],
         );
-        let big_b = "b".repeat(40);
+        let (big_a, big_b) = (key_of(&view, "BIG"), format!("bt:{}:auto", "b".repeat(40)));
         let fat = key_of(&view, "FAT");
         let huge = key_of(&view, "HUGE");
         assert!(!lists(&view, "BIG"));
+        let pick_big = || {
+            view.show_larger(true);
+            let pick = view.pick(&big_a);
+            view.show_larger(false);
+            pick
+        };
         // Picked from Show them: it stays while it starts.
-        view.show_larger(true);
-        let first = view.pick(&key_of(&view, "BIG"));
-        view.show_larger(false);
+        let first = pick_big();
         assert!(lists(&view, "BIG"), "starting");
-        // Its own source failed, the failover of the same release started.
-        assert!(first.candidates.iter().any(|c| c.key.contains(&big_b)));
-        first.handle.failed(&first.candidates[0].key);
-        assert!(!lists(&view, "BIG"), "a failed start pins nothing");
-        let failover = first
-            .candidates
-            .iter()
-            .find(|c| c.key.contains(&big_b))
-            .unwrap();
-        first.handle.ready(&failover.key);
+        let keys: Vec<&str> = first.candidates.iter().map(|c| c.key.as_str()).collect();
+        assert!(keys.contains(&big_b.as_str()), "{keys:?}");
+        // Its own source failed: the failover to the same release is starting.
+        first.handle.failed(&big_a);
+        assert!(lists(&view, "BIG"), "a failover still starting");
+        first.handle.failed(&big_b);
+        assert!(!lists(&view, "BIG"), "every source failed: nothing pinned");
+        // Again: the failover started.
+        let second = pick_big();
+        second.handle.failed(&big_a);
+        second.handle.ready(&big_b);
         assert!(lists(&view, "BIG"), "playing, through its other source");
         // A switch that fails leaves what plays.
         view.show_larger(true);
@@ -4179,5 +4241,40 @@ mod tests {
         let snap = render(&s);
         drop(s);
         assert_eq!(snap.rows.len(), 2, "{:?}", snap.rows);
+    }
+
+    /// 2.4.3: a pinned release is pinned in every list: the Archive's copy
+    /// of the release playing stays listed too.
+    #[tokio::test]
+    async fn a_pinned_release_is_pinned_in_every_list() {
+        let core = Core::temporary("p").unwrap();
+        let big = sized('a', 400, "Movie.2020.2160p.BluRay.x265-BIG", 14.0);
+        let twin = wire(&format!(
+            r#"{{"title":"Movie.2020.2160p.BluRay.x265-BIG","url":"https://archive.example/big.mkv","behaviorHints":{{"videoSize":{}}}}}"#,
+            big.size_bytes.unwrap()
+        ));
+        let other = wire(
+            r#"{"title":"Movie.2020.2160p.WEB-DL.x265-HUGE","url":"https://archive.example/huge.mkv","behaviorHints":{"videoSize":32212254720}}"#,
+        );
+        let view = capped_view(
+            &core,
+            vec![
+                big,
+                sized('d', 300, "Movie.2020.1080p.WEBRip.x264-FIT", 3.0),
+            ],
+        );
+        let mut s = lock(&view.state);
+        s.archive = vec![twin, other];
+        s.playing = Some(format!("bt:{}:auto", "a".repeat(40)));
+        let ranking = s.ranking.clone().unwrap();
+        rerank(&mut s, &ranking);
+        let archive: Vec<String> = render(&s)
+            .archive
+            .rows
+            .into_iter()
+            .map(|r| r.release_name)
+            .collect();
+        drop(s);
+        assert_eq!(archive, ["Movie.2020.2160p.BluRay.x265-BIG"]);
     }
 }

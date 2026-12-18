@@ -40,17 +40,7 @@
     "count": 0
   },
   "kinds": [],
-  "largerHidden": {
-    "byQuality": {
-      "fhd": 0,
-      "hd": 0,
-      "other": 0,
-      "uhd": 0
-    },
-    "count": 0,
-    "direct": 0,
-    "overBytes": 10737418240
-  },
+  "largerHidden": null,
   "nobodySharing": false,
   "note": null,
   "pendingAddons": [],
@@ -63,6 +53,7 @@
   "sections": [],
   "selectedKind": null,
   "sharper": null,
+  "showingLarger": false,
   "slowAddons": [],
   "smaller": null
 }

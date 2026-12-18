@@ -59,7 +59,8 @@ sizeChosen: boolean,
 hideLarger: boolean, 
 /**
  * The cap `hide_larger` hides over (`hide_cap`), filled in by the
- * core when it reads the preferences; null at Any size. Read only: a
- * write of it is ignored.
+ * core when it reads the preferences; null at Any size. It says the
+ * cap the switch would use while `hide_larger` is off too. Read only:
+ * a write of it is ignored.
  */
 hideOverBytes: number | null, };
