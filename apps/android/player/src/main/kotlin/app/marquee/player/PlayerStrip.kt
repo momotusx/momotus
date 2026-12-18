@@ -52,7 +52,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
@@ -70,7 +69,6 @@ import androidx.compose.ui.unit.dp
 import app.marquee.core.Format
 import app.marquee.core.StreamChoiceCopy
 import app.marquee.core.model.NextEpisode
-import app.marquee.core.model.SubtitleBackground
 import app.marquee.core.model.SubtitleSize
 import app.marquee.design.ButtonFocused
 import app.marquee.design.FocusInk
@@ -611,9 +609,9 @@ fun stripLift(): Dp = if (Marquee.form == Form.Tv) 24.dp else 8.dp
 /**
  * The subtitle strip, right-aligned over the bar's right end (section 5): "Subtitles", Off and the language chips
  * ([stripLanguages]), More languages (the full picker), the quick shift while a subtitle can be timed (on TV with a
- * Reset chip while it is not 0, D22), Style (not for picture subtitles) and Close. Style adds a row above: Size,
- * Position and Background, applied live and kept as the profile's ([onSize], [onPosition], [onBackground]). While the
- * device's caption style is on, Background is disabled and says why (D8). Nothing here hides the controls.
+ * Reset chip while it is not 0, D22), Style (not for picture subtitles) and Close. Style adds a row above: Size
+ * and Position, applied live and kept as the profile's ([onSize], [onPosition]); the look is Settings' (2.1.5).
+ * Nothing here hides the controls.
  *
  * On TV [first] is the checked chip (else Off), which takes the focus when the strip opens by remote; Down from the
  * strip goes back to [opener] (section 6).
@@ -627,7 +625,6 @@ fun SubtitleStrip(
     onClose: () -> Unit,
     onSize: (SubtitleSize) -> Unit,
     onPosition: (Int) -> Unit,
-    onBackground: (SubtitleBackground) -> Unit,
     modifier: Modifier = Modifier,
     shiftWords: Boolean = true,
     first: FocusRequester? = null,
@@ -659,7 +656,7 @@ fun SubtitleStrip(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(stripGap()),
     ) {
-        if (style) StyleRow(controller, onSize, onPosition, onBackground, styleFocus)
+        if (style) StyleRow(controller, onSize, onPosition, styleFocus)
         StripRow(tv, pinned = {
             if (!controller.subtitlePicture) {
                 StripRule()
@@ -755,17 +752,15 @@ private fun StripRow(
     }
 }
 
-/** The Style row (section 5): Size, Position and Background, on a glass pill over the strip's row. */
+/** The Style row (section 5): Size and Position, on a glass pill over the strip's row. */
 @Composable
 private fun StyleRow(
     controller: PlaybackController,
     onSize: (SubtitleSize) -> Unit,
     onPosition: (Int) -> Unit,
-    onBackground: (SubtitleBackground) -> Unit,
     first: FocusRequester,
 ) {
     val tv = Marquee.form == Form.Tv
-    val system = rememberCaptions().system != null
     val size = controller.subtitleSize
     val position = controller.subtitlePosition
     val at = POSITIONS.indexOf(position).let { if (it < 0) 1 else it }
@@ -805,31 +800,6 @@ private fun StyleRow(
             at < POSITIONS.lastIndex,
             { POSITIONS.getOrNull(at + 1)?.let(onPosition) },
         )
-        StripRule()
-        StyleLabel(Bar.BACKGROUND)
-        Row(
-            Modifier.selectableGroup().semantics {
-                contentDescription = Bar.BACKGROUND
-                if (system) disabled()
-            },
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            // A background from a newer core reads as Box, as it draws.
-            val shown =
-                controller.subtitleBackground.takeUnless { it == SubtitleBackground.Unknown } ?: SubtitleBackground.Box
-            for ((background, words) in Bar.BACKGROUNDS) {
-                val on = shown == background
-                StripChip(
-                    words,
-                    { if (!on) onBackground(background) },
-                    checked = on && !system,
-                    enabled = !system,
-                )
-            }
-        }
-        if (system) {
-            MqText(Bar.SET_BY_DEVICE, role = pillText(), color = Marquee.colors.muted, maxLines = 1)
-        }
     }
 }
 

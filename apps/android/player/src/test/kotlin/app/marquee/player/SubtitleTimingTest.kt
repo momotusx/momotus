@@ -175,11 +175,11 @@ class SubtitleTimingTest {
     }
 
     @Test
-    fun `the profile's size scales the system caption size`() {
+    fun `the profile's size scales the look's size by 0_8, 1, 1_25 and 1_5`() {
         assertEquals(1f, subtitleScale(SubtitleSize.Medium))
-        assertEquals(0.75f, subtitleScale(SubtitleSize.Small))
-        assertEquals(1.3f, subtitleScale(SubtitleSize.Large))
-        assertEquals(1.6f, subtitleScale(SubtitleSize.ExtraLarge))
+        assertEquals(0.8f, subtitleScale(SubtitleSize.Small))
+        assertEquals(1.25f, subtitleScale(SubtitleSize.Large))
+        assertEquals(1.5f, subtitleScale(SubtitleSize.ExtraLarge))
         assertEquals(1f, subtitleScale(SubtitleSize.Unknown))
     }
 }

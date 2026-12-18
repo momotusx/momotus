@@ -29,8 +29,8 @@ import app.marquee.core.model.Dial
 import app.marquee.core.model.DownloadState
 import app.marquee.core.model.EmptyKind
 import app.marquee.core.model.NextEpisode
-import app.marquee.core.model.SubtitleBackground
 import app.marquee.core.model.SubtitleLayout
+import app.marquee.core.model.SubtitleLook
 import app.marquee.core.model.SubtitleSize
 import app.marquee.core.model.VersionRow
 import app.marquee.core.pickVersion
@@ -228,7 +228,7 @@ class PlayerHolder(
 
     fun setSubtitleSize(size: SubtitleSize) = sizes.pick(size)
 
-    /** The strip's Position and Background (plans/player-bar.md section 5): shown at once, kept as the profile's. */
+    /** The Style row's Position (plans/player-bar.md section 5): shown at once, kept as the profile's. */
     private val positions =
         ProfileSetting(
             viewModelScope,
@@ -238,21 +238,8 @@ class PlayerHolder(
             },
             show = { controller.subtitlePosition = it },
         )
-    private val backgrounds =
-        ProfileSetting(
-            viewModelScope,
-            SubtitleBackground.Box,
-            write = { look ->
-                session.ops
-                    .setPrefs(buildJsonObject { put("subtitleBackground", JsonPrimitive(look.wire)) })
-                    .subtitleBackground
-            },
-            show = { controller.subtitleBackground = it },
-        )
 
     fun setSubtitlePosition(position: Int) = positions.pick(position)
-
-    fun setSubtitleBackground(background: SubtitleBackground) = backgrounds.pick(background)
 
     /** The second line's Layout and Only when paused (plans/dual-subtitles.md 5.1), as Settings sets them. */
     private val layouts =
@@ -302,7 +289,7 @@ class PlayerHolder(
         viewModelScope.launch {
             snapshotValues { prefs.snapshot }.collect { p ->
                 positions.fromProfile(p?.subtitlePosition ?: DEFAULT_POSITION)
-                backgrounds.fromProfile(p?.subtitleBackground ?: SubtitleBackground.Box)
+                controller.subtitleLook = p?.subtitleLook ?: SubtitleLook.Standard
                 layouts.fromProfile(p?.subtitleLayout ?: SubtitleLayout.Stacked)
                 onPause.fromProfile(p?.secondOnPause == true)
                 controller.secondPref = p?.secondSubtitle
@@ -561,7 +548,6 @@ fun PlayerScreen(
             onSpokenKept = holder::keepSpoken,
             onSettings = onSettings,
             onSubtitlePosition = holder::setSubtitlePosition,
-            onSubtitleBackground = holder::setSubtitleBackground,
             zap = zap,
         )
     } else {
@@ -582,7 +568,6 @@ fun PlayerScreen(
             onSettings = onSettings,
             brightness = window.brightness,
             onSubtitlePosition = holder::setSubtitlePosition,
-            onSubtitleBackground = holder::setSubtitleBackground,
             zap = zap,
         )
     }
