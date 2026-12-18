@@ -1,0 +1,138 @@
+package app.marquee.player
+
+import app.marquee.core.model.Group
+import app.marquee.core.model.HiddenSummary
+import app.marquee.core.model.LargerHidden
+import app.marquee.core.model.Network
+import app.marquee.core.model.Playability
+import app.marquee.core.model.QualityCounts
+import app.marquee.core.model.RankKey
+import app.marquee.core.model.ReasonLine
+import app.marquee.core.model.SectionQuality
+import app.marquee.core.model.SourceClass
+import app.marquee.core.model.SourceKind
+import app.marquee.core.model.Speed
+import app.marquee.core.model.VersionRow
+import app.marquee.core.model.VersionSection
+import app.marquee.core.model.VersionStatus
+import app.marquee.core.model.VersionsConditions
+import app.marquee.core.model.VersionsSnapshot
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+/** The versions panel's rules (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3, 2.4.6). */
+class VersionsPanelTest {
+    private val gib = 1L shl 30
+
+    private fun row(
+        key: String,
+        quality: String = "1080p",
+        kind: SourceKind = SourceKind.Torrent,
+        status: VersionStatus = VersionStatus.Torrent(1204),
+    ) = VersionRow(
+        key = key,
+        quality = quality,
+        sizeBytes = 2 * gib,
+        status = status,
+        via = "Torrentio",
+        releaseName = "$key.mkv",
+        group = Group.Best,
+        failoverCount = 0,
+        line = ReasonLine.Quick(1204, 2 * gib),
+        sourceClass = SourceClass.Swarm,
+        kind = kind,
+        score = RankKey(true, true, true, true, true, true, 3, 0, Playability.Native, true, 2, false, 1080, 3, 0),
+    )
+
+    private val uhd = row("u1", "4K")
+    private val fhd = listOf(row("f1"), row("f2", kind = SourceKind.Direct, status = VersionStatus.Direct))
+    private val other = row("o1", "WEB-DL")
+
+    private fun snapshot(larger: LargerHidden? = null) =
+        VersionsSnapshot(
+            conditions =
+                VersionsConditions(
+                    screenClass = 1080,
+                    hdr = false,
+                    network = Network.Wifi,
+                    http = Speed(42f, 3),
+                    p2p = Speed(10f, 0),
+                    minSeeders = 50,
+                    engine = true,
+                    account = false,
+                ),
+            rows = listOf(uhd) + fhd + other,
+            hidden = HiddenSummary(0),
+            done = true,
+            frozen = false,
+            nobodySharing = false,
+            sections =
+                listOf(
+                    VersionSection(SectionQuality.Uhd, listOf("u1")),
+                    VersionSection(SectionQuality.Fhd, listOf("f1", "f2")),
+                    VersionSection(SectionQuality.Other, listOf("o1")),
+                ),
+            largerHidden = larger,
+        )
+
+    @Test
+    fun `the filters count their versions, Direct links cut across the qualities, an empty one is left out`() {
+        val s = snapshot()
+        assertEquals(
+            listOf(
+                FilterChoice(PanelFilter.All, 4),
+                FilterChoice(PanelFilter.Uhd, 1),
+                FilterChoice(PanelFilter.Fhd, 2),
+                FilterChoice(PanelFilter.Other, 1),
+                FilterChoice(PanelFilter.Direct, 1),
+            ),
+            panelFilters(s),
+        )
+        assertEquals(listOf("f2"), panelRows(s, PanelFilter.Direct).map { it.key })
+        assertEquals(listOf("u1", "f1", "f2", "o1"), panelRows(s, PanelFilter.All).map { it.key })
+        assertEquals(
+            listOf("4K", "1080p", "720p and below", "Other", "Direct links"),
+            PanelFilter.entries.drop(1).map {
+                it.label
+            },
+        )
+    }
+
+    @Test
+    fun `it opens on the playing version's quality, else All`() {
+        val s = snapshot()
+        assertEquals(PanelFilter.Fhd, panelOpensOn(s, "f2"))
+        assertEquals(PanelFilter.Uhd, panelOpensOn(s, "u1"))
+        assertEquals(PanelFilter.All, panelOpensOn(s, "gone"))
+        assertEquals(PanelFilter.All, panelOpensOn(s, null))
+    }
+
+    @Test
+    fun `a quality the size filter emptied keeps its chip and says why, one that lists versions says nothing`() {
+        val larger = LargerHidden(4, 10 * gib, QualityCounts(0, 0, 3, 0), 1)
+        val s = snapshot(larger)
+        assertEquals(FilterChoice(PanelFilter.Hd, 0), panelFilters(s).single { it.filter == PanelFilter.Hd })
+        assertEquals("All 3 720p and below versions are over 10 GB", emptiedLine(s, PanelFilter.Hd))
+        assertEquals(
+            "The 720p and below version is over 10 GB",
+            emptiedLine(snapshot(larger.copy(byQuality = QualityCounts(0, 0, 1, 0))), PanelFilter.Hd),
+        )
+        assertNull(emptiedLine(s, PanelFilter.Fhd))
+        assertNull(emptiedLine(snapshot(), PanelFilter.Hd))
+        assertEquals(1, hiddenIn(larger, PanelFilter.Direct))
+        assertEquals(4, hiddenIn(larger, PanelFilter.All))
+    }
+
+    @Test
+    fun `Shared by is the people count, else the kind's word, and a row says Playing`() {
+        assertEquals("1,204", sharedBy(fhd[0]))
+        assertEquals("Direct link", sharedBy(fhd[1]))
+        assertEquals("Debrid", sharedBy(row("d", kind = SourceKind.Debrid, status = VersionStatus.Ready("TorBox"))))
+        assertEquals("Torrent", sharedBy(row("t", status = VersionStatus.Torrent(null))))
+        val said = panelSpoken(fhd[0], playing = true)
+        assertEquals(true, said.endsWith(", Playing"), said)
+        assertEquals(true, "Shared by 1,204" in said, said)
+        assertEquals(false, panelSpoken(fhd[0], playing = false).endsWith("Playing"))
+    }
+}

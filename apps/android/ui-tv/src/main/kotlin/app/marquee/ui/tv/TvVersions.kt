@@ -277,6 +277,7 @@ fun TvVersions(
                     list,
                     onPlay,
                     Modifier.weight(1f),
+                    onShowLarger = { versions?.showLarger() },
                 )
                 snapshot?.note?.let { LearnedLine(it, onUndo) }
             }
@@ -596,6 +597,7 @@ private fun Sources(
     list: FocusRequester,
     onPlay: (String) -> Unit,
     modifier: Modifier,
+    onShowLarger: () -> Unit = {},
 ) {
     val colors = Marquee.colors
     // The core's quality sections, or today's groups for rows they do not cover; held in their first order over the
@@ -751,9 +753,36 @@ private fun Sources(
                     }
                 }
             }
+            // The size filter's foot (2.4.6): what it left out, one press from the list.
+            snapshot?.largerHidden?.takeIf { it.count > 0 }?.let { larger ->
+                item(key = "larger") { LargerFoot(larger.count, larger.overBytes, onShowLarger) }
+            }
         }
     }
 }
+
+/** "3 versions over 10 GB are not listed", with Show them (2.4.6). */
+@Composable
+private fun LargerFoot(
+    count: Int,
+    overBytes: Long,
+    onShow: () -> Unit,
+) = Row(
+    Modifier.fillMaxWidth().padding(start = 22.dp, top = Marquee.space.xs),
+    horizontalArrangement = Arrangement.spacedBy(Marquee.space.s),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    MqText(
+        StreamChoiceCopy.largerFoot(count, overBytes),
+        Modifier.weight(1f),
+        role = TextRole.Callout,
+        color = Marquee.colors.muted,
+    )
+    SecondaryButton(StreamChoiceCopy.LARGER_SHOW, onShow, Modifier.testTag(LARGER_SHOW_TAG))
+}
+
+/** The size filter's Show them, for tests. */
+const val LARGER_SHOW_TAG = "larger-show"
 
 /** A section's heading: plain, no outline (design/DECISION.md, Lines). */
 @Composable

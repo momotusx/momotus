@@ -93,7 +93,7 @@ import app.marquee.player.Scrim
 import app.marquee.player.Scrubber
 import app.marquee.player.SkipButton
 import app.marquee.player.Strip
-import app.marquee.player.SubtitleStrip
+import app.marquee.player.SubtitleMenu
 import app.marquee.player.UpNextCard
 import app.marquee.player.ZapControls
 import app.marquee.player.ZapDial
@@ -103,6 +103,7 @@ import app.marquee.player.audioDetail
 import app.marquee.player.clockText
 import app.marquee.player.footScrim
 import app.marquee.player.loadingLines
+import app.marquee.player.menuOpensOn
 import app.marquee.player.nextName
 import app.marquee.player.nextSpeed
 import app.marquee.player.phoneBarFit
@@ -207,9 +208,13 @@ fun PhonePlayer(
     var picker by remember { mutableStateOf(false) }
     var strip by remember { mutableStateOf<Strip?>(null) }
     var style by remember { mutableStateOf(false) }
+    // The subtitle menu's open language (2.2.3), and where the menu sits, which the cues keep left of.
+    var menuOpen by remember { mutableStateOf<String?>(null) }
+    var menuBox by remember { mutableStateOf<Rect?>(null) }
     val closeStrip = {
         strip = null
         style = false
+        menuBox = null
     }
     // The title's logo for the loading screen, loaded once for the play.
     val mark = rememberTitleMark(controller.logo)
@@ -328,7 +333,8 @@ fun PhonePlayer(
             picker && opened != null -> opened = null
             picker -> picker = false
             style -> style = false
-            strip != null -> strip = null
+            strip == Strip.Subtitles && menuOpen != null -> menuOpen = null
+            strip != null -> closeStrip()
             else -> onBack()
         }
     }
@@ -376,15 +382,16 @@ fun PhonePlayer(
     ) {
         // While the controls show, the subtitles sit between them (and an open strip) and the title bar, at the foot
         // as ever.
-        val stripCover = if (strip != null) stripHeight + stripLift() else 0.dp
+        // The subtitle menu is a panel at the side: the lines keep left of it instead ([menuBox]).
+        val stripCover = if (strip == Strip.Audio) stripHeight + stripLift() else 0.dp
         PlayerVideo(
             controller.player,
             Modifier.fillMaxSize(),
             controller.subtitleSize,
             subtitleLift = if (showControls) controlsHeight + stripCover else 0.dp,
             subtitleCeiling = if (showControls) maxOf(titleFoot, transportFoot) else 0.dp,
-            subtitleOver = if (showControls && strip != null) transportTop else 0.dp,
-            subtitleCorner = corner.takeIf { showSkip || showNextCard },
+            subtitleOver = if (showControls && strip == Strip.Audio) transportTop else 0.dp,
+            subtitleCorner = menuBox.takeIf { strip == Strip.Subtitles } ?: corner.takeIf { showSkip || showNextCard },
             addonCues = { controller.addonCues() }.takeIf { controller.addonOn },
             videoRatio = controller.videoRatio,
             secondCues = { controller.secondCues() }.takeIf { controller.secondOn },
@@ -627,7 +634,9 @@ fun PhonePlayer(
                     strip = strip,
                     onStrip = { opening ->
                         style = false
+                        menuBox = null
                         strip = opening.takeUnless { it == strip }
+                        if (strip == Strip.Subtitles) menuOpen = menuOpensOn(controller.text)
                         wake++
                     },
                     onVersions = onVersions,
@@ -657,22 +666,43 @@ fun PhonePlayer(
                     .pointerInput(Unit) { detectTapGestures { wake++ } }
             when (strip) {
                 Strip.Subtitles -> {
-                    SubtitleStrip(
+                    val window =
+                        with(density) {
+                            LocalWindowInfo.current.containerSize.height
+                                .toDp()
+                        }
+                    SubtitleMenu(
                         controller,
+                        opened = menuOpen,
+                        onOpen = {
+                            menuOpen = it
+                            wake++
+                        },
                         style = style,
                         onStyle = {
                             style = it
                             wake++
                         },
-                        onMore = {
+                        onSize = onSubtitleSize,
+                        onPosition = onSubtitlePosition,
+                        onAllOptions = {
                             closeStrip()
                             opened = null
                             picker = true
                         },
-                        onClose = closeStrip,
-                        onSize = onSubtitleSize,
-                        onPosition = onSubtitlePosition,
-                        modifier = Modifier.align(Alignment.BottomEnd).then(placed),
+                        onSecondLine =
+                            {
+                                closeStrip()
+                                opened = null
+                                controller.secondTab = true
+                                picker = true
+                            }.takeIf { controller.secondOffered },
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .then(placed)
+                                .onGloballyPositioned { menuBox = it.boundsInRoot() },
+                        maxHeight = window - controlsHeight - stripLift() - cardLift - MENU_TOP,
                     )
                 }
 
@@ -1056,6 +1086,9 @@ private fun Transport(
 
 /** Between the pills of a group (the pick's 6 px on a phone frame). */
 private val PILL_GAP = 6.dp
+
+/** The subtitle menu's least room over it, to the screen's top (the design's 14 points). */
+private val MENU_TOP = 14.dp
 
 /** Between the groups, the clocks and the position bar of the row. */
 private val ROW_GAP = 8.dp

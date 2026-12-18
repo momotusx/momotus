@@ -79,18 +79,6 @@ class PlayerBarRulesTest {
     }
 
     @Test
-    fun `a remote enters the strip on the checked chip, else on Off, even for a track with no language`() {
-        val english = TrackChoice("e", "English", section = "English", language = "en")
-        val off = listOf(TrackChoice(TRACK_OFF, "Off", selected = true), english)
-        assertTrue(offIsEntry(off, stripLanguages(off, 3)))
-        val on = listOf(TrackChoice(TRACK_OFF, "Off"), english.copy(selected = true))
-        assertTrue(!offIsEntry(on, stripLanguages(on, 3)))
-        // Captions in the video that name no language: no chip holds them, so Off is the way in.
-        val captions = listOf(TrackChoice(TRACK_OFF, "Off"), english, TrackChoice("0:0", "CC", selected = true))
-        assertTrue(offIsEntry(captions, stripLanguages(captions, 3)))
-    }
-
-    @Test
     fun `a TV side counts the widest value a pill can show and its busy mark`() {
         // Value 300 wide on a TV pill, drawn up to 300 (twice the phone's cap), plus the spinner and its gap.
         val widths =
