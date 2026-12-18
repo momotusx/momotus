@@ -14,12 +14,16 @@ import { debridAccounts } from "../core/debrid";
 import type { Prefs } from "../core/generated/Prefs";
 import type { StreamConditions } from "../core/generated/StreamConditions";
 import { form } from "../form";
+import { bytes } from "../lib/format";
 import { anyLearned, choiceWords, conditionsLine, learnedRows, screenClass, speedFor } from "../lib/words";
 import { Choice } from "./settings";
 import "./browse.css";
 import "./settings.css";
+import "./onboarding.css";
 
 const w = choiceWords.settings;
+/** S2's help line: the cap in use, or Any size's line. */
+export const hideHelp = (cap: number | null) => (cap === null ? w.size.hideLarger.anySize : w.size.hideLarger.help.replace("{size}", bytes(cap)));
 const labelled = <T,>(choices: { label: string; value: T }[]) => choices.map((c) => ({ value: c.value, label: c.label }));
 
 export default function StreamChoice() {
@@ -97,6 +101,25 @@ export default function StreamChoice() {
                 isOn={(v) => s().sizeLimitBytes === v}
                 onPick={(v) => patch({ sizeLimitBytes: v, sizeChosen: true })}
               />
+              {/* S2 (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.7): the switch under File size names the cap that
+                  hides (StreamPrefs.hideOverBytes, the core's one resolver); at Any size nothing is left out, so it dims. */}
+              <button
+                class="drow hide-larger"
+                role="switch"
+                aria-checked={s().hideLarger}
+                aria-disabled={s().hideOverBytes === null || undefined}
+                aria-describedby="hide-larger-help"
+                data-f="choice:hide-larger"
+                onClick={() => s().hideOverBytes !== null && void patch({ hideLarger: !s().hideLarger })}
+              >
+                <span class="dtext">
+                  <b>{w.size.hideLarger.label}</b>
+                  <small id="hide-larger-help">{hideHelp(s().hideOverBytes)}</small>
+                </span>
+                <span class="switch" aria-hidden="true">
+                  <i />
+                </span>
+              </button>
               <Choice<number>
                 label={w.seeders.label}
                 help={w.seeders.help}
