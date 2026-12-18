@@ -269,10 +269,8 @@ struct VersionsPanel: View {
     /// The size filter's foot: how many it left out and over what size, and Show them; Hide them while they are listed.
     private func footBar(_ foot: Rules.Foot) -> some View {
         HStack(spacing: 12) {
-            if let line = foot.line {
-                Glyph(foot.lists ? "eye-off" : "eye", size: 18).foregroundStyle(Theme.Palette.muted).accessibilityHidden(true)
-                Text(line).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted).lineLimit(2)
-            }
+            Glyph(foot.lists ? "eye-off" : "eye", size: 18).foregroundStyle(Theme.Palette.muted).accessibilityHidden(true)
+            Text(foot.line).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted).lineLimit(2)
             Spacer(minLength: 8)
             largerButton(lists: foot.lists)
         }
@@ -357,11 +355,9 @@ struct LargerFoot: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if let line = foot.line {
-                Glyph(foot.lists ? "eye-off" : "eye", size: 18).foregroundStyle(Theme.Palette.muted).accessibilityHidden(true)
-                Text(line).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Glyph(foot.lists ? "eye-off" : "eye", size: 18).foregroundStyle(Theme.Palette.muted).accessibilityHidden(true)
+            Text(foot.line).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             let words = StreamChoice.words.page.larger
             Button(foot.lists ? words.show : words.hide) { showLarger(foot.lists) }.buttonStyle(ChipStyle(selected: false))
