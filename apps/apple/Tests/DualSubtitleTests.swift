@@ -128,9 +128,9 @@ private func source(_ name: String) throws -> String {
 
 /// DP3: VoiceOver reads the first line only; two languages read in a row are noise.
 @Test func theSecondLineIsHiddenFromVoiceOver() throws {
-    let block = try body(of: "private struct SubtitleBlock: View", in: try source("PlayerScreen.swift"))
-    #expect(block.contains("SubtitleLine(text: second, style: style, size: size, scale: scale, boxed: !oneBox)\n                    .accessibilityHidden(true)"))
-    #expect(block.contains("SubtitleLine(text: first, style: style, size: size, boxed: !oneBox)\n                    .accessibilityHidden(firstHidden)"))
+    let block = try body(of: "struct SubtitleBlock: View", in: try source("PlayerScreen.swift"))
+    #expect(block.contains("line(second, style: style, points: points * scale, drawn: drawn)\n                    .accessibilityHidden(true)"))
+    #expect(block.contains("line(first, style: style, points: points, drawn: drawn)\n                    .accessibilityHidden(firstHidden)"))
     #expect(try source("PlayerScreen.swift").contains("oneBox: model.subtitleLayout == .oneBox, firstHidden: model.subtitle == nil)"))
 }
 
@@ -138,8 +138,8 @@ private func source(_ name: String) throws -> String {
 @Test func stackedIsOneBlockWithTheSecondAtEightyFivePercent() throws {
     #expect(PlayerLayout.secondScale == 0.85)
     let screen = try source("PlayerScreen.swift")
-    let block = try body(of: "private struct SubtitleBlock: View", in: screen)
-    #expect(block.contains("VStack(spacing: SubtitleLine.points(style, size) * 0.25 * unit) {\n            if let second {"))
+    let block = try body(of: "struct SubtitleBlock: View", in: screen)
+    #expect(block.contains("VStack(spacing: points * 0.25) {\n            if let second {"))
     #expect(block.contains("var scale = PlayerLayout.secondScale"))
     #expect(screen.contains("first: first, second: split ? nil : second, size: model.subtitleSize,"))
     #expect(screen.contains(".onGeometryChange(for: CGFloat.self) { $0.size.height } action: { subtitleBox = $0 }\n                    .scaleEffect(place.scale, anchor: .bottom)"))
@@ -178,8 +178,10 @@ private func source(_ name: String) throws -> String {
     #expect(CaptionStyle.oneBoxUsesWindow(windowOpacity: 0.6))
     #expect(!CaptionStyle.oneBoxUsesWindow(windowOpacity: 0))
     let screen = try source("PlayerScreen.swift")
-    let block = try body(of: "private struct SubtitleBlock: View", in: screen)
-    #expect(block.contains(".modifier(CaptionBox(on: oneBox, style: style, fill: style.oneBoxFill))"))
+    let block = try body(of: "struct SubtitleBlock: View", in: screen)
+    #expect(block.contains(".modifier(CaptionBox(on: oneBox && !drawn, style: style, fill: style.oneBoxFill))"))
+    // A look draws its own one box (plans/2026-12-18-subtitle-menu-versions-panel.md 2.1).
+    #expect(block.contains(".modifier(LookOneBox(on: oneBox && drawn, look: look, points: points))"))
     let line = try body(of: "private struct SubtitleLine: View", in: screen)
     #expect(line.contains(".background(boxed ? style.highlight : .clear)"))
     #expect(line.contains(".modifier(CaptionBox(on: boxed, style: style, fill: style.window))"))

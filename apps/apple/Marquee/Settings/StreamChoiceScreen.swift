@@ -57,7 +57,11 @@ struct StreamChoiceScreen: View {
     @ViewBuilder private func rows(_ p: Prefs) -> some View {
         let s = p.streams
         ChoiceRow(label: w.size.label, items: w.size.choices.map { ($0.value, $0.label) },
-                  isOn: { $0 == s.sizeLimitBytes }, focus: $focus, id: "size") { patch(["sizeLimitBytes": $0.map { $0 as any Sendable } ?? NSNull(), "sizeChosen": true]) }
+                  isOn: { $0 == s.sizeLimitBytes }, focus: $focus, id: "size") {
+            patch(["sizeLimitBytes": $0.map { $0 as any Sendable } ?? NSNull(), "sizeChosen": true])
+        } more: {
+            hideLarger(s)
+        }
         divider
         ChoiceRow(label: w.seeders.label, help: w.seeders.help, items: w.seeders.choices.compactMap { c in c.value.map { ($0, c.label) } },
                   isOn: { $0 == s.minSeeders }, focus: $focus, id: "seeders") { patch(["minSeeders": $0]) }
@@ -81,6 +85,26 @@ struct StreamChoiceScreen: View {
         }
         divider
         device
+    }
+
+    /// The switch under File size (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.7, design S2): on by default,
+    /// it leaves versions over the cap out of every list; the help names the cap in use, and at Any size the switch
+    /// waits, dimmed, with the reason.
+    private func hideLarger(_ s: StreamPrefs) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(w.size.hideLarger.label, isOn: Binding(get: { s.hideLarger ?? true }, set: { patch(["hideLarger": $0]) }))
+                .textFont(Theme.type.body, weight: .semibold, relativeTo: .body)
+                .foregroundStyle(Theme.Palette.text)
+                .tint(Theme.Palette.switchOn)
+                .frame(minHeight: Theme.minTarget)
+                .disabled(s.hideOverBytes == nil)
+                .focused($focus, equals: "hideLarger")
+            Text(StreamChoice.hideLargerHelp(s.hideOverBytes))
+                .textFont(Theme.type.callout, relativeTo: .callout)
+                .foregroundStyle(Theme.Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 4)
     }
 
     /// What the picks taught, each with Undo, then Forget.
