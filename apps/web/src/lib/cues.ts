@@ -37,13 +37,16 @@ export type CueRects = {
   /** The profile's position (Prefs.subtitlePosition, 5 to 25): the foot's height over the picture's foot, a percent
    * of the picture's height; 8, the default, is FOOT. */
   position?: number;
+  /** The Black band look (lib/looks.ts): the lines go into the lower black band of a landscape screen when it holds
+   * them, while the controls are hidden. */
+  band?: boolean;
 };
 
 /** The lines' box: its top or its foot as px from the element's top or foot, and whether it draws at 85%. With
  * the controls hidden the foot sits `position` percent of the picture over its foot, never under the 5% line; with
  * them up it is today's lift (8 px over the scrubber and the open strip) raised by the position's share over 8, so a
  * change shows live. The band of an upright screen ignores the position (plans/player-bar.md D7). */
-export function cuePlace({ box, video, bar, scrubber, transport, strip, up, lines, position = FOOT * 100 }: CueRects): { at: { top?: number; bottom?: number }; shrink: boolean } {
+export function cuePlace({ box, video, bar, scrubber, transport, strip, up, lines, position = FOOT * 100, band: intoBand = false }: CueRects): { at: { top?: number; bottom?: number }; shrink: boolean } {
   // The picture inside the element (object-fit: contain).
   const scale = video.width && video.height ? Math.min(box.width / video.width, box.height / video.height) : 0;
   const picture = scale ? video.height * scale : box.height;
@@ -54,6 +57,8 @@ export function cuePlace({ box, video, bar, scrubber, transport, strip, up, line
   // next does not would jump between the bar and the picture. An open strip (wrapped, it reaches up over the band) is
   // a wall as the bar is: the lines hang over it instead of under the picture where its chips are.
   if (box.height > box.width && band > 0 && Math.min(bar?.top ?? box.bottom, strip?.top ?? box.bottom, safe) - pictureFoot >= lines + 10) return { at: { top: pictureFoot - box.top + 10 }, shrink: false };
+  // Centred in the band, 1% of the screen clear of its edges (the design page's A9).
+  if (intoBand && !up && box.width >= box.height && band - lines >= box.height * 0.02) return { at: { bottom: (band - lines) / 2 }, shrink: false };
   const share = position / 100;
   let foot: number;
   if (up && (scrubber || strip)) {

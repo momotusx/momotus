@@ -278,12 +278,13 @@ test("TV W9: Versions from the player's bar opens over the paused play, and Back
   await expect.poll(playing, { timeout: 30_000 }).toBe(true);
   await page.locator('[data-f="player:versionsact"]').focus();
   await page.keyboard.press("Enter");
-  // It left the player for the Versions page, and Back started the play again from its loading card.
+  // The versions panel over the paused play, the focus on the playing row; Back plays on.
   await expect(page).toHaveURL(/\/play\/.*[?&]versions/);
-  await expect(page.locator(".vlayer")).toBeVisible();
+  await expect(page.locator(".vpanel")).toBeVisible();
+  await expect.poll(() => focused(page)).toMatch(/^v:/);
   expect(await playing()).toBe(false);
   await page.keyboard.press("Escape");
-  await expect(page.locator(".vlayer")).toHaveCount(0);
+  await expect(page.locator(".vpanel")).toHaveCount(0);
   await expect(page).not.toHaveURL(/versions/);
   await expect.poll(playing, { timeout: 10_000 }).toBe(true);
   // The focus is back on the bar's Versions, which opened it.

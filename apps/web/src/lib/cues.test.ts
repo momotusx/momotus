@@ -233,3 +233,17 @@ test("Split on an upright phone takes the band over the picture when it holds th
   const lower = { ...phone, top: 50, bottom: 894 };
   expect(cueTop({ box: lower, video: { width: 1920, height: 1080 }, up: false, lines: one, signs: [] })).toBeCloseTo(pictureTop - one - 10, 5);
 });
+
+test("Black band: one line centred in a wide film's lower band while the controls hide; in the picture when they show or the band is too thin", () => {
+  // 138.5 px band, one 44 px line: 47.25 px clear under and over it.
+  const one = 44 * 1.25;
+  const lines = drawn({ box: tv, video: wide, up: false, lines: one, band: true });
+  expect(lines.top).toBeGreaterThanOrEqual(wideFoot);
+  expect(1080 - lines.bottom).toBeCloseTo((1080 - wideFoot - one) / 2, 5);
+  // The controls up: the usual lift over the scrubber.
+  expect(drawn({ box: tv, video: wide, scrubber: { top: 900, bottom: 910 }, up: true, lines: one, band: true }).bottom).toBeLessThanOrEqual(892);
+  // A 16:9 picture leaves no band: the 8% foot.
+  expect(drawn({ box: tv, video: { width: 1920, height: 1080 }, up: false, lines: one, band: true }).bottom).toBeCloseTo(1080 - 1080 * FOOT, 5);
+  // Another look never goes into the band.
+  expect(drawn({ box: tv, video: wide, up: false, lines: one }).bottom).toBeCloseTo(wideFoot - wideHeight * FOOT, 5);
+});

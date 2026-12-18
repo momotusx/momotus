@@ -139,13 +139,14 @@ test("phone: the player's Audio, Speed and the subtitle sheet's search field rea
   // QA r3 measured the drawn box of Back (44 x 44), which the reach test above does not see.
   const back = await page.locator('[data-f="player:leave"]').boundingBox();
   expect.soft([back?.width, back?.height]).toEqual([48, 48]);
-  // The strip along the foot (plans/subtitle-strip.md 2): its chips, All languages, the timing stepper, Style, Close and
-  // the file cards, then All languages opens the sheet.
+  // The menu over Subtitles (plans/2026-12-18-subtitle-menu-versions-panel.md 2.2): the field, Off, the languages and
+  // the open one's files, the timing stepper, Style, Second line, All subtitle options and Close, then All subtitle
+  // options opens the sheet.
   await page.locator('[data-f="player:subs"]').tap();
-  await expect(page.locator(".sstrip")).toBeVisible();
+  await expect(page.locator(".smenu")).toBeVisible();
   expectReach(
-    "subtitle strip",
-    await reaches(page, '.sstrip [data-f^="strip:sub:"], [data-f="strip:all"], .sstrip .sub-step, .sstrip .sub-val, [data-f="strip:style"], [data-f="strip:close"], .sstrip .sscard', 12),
+    "subtitle menu",
+    await reaches(page, '.smenu [data-f^="menu:"], .smenu .sub-step, .smenu .sub-val, [data-f="strip:style"], [data-f="strip:all"], [data-f="strip:close"]', 12),
   );
   await page.locator('[data-f="strip:all"]').tap();
   await expect(page.locator('[data-f="sub:search"]')).toBeVisible();

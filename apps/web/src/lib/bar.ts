@@ -1,12 +1,11 @@
 /** The player bar's rules (plans/player-bar.md), kept apart from the screen so each can be tested: when the quick
- * shift and Next show (D4, D14), which languages the subtitle strip offers (D5), how the row fits a narrow window or
+ * shift and Next show (D4, D14), how the row fits a narrow window or
  * phone (D16, D17), the Position steps (D7) and the shift's spoken words (D12, section 8). */
 
 import type { NextEpisode } from "../core/generated/NextEpisode";
 import type { SubtitleTrack } from "../core/generated/SubtitleTrack";
 import type { Form } from "../form";
 import { delayAmount, delayText } from "./delay";
-import { type PickerLanguage, sameLanguage } from "./subtitles";
 import { choiceWords } from "./words";
 
 export const barWords = choiceWords.player.bar;
@@ -19,21 +18,6 @@ export const shiftShown = (on: string | null | undefined, tracks: SubtitleTrack[
 
 /** D14: Next shows only when the core names the next episode (the same `next` the Up Next card plays). */
 export const nextShown = (next: NextEpisode | null | undefined): next is NextEpisode => !!next;
-
-/** D5: how many languages the strip lists before All languages. */
-export const chipCap = (form: Form) => (form === "phone" ? 3 : 5);
-
-/** D5: the strip's languages after Off: the one on now, then the profile's subtitle languages that have tracks (in
- * the profile's order), then the core's order; at most `cap`. They come from the picker's own list, so offline and
- * while the list grows they show what it shows. */
-export function stripLanguages<L extends Pick<PickerLanguage, "language">>(languages: L[], on: string | null, profile: string[], cap: number): L[] {
-  const out: L[] = [];
-  const add = (l: L | undefined) => l && !out.includes(l) && out.push(l);
-  add(languages.find((l) => l.language === on));
-  for (const p of profile) add(languages.find((l) => sameLanguage(l.language, p)));
-  for (const l of languages) add(l);
-  return out.slice(0, cap);
-}
 
 /** How the bar's row fits (D16): each side's pills keep their words while the side fits its column, the shift's
  * words turn to chevrons when the right side still overflows, and a side that still overflows puts the right

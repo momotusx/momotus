@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SubtitleTrack } from "../core/generated/SubtitleTrack";
-import { barWords, chipCap, desktopFit, MIN_SCRUBBER, nextShown, phoneFit, positionStep, positionText, shiftName, shiftSaid, shiftShown, stripLanguages } from "./bar";
+import { barWords, desktopFit, MIN_SCRUBBER, nextShown, phoneFit, positionStep, positionText, shiftName, shiftSaid, shiftShown } from "./bar";
 import { fileCount, fileView } from "./subtitles";
 
 const track = (url: string, language = "en") => ({ url, lang: language, language, languageName: language }) as unknown as SubtitleTrack;
@@ -22,21 +22,6 @@ test("D14: Next only when the core names the next episode", () => {
   expect(nextShown(null)).toBe(false);
   expect(nextShown(undefined)).toBe(false);
   expect(nextShown({ videoId: "tt1:1:2", title: "Two", season: 1, episode: 2, thumbnail: null })).toBe(true);
-});
-
-test("D5: Off aside, the language on, then the profile's with tracks, then the core's order, capped", () => {
-  const langs = ["en", "tr", "de", "es", "fr", "it", "pt"].map((language) => ({ language }));
-  const order = (on: string | null, profile: string[], cap = 5) => stripLanguages(langs, on, profile, cap).map((l) => l.language);
-  expect(order(null, [])).toEqual(["en", "tr", "de", "es", "fr"]);
-  // The profile names languages as addons do ("ger"); one with no tracks here ("ja") is skipped.
-  expect(order(null, ["ger", "ja", "por"])).toEqual(["de", "pt", "en", "tr", "es"]);
-  // The one on now leads, once.
-  expect(order("it", ["ger", "ita"])).toEqual(["it", "de", "en", "tr", "es"]);
-  expect(order("it", ["ger"], chipCap("phone"))).toEqual(["it", "de", "en"]);
-  expect(chipCap("desktop")).toBe(5);
-  expect(chipCap("tv")).toBe(5);
-  // Fewer than the cap: all of them.
-  expect(stripLanguages([{ language: "en" }], null, [], 5)).toHaveLength(1);
 });
 
 test("D16: words while a side fits, then icons per side, then the shift's chevrons, then two rows", () => {
