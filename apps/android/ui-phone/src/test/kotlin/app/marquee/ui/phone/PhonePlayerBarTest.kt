@@ -1,7 +1,12 @@
 package app.marquee.ui.phone
 
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -16,6 +21,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.media3.ui.SubtitleView
+import app.marquee.core.client.saveShot
 import app.marquee.core.model.NextEpisode
 import app.marquee.core.model.Segment
 import app.marquee.core.model.SegmentKind
@@ -31,6 +38,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -196,6 +204,70 @@ class PhonePlayerBarTest {
         assertTrue(box.left >= root.left && box.right <= root.right && box.top >= root.top, "$box in $root")
         assertTrue(box.bottom <= bar.top, "the menu covers the bar: $box, $bar")
         compose.onNodeWithText("All subtitle options").assertExists()
+    }
+
+    /** Where the subtitle view sits in the window: its lines are drawn inside it. */
+    private fun subtitleView(): Rect {
+        fun find(view: View): SubtitleView? =
+            view as? SubtitleView ?: (view as? ViewGroup)?.let { group ->
+                (0 until group.childCount).firstNotNullOfOrNull { find(group.getChildAt(it)) }
+            }
+        val view = requireNotNull(find(compose.activity.window.decorView)) { "no subtitle view" }
+        val at = IntArray(2).also(view::getLocationInWindow)
+        return Rect(at[0].toFloat(), at[1].toFloat(), (at[0] + view.width).toFloat(), (at[1] + view.height).toFloat())
+    }
+
+    /** English's file on, its language open, Style open, and a line on screen. */
+    private fun menuWithStyle() {
+        openMenu()
+        compose.onNodeWithContentDescription("English, 1 file").performClick()
+        compose.onNodeWithContentDescription("CAKES, WEB 1080p", substring = true).performClick()
+        compose.waitUntil(5_000) { controller.subtitleOn }
+        compose.onNodeWithText("Style").performClick()
+        compose.runOnIdle { play.player.say("You're a fool for traveling alone\nso completely unprepared") }
+        compose.waitForIdle()
+        compose.onNodeWithText("Size").assertExists()
+    }
+
+    /** Sideways (844 by 390), saved for the eye (android-shots): the menu at the right over the bar. */
+    @Test
+    @Config(qualifiers = "w844dp-h390dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `sideways the menu keeps to the right, the picture behind it at full size`() {
+        playing()
+        menuWithStyle()
+        val root = compose.onRoot().fetchSemanticsNode().boundsInWindow
+        val menu = compose.onNode(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNode().boundsInWindow
+        assertTrue(menu.center.x > root.center.x, "the menu $menu is not at the right of $root")
+        assertEquals(root.height, subtitleView().height, 1f)
+        saveShot(compose.onRoot().captureToImage().asAndroidBitmap(), "menu-phone-844x390")
+    }
+
+    /**
+     * Upright (2.2): the menu is a sheet across the foot, at most half the screen, and the picture moves above it, so
+     * the line stays in sight while Style is open. Saved for the eye (android-shots).
+     */
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `upright the menu is a sheet over the lower half at most, the picture and its line above it`() {
+        playing()
+        menuWithStyle()
+        val root = compose.onRoot().fetchSemanticsNode().boundsInWindow
+        val menu = compose.onNode(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNode().boundsInWindow
+        val density = compose.activity.resources.displayMetrics.density
+        assertTrue(menu.height <= root.height / 2, "the sheet $menu is over half of $root")
+        assertTrue(menu.width >= root.width - 24 * density, "the sheet $menu does not span $root")
+        assertTrue(menu.bottom >= root.bottom - 24 * density, "the sheet $menu is not at the foot of $root")
+        val picture = subtitleView()
+        assertTrue(picture.bottom <= menu.top + 1, "the picture $picture reaches under the sheet $menu")
+        assertTrue(picture.top <= root.top + 1, "the picture $picture is not at the top")
+        saveShot(compose.onRoot().captureToImage().asAndroidBitmap(), "menu-phone-390x844")
+        // A tap on the picture closes the sheet, and the picture fills the screen again.
+        compose.onRoot().performTouchInput { click(Offset(centerX, height * 0.2f)) }
+        compose.waitForIdle()
+        assertTrue(!menu(), "the sheet stayed")
+        assertEquals(root.height, subtitleView().height, 1f)
     }
 
     @Test
