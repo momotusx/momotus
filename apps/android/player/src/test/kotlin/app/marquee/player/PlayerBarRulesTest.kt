@@ -101,18 +101,22 @@ class PlayerBarRulesTest {
 
     /** The relative luminance of an sRGB grey [value] 0 to 255. */
     @Test
-    fun `the strips take Off, Still searching and Choose a version from the shared words`() {
+    fun `the menu and the strip take Off, Still looking and Choose a version from the shared words`() {
         // Review 11 of bar-android: the words are player.bar's (StreamChoiceCopyTest holds them to the file), never
         // literals here, so the web and Apple cannot drift.
-        val strip =
-            File("src/main/kotlin/app/marquee/player/PlayerStrip.kt")
+        // The subtitle menu took the subtitle strip's place (2.2): Off and Still looking are its words now.
+        fun code(name: String) =
+            File("src/main/kotlin/app/marquee/player/$name")
                 .readLines()
                 .filterNot { it.trimStart().startsWith("*") || it.trimStart().startsWith("/") }
                 .joinToString("\n")
-        for (literal in listOf("\"Off\"", "\"Still searching\"", "\"Choose a version\"")) {
-            assertTrue(literal !in strip, "$literal is a literal in PlayerStrip.kt")
+        val strip = code("PlayerStrip.kt")
+        val menu = code("SubtitleMenu.kt")
+        for (literal in listOf("\"Off\"", "\"Still looking for subtitles\"", "\"Choose a version\"")) {
+            assertTrue(literal !in strip && literal !in menu, "$literal is a literal")
         }
-        for (word in listOf("Bar.OFF", "Bar.STILL_SEARCHING", "Bar.CHOOSE_VERSION")) assertTrue(word in strip, word)
+        assertTrue("Bar.CHOOSE_VERSION" in strip, "Bar.CHOOSE_VERSION")
+        for (word in listOf("Bar.OFF", "Menu.STILL_LOOKING")) assertTrue(word in menu, word)
     }
 
     private fun luminance(value: Float): Float {
