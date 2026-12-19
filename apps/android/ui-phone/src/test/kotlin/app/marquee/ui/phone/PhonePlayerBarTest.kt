@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.media3.common.text.Cue
 import androidx.media3.ui.SubtitleView
 import app.marquee.core.client.saveShot
 import app.marquee.core.model.NextEpisode
@@ -206,13 +207,25 @@ class PhonePlayerBarTest {
         compose.onNodeWithText("All subtitle options").assertExists()
     }
 
-    /** Where the subtitle view sits in the window: its lines are drawn inside it. */
-    private fun subtitleView(): Rect {
+    private fun findSubtitles(): SubtitleView {
         fun find(view: View): SubtitleView? =
             view as? SubtitleView ?: (view as? ViewGroup)?.let { group ->
                 (0 until group.childCount).firstNotNullOfOrNull { find(group.getChildAt(it)) }
             }
-        val view = requireNotNull(find(compose.activity.window.decorView)) { "no subtitle view" }
+        return requireNotNull(find(compose.activity.window.decorView)) { "no subtitle view" }
+    }
+
+    /** The cues the subtitle view draws now. */
+    @Suppress("UNCHECKED_CAST")
+    private fun drawn(): List<Cue> =
+        SubtitleView::class.java
+            .getDeclaredField("cues")
+            .apply { isAccessible = true }
+            .get(findSubtitles()) as List<Cue>
+
+    /** Where the subtitle view sits in the window: its lines are drawn inside it. */
+    private fun subtitleView(): Rect {
+        val view = findSubtitles()
         val at = IntArray(2).also(view::getLocationInWindow)
         return Rect(at[0].toFloat(), at[1].toFloat(), (at[0] + view.width).toFloat(), (at[1] + view.height).toFloat())
     }
@@ -224,8 +237,11 @@ class PhonePlayerBarTest {
         compose.onNodeWithContentDescription("CAKES, WEB 1080p", substring = true).performClick()
         compose.waitUntil(5_000) { controller.subtitleOn }
         compose.onNodeWithText("Style").performClick()
+        // Past a paused poll of the file's cues, so its line is drawn.
+        compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
         compose.onNodeWithText("Size").assertExists()
+        assertTrue(drawn().isNotEmpty(), "no line on screen")
     }
 
     /** Sideways (844 by 390), saved for the eye (android-shots): the menu at the right over the bar. */

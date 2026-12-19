@@ -327,11 +327,12 @@ class TvPlayerBarKeysTest {
     @Config(qualifiers = "w960dp-h540dp-xhdpi")
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun `the menu sits at the right over the bar, the line left of it`() {
-        // Drawn natively the first focus can land late: the pill is pressed instead of reached by remote.
+        // Drawn natively the first focus can land late: the remote starts once it is on Play.
         playing(focus = false)
-        compose.onNode(hasContentDescription("Subtitles", substring = true) and hasClickAction()).performClick()
-        compose.waitUntil(5_000) { menu() }
-        compose.waitForIdle()
+        compose.waitUntil(10_000) {
+            runCatching { hasContentDescription("Play").matches(focused().fetchSemanticsNode()) }.getOrDefault(false)
+        }
+        openMenu()
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
         val box = compose.onNode(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNode().boundsInRoot
         assertTrue(

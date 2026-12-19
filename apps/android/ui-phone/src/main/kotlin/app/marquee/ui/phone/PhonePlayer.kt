@@ -61,7 +61,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.marquee.core.StreamChoiceCopy
 import app.marquee.core.ZapCopy
@@ -719,15 +718,12 @@ fun PhonePlayer(
                             if (sheet) {
                                 Modifier
                                     .align(Alignment.BottomCenter)
-                                    .zIndex(1f)
                                     .windowInsetsPadding(WindowInsets.displayCutout)
                                     .padding(8.dp)
                                     .fillMaxWidth()
                             } else {
-                                // Over the transport and the title bar where a short screen makes them meet.
                                 Modifier
                                     .align(Alignment.BottomEnd)
-                                    .zIndex(1f)
                                     .then(placed)
                                     .onGloballyPositioned { menuBox = it.boundsInRoot() }
                             },
