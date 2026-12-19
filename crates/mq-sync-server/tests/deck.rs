@@ -365,3 +365,32 @@ async fn the_real_build_answers_from_a_host_that_knows_nothing() {
         (200, Some(u64::from(FACTS_VERSION)))
     );
 }
+
+/// A refresh that came back incomplete keeps the complete facts it would
+/// replace, and is tried again a day later.
+#[tokio::test]
+async fn a_worse_refresh_keeps_the_complete_facts() {
+    let builds = Arc::new(AtomicUsize::new(0));
+    let count = builds.clone();
+    let build = DeckBuild(Arc::new(move |id: DeckId| {
+        let n = count.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move { if n == 0 { found(&id) } else { partial(&id) } })
+    }));
+    let clock = Arc::new(AtomicI64::new(0));
+    let config = Config {
+        deck: Some(PathBuf::new()),
+        deck_build: Some(build),
+        clock_offset_ms: clock.clone(),
+        ..Config::default()
+    };
+    let (base, _) = relay(config, "203.0.113.9").await;
+    assert_eq!(get(&base, "tt0083658").await.2["ratio"], "2.39:1");
+    clock.store(30 * DAY_MS, Ordering::SeqCst);
+    let (status, _, facts) = get(&base, "tt0083658").await;
+    assert_eq!((status, builds.load(Ordering::SeqCst)), (200, 2));
+    assert_eq!(facts["ratio"], "2.39:1");
+    assert_eq!(facts["complete"], true);
+    clock.store(31 * DAY_MS, Ordering::SeqCst);
+    get(&base, "tt0083658").await;
+    assert_eq!(builds.load(Ordering::SeqCst), 3);
+}

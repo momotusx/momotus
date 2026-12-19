@@ -429,15 +429,21 @@ fn long_date(date: &str) -> String {
         month,
         date.get(8..10).and_then(|d| d.parse::<u32>().ok()),
     ) {
-        (10, Some(m @ 1..=12), Some(d)) => format!("{d} {} {}", MONTHS[m - 1], &date[..4]),
+        (10, Some(m @ 1..=12), Some(d)) => match date.get(..4) {
+            Some(y) => format!("{d} {} {y}", MONTHS[m - 1]),
+            None => date.to_owned(),
+        },
         _ => date.to_owned(),
     }
 }
 
 /// `2026-01-15` or `2026-01` as "January 2026".
 fn month_year(date: &str) -> String {
-    match date.get(5..7).and_then(|m| m.parse::<usize>().ok()) {
-        Some(m @ 1..=12) => format!("{} {}", MONTHS[m - 1], &date[..4]),
+    match (
+        date.get(5..7).and_then(|m| m.parse::<usize>().ok()),
+        date.get(..4),
+    ) {
+        (Some(m @ 1..=12), Some(y)) => format!("{} {y}", MONTHS[m - 1]),
         _ => date.to_owned(),
     }
 }
@@ -998,7 +1004,7 @@ fn career_card(career: &Career, year: Option<i32>) -> Option<DeckCard> {
 
 /// Only for a title released in an earlier year.
 fn first_card(p: &Follows, year: Option<i32>) -> Option<DeckCard> {
-    let gap = year? - p.year;
+    let gap = year?.checked_sub(p.year)?;
     if gap <= 0 {
         return None;
     }
@@ -1229,6 +1235,16 @@ mod tests {
 
     fn facts(json: &str) -> TitleFacts {
         serde_json::from_str(json).expect("recorded facts")
+    }
+
+    #[test]
+    fn odd_dates_never_panic() {
+        for date in ["abc\u{e9}12x34", "\u{e9}\u{e9}-01-15", "20", ""] {
+            long_date(date);
+            month_year(date);
+        }
+        assert_eq!(long_date("1982-06-25"), "25 June 1982");
+        assert_eq!(month_year("1982-06"), "June 1982");
     }
 
     fn blade_runner() -> TitleFacts {
