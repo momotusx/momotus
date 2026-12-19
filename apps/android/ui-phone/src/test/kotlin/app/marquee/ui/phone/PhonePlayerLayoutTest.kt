@@ -288,10 +288,10 @@ class PhonePlayerLayoutTest {
 
     /**
      * Pixel walk 2026-11-09 L23: with Style open the lines are read while the viewer tunes them. With the subtitle
-     * menu (2.2) they stay over the transport and keep left of the menu, never under it.
+     * menu (2.2) the transport in the middle gives way to it, and the lines keep left of the menu, never under it.
      */
     @Test
-    fun `with the menu and Style open the lines go over the transport and beside the menu, never under it`() {
+    fun `with the menu and Style open the transport gives way and the lines sit beside the menu, never under it`() {
         playing()
         compose.onNode(hasContentDescription("Subtitles", substring = true) and hasClickAction()).performClick()
         compose.onNodeWithText("Style").performClick()
@@ -299,14 +299,11 @@ class PhonePlayerLayoutTest {
         player.say("You're a fool for traveling alone\nso completely unprepared")
         compose.waitForIdle()
         val shown = cues()
-        val back = bounds("Back 10 seconds")
-        val play = bounds("Pause")
-        val transport = minOf(back.top, play.top) to maxOf(back.bottom, play.bottom)
-        val menu = compose.onNodeWithTag(SUBTITLE_MENU_TAG).fetchSemanticsNode().boundsInRoot
         assertTrue(
-            shown.foot <= transport.first || shown.top >= transport.second,
-            "the lines ${shown.top} to ${shown.foot} meet the transport ${transport.first} to ${transport.second}",
+            compose.onAllNodesWithContentDescription("Pause").fetchSemanticsNodes().isEmpty(),
+            "the transport shows",
         )
+        val menu = compose.onNodeWithTag(SUBTITLE_MENU_TAG).fetchSemanticsNode().boundsInRoot
         assertTrue(
             shown.right <= menu.left || shown.foot <= menu.top,
             "the lines ${shown.left}..${shown.right}, ${shown.top}..${shown.foot} reach the menu $menu",
