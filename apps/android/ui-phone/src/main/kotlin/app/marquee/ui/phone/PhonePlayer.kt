@@ -244,6 +244,8 @@ fun PhonePlayer(
     // gives way to them (2.2, 2.3).
     val sheet = uprightPhone() && !inPip && (strip == Strip.Subtitles || versionsOpen)
     val bar = showControls && !sheet
+    // The transport in the middle gives way to the menu and the panel, which would meet it (as on the web).
+    val transport = bar && strip != Strip.Subtitles && !versionsOpen
     val next = controller.next
     // Cancel on Up Next stops the next episode from starting by itself, for this playback: the end card shows instead.
     var upNextCancelled by remember(controller) { mutableStateOf(false) }
@@ -404,7 +406,12 @@ fun PhonePlayer(
             },
             controller.subtitleSize,
             subtitleLift = if (bar) controlsHeight + stripCover else 0.dp,
-            subtitleCeiling = if (bar) maxOf(titleFoot, transportFoot) else 0.dp,
+            subtitleCeiling =
+                when {
+                    transport -> maxOf(titleFoot, transportFoot)
+                    bar -> titleFoot
+                    else -> 0.dp
+                },
             subtitleOver = if (bar && strip == Strip.Audio) transportTop else 0.dp,
             subtitleCorner =
                 if (sheet) {
@@ -688,6 +695,8 @@ fun PhonePlayer(
                     .padding(start = 16.dp, end = 16.dp, bottom = controlsHeight + stripLift() + cardLift)
                     .onSizeChanged { stripHeight = with(density) { it.height.toDp() } }
                     .pointerInput(Unit) { detectTapGestures { wake++ } }
+            // The menu's foot: the screen's, or over Skip or Up Next when one shows in the corner (D23).
+            val menuFoot = if (cardLift > 0.dp) controlsHeight + stripLift() + cardLift else MENU_TOP
             when (strip) {
                 Strip.Subtitles -> {
                     val window =
@@ -729,16 +738,20 @@ fun PhonePlayer(
                                     .padding(8.dp)
                                     .fillMaxWidth()
                             } else {
+                                // The full height at the right, over Skip or Up Next when one shows; the bar's left
+                                // half stays in sight.
                                 Modifier
                                     .align(Alignment.BottomEnd)
-                                    .then(placed)
+                                    .windowInsetsPadding(WindowInsets.displayCutout)
+                                    .padding(end = 16.dp, bottom = menuFoot)
+                                    .pointerInput(Unit) { detectTapGestures { wake++ } }
                                     .onGloballyPositioned { menuBox = it.boundsInRoot() }
                             },
                         maxHeight =
                             if (sheet) {
                                 window * SHEET_SHARE - 16.dp
                             } else {
-                                window - controlsHeight - stripLift() - cardLift - MENU_TOP
+                                window - menuFoot - MENU_TOP
                             },
                     )
                 }
@@ -760,7 +773,7 @@ fun PhonePlayer(
         // The transport in the middle of the screen, as on the iPhone and the web; the bar and the options
         // keep to the foot.
         AnimatedVisibility(
-            visible = bar,
+            visible = transport,
             modifier = Modifier.align(Alignment.Center),
             enter = fadeIn(),
             exit = fadeOut(),
