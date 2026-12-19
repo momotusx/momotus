@@ -183,7 +183,7 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.entertainment
         ENABLE_HARDENED_RUNTIME: NO
     scheme:
-      testTargets: [MarqueeTests]
+      testTargets: [MarqueeTests, MarqueeShots]
   Marquee-iOS:
     templates: [App]
     platform: iOS
@@ -394,6 +394,22 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.momotus.dev.tests
         GENERATE_INFOPLIST_FILE: YES
+  # The app's own views drawn into PNGs for a look in CI (Shots/ShotTests.swift), hosted by the Mac app so its fonts,
+  # words and still are there. Writes only with MARQUEE_SHOTS_DIR set (apple-test uploads them).
+  MarqueeShots:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Shots
+      - path: Tests/PanelFixtures.swift
+    dependencies:
+      - target: Marquee-macOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.momotus.dev.shots
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Momotus.app/Contents/MacOS/Momotus
+        BUNDLE_LOADER: $(TEST_HOST)
   # The iPhone walk of plans/player-gestures.md 7.2: real touches on the player, which only XCUITest gives a phone.
   # Its own scheme; in no app's scheme, and no app target depends on it. Run only through scripts/walk-ui.sh.
   MarqueeWalkUITests:
