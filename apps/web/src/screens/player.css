@@ -668,7 +668,7 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 /* A phone held upright has no room beside the Back row: the head goes under it, the card's columns stack. */
 @media (orientation: portrait) {
   [data-form="phone"] .ld.deck .ld-body { left: calc(var(--safe-side) + env(safe-area-inset-left)); top: calc(var(--safe-top) + env(safe-area-inset-top) + 60px); }
-  [data-form="phone"] .dk { top: calc(var(--safe-top) + env(safe-area-inset-top) + 150px); bottom: calc(var(--safe-bottom) + env(safe-area-inset-bottom) + 30px); }
+  [data-form="phone"] .dk { top: max(calc(var(--safe-top) + env(safe-area-inset-top) + 150px), calc(var(--safe-top) + env(safe-area-inset-top) + 60px + var(--ld-h, 0px) + 12px)); bottom: calc(var(--safe-bottom) + env(safe-area-inset-bottom) + 30px); }
   [data-form="phone"] .dk-two, [data-form="phone"] .dk-two[data-side] { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }
 /* Until the first frame the loading screen has Back alone (off the TV). */
