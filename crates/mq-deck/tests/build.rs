@@ -175,9 +175,11 @@ async fn blade_runner_gives_the_mock_values() {
     assert_eq!(page.author.as_deref(), Some("Philip K. Dick"));
     let director = &facts.crew[0];
     assert_eq!(director.names, ["Ridley Scott"]);
-    assert!(
-        director.filmography.contains(&"tt0078748".to_owned()),
-        "Alien"
+    // Oldest first: the core keeps this order for the history card.
+    assert_eq!(
+        director.filmography[..3],
+        ["tt0075968", "tt0078748", "tt0083658"],
+        "The Duellists, Alien, Blade Runner"
     );
     assert_eq!(facts.music.as_ref().unwrap().name, "Vangelis");
 }
