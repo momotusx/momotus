@@ -520,7 +520,7 @@ internal fun startsColumn(
     val room = inner - columnInset(tv) * 2 - columnGap(tv) * 4 - w.shared - w.size - w.playing - picture
     // The tone's icon and its gap before the words, as ToneWord draws them.
     val icon = if (tv) 36.dp else 24.dp
-    return (line + icon + 1.dp).coerceAtMost(room).coerceAtLeast(w.starts)
+    return (line + icon + 1.dp).coerceIn(w.starts, w.starts * 1.6f)
 }
 
 /** The fixed columns' widths, by form. */

@@ -207,7 +207,7 @@ fun TvPlayer(
     val showControls = osd && live && !ended && !opening
     // The bar at the foot gives way to the versions panel, as on a phone: under its glass it would meet the panel's
     // foot. The rest of the controls (the title, the focus they hold) stay as they are, for its close.
-    val bar = showControls && !versionsOpen
+    val bar = showControls
     // The loading screen over the paused picture while it waits for data.
     val stalled = stage == Stage.Buffering && controller.picture
     // Choose another version when the core offers it, on the loading screen (20 s into the start) and over a stalled
