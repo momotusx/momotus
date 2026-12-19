@@ -467,8 +467,10 @@ private fun MenuFoot(
         ) {
             StyleRow(controller, onSize, onPosition, remember { FocusRequester() })
         }
-        // The chips wrap rather than scroll, so All subtitle options is never cut off at the menu's edge.
+        // On a TV and an upright phone the chips wrap, so All subtitle options is never cut off at the menu's edge;
+        // sideways a phone's menu has no height to spare and they scroll instead (a flow row never wraps in a scroll).
         FlowRow(
+            if (tv || uprightPhone()) Modifier else Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 4.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
