@@ -153,7 +153,7 @@ fun panelRows(
  * this app does not know: then its quality word, split as the core splits it.
  */
 fun rowQuality(row: VersionRow): SectionQuality =
-    row.section.takeIf { it != SectionQuality.Other && it != SectionQuality.Unknown } ?: qualityOf(row.quality)
+    qualityOf(row.quality)
 
 /** The core's split of a quality word. */
 fun qualityOf(quality: String): SectionQuality {
