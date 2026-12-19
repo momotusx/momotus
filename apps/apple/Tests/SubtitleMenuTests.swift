@@ -143,7 +143,7 @@ private let all = TrackPicker.languages([en1, en2, tr1, de1, fr1], file: [])
     #expect(!strip.contains("SubtitleBackground") && !strip.contains("bar.background"))
 }
 
-/// The shots' player (Shots/ShotTests.swift) decodes: the menu tests' five subtitles, the first with its badges.
+/// The shots' player (ShotTests/ShotTests.swift) decodes: the menu tests' five subtitles, the first with its badges.
 @Test func theShotsPlaybackFixtureDecodes() throws {
     let p = try JSONDecoder().decode(PlaybackSnapshot.self, from: Data(PanelFixtures.playback().utf8))
     #expect(p.subtitles.map(\.language) == ["en", "en", "tr", "de", "fr"])
