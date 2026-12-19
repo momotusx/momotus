@@ -7,12 +7,14 @@ enum VersionsPanelRules {
     /// A filter: every version, one quality section ("uhd", "fhd", "hd", "other"), or those a direct link plays.
     enum Filter: Hashable { case all, section(String), direct }
 
-    /// A filter as drawn: its word, its count, and what a screen reader says ("1080p, 4 versions").
+    /// A filter as drawn: its word, its count, and what a screen reader says ("1080p, 4 versions"); dimmed and passed
+    /// over by the focus when it lists nothing and the size filter hid nothing there.
     struct Chip: Hashable {
         let filter: Filter
         let label: String
         let count: Int
         let spoken: String
+        var dimmed = false
     }
 
     /// A keyboard stop: a filter by its place, a row by its place in the filter, or Show them.
@@ -80,18 +82,33 @@ enum VersionsPanelRules {
         }
     }
 
-    /// All, the four quality sections (an empty one too: the size filter can empty it), then Direct links only
-    /// when a direct link plays any; each with its count.
+    /// All, the four quality sections always (as the design's), then Direct links when a direct link plays any or the
+    /// size filter hid one; each with its count. One that lists none is dimmed, unless the size filter emptied it: then
+    /// it opens on why.
     static func filters(_ all: [VersionRow], in s: VersionsSnapshot?) -> [Chip] {
-        let sections = qualities.map { q in chip(.section(q), words.page.sections[q] ?? q, rows(.section(q), all, in: s).count) }
-        let direct = rows(.direct, all, in: s).count
-        return [chip(.all, words.kind.all, all.count)] + sections + (direct > 0 ? [chip(.direct, words.kind.direct, direct)] : [])
+        let sections = qualities.map { q in chip(.section(q), words.page.sections[q] ?? q, rows(.section(q), all, in: s).count, in: s) }
+        let direct = chip(.direct, words.kind.direct, rows(.direct, all, in: s).count, in: s)
+        return [chip(.all, words.kind.all, all.count, in: s)] + sections + (direct.count > 0 || hidden(.direct, s) > 0 ? [direct] : [])
     }
 
-    private static func chip(_ filter: Filter, _ label: String, _ count: Int) -> Chip {
+    private static func chip(_ filter: Filter, _ label: String, _ count: Int, in s: VersionsSnapshot?) -> Chip {
         let spoken = words.kind.a11y.replacingOccurrences(of: "{kind}", with: label)
             .replacingOccurrences(of: "{versions}", with: StreamChoice.counted("versions", count))
-        return Chip(filter: filter, label: label, count: count, spoken: spoken)
+        return Chip(filter: filter, label: label, count: count, spoken: spoken, dimmed: filter != .all && count == 0 && hidden(filter, s) == 0)
+    }
+
+    /// How many the size filter left out of a filter: a section's by its quality, Direct links' those a link plays.
+    static func hidden(_ filter: Filter, _ s: VersionsSnapshot?) -> Int {
+        guard let hidden = s?.largerHidden else { return 0 }
+        let by = hidden.byQuality
+        return switch filter {
+        case .all: hidden.count
+        case .direct: hidden.direct
+        case .section("uhd"): by.uhd
+        case .section("fhd"): by.fhd
+        case .section("hd"): by.hd
+        case .section: by.other
+        }
     }
 
     /// The filter the panel opens on: the playing version's section, or All when the list does not hold it.
@@ -106,12 +123,12 @@ enum VersionsPanelRules {
         return shown.isEmpty ? .filter(filter) : .row(0)
     }
 
-    /// One key: Up and Down by row, Up from the first row to the filter on, Left and Right along the filters, Down past
-    /// the last row to Show them (when the foot shows).
-    static func move(_ from: Stop, _ key: Key, filters: Int, rows: Int, show: Bool, selected: Int) -> Stop {
+    /// One key: Up and Down by row, Up from the first row to the filter on, Left and Right along the filters past the
+    /// dimmed ones, Down past the last row to Show them (when the foot shows).
+    static func move(_ from: Stop, _ key: Key, filters: Int, dimmed: Set<Int> = [], rows: Int, show: Bool, selected: Int) -> Stop {
         switch (from, key) {
-        case (.filter(let i), .left): .filter(max(0, i - 1))
-        case (.filter(let i), .right): .filter(min(filters - 1, i + 1))
+        case (.filter(let i), .left): .filter(stride(from: i - 1, through: 0, by: -1).first { !dimmed.contains($0) } ?? i)
+        case (.filter(let i), .right): .filter((i + 1..<max(filters, i + 1)).first { !dimmed.contains($0) } ?? i)
         case (.filter, .down): rows > 0 ? .row(0) : show ? .show : from
         case (.row(let i), .up): i > 0 ? .row(i - 1) : .filter(selected)
         case (.row(let i), .down): i < rows - 1 ? .row(i + 1) : show ? .show : from
@@ -120,19 +137,23 @@ enum VersionsPanelRules {
         }
     }
 
-    /// A quality section the size filter emptied: "All 3 4K versions are over 10 GB"; nil while it lists any, or
-    /// when the filter hid none of it.
+    /// A quality section or Direct links the size filter emptied: "All 3 4K versions are over 10 GB", "All 3 direct
+    /// link versions are over 10 GB"; nil while it lists any, or when the filter hid none of it.
     static func emptied(_ filter: Filter, shown: Int, _ s: VersionsSnapshot?) -> String? {
-        guard shown == 0, case .section(let quality) = filter, let hidden = s?.largerHidden else { return nil }
-        let by = hidden.byQuality
-        let n = switch quality {
-        case "uhd": by.uhd
-        case "fhd": by.fhd
-        case "hd": by.hd
-        default: by.other
+        guard shown == 0, filter != .all, let overBytes = s?.largerHidden?.overBytes else { return nil }
+        let n = hidden(filter, s)
+        let word: String? = switch filter {
+        case .section(let quality): words.page.sections[quality]
+        case .direct: words.page.by["direct"]
+        case .all: nil
         }
-        guard n > 0 else { return nil }
-        return StreamChoice.pair(words.page.larger.emptied, n, ["quality": words.page.sections[quality], "size": StreamChoice.bytes(hidden.overBytes)])
+        guard n > 0, let word else { return nil }
+        return StreamChoice.pair(words.page.larger.emptied, n, ["quality": lowered(word), "size": StreamChoice.bytes(overBytes)])
+    }
+
+    /// A filter's word inside a line: its first letter in lower case ("other", "direct link"); 4K and 1080p stay.
+    private static func lowered(_ word: String) -> String {
+        word.prefix(1).lowercased() + word.dropFirst()
     }
 
     /// The foot under every versions list: what the size filter left out, with Show them; or, while `showLarger`
