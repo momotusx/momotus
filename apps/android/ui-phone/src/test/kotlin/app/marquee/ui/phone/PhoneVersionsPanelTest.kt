@@ -213,6 +213,9 @@ class PhoneVersionsPanelTest {
         assertEquals(root().bottom, sheet.bottom, 1f)
         assertEquals(root().width, sheet.width, 1f)
         assertEquals(root().height / 2, sheet.height, 2f)
+        // The filters wrap: the last chip whole inside the sheet, with no scrolling.
+        val direct = compose.onNodeWithContentDescription("Direct links", substring = true).fetchSemanticsNode()
+        assertTrue(direct.boundsInRoot.right <= sheet.right, "Direct links ${direct.boundsInRoot} is cut at $sheet")
         saveShot(compose.onRoot().captureToImage().asAndroidBitmap(), "panel-phone-390x844")
         compose.onRoot().performTouchInput { click(Offset(centerX, height * 0.2f)) }
         compose.waitForIdle()

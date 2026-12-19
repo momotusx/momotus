@@ -553,7 +553,10 @@ fun PhonePlayer(
                             icon = Icons.CircleQuestionMark,
                         )
                     }
-                    if (live) RoundButton(Icons.PictureInPicture2, "Picture in picture", onPictureInPicture)
+                    // Not while the subtitle menu is open: on a sideways phone it would sit over the menu's search.
+                    if (live && strip != Strip.Subtitles) {
+                        RoundButton(Icons.PictureInPicture2, "Picture in picture", onPictureInPicture)
+                    }
                 }
             }
         }
