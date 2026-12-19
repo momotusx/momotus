@@ -1242,6 +1242,8 @@ test.describe("the menu shows every control", () => {
 test.describe("versions panel", () => {
   const GB10 = 10 * 1024 ** 3;
   let shown = false;
+  // A live update that lists the same versions: one more Other version over the cap each tick.
+  let tick = 0;
   const list = (s: Json): Json => {
     const first = s?.rows?.[0] ?? s?.recommended;
     if (!first) return s;
@@ -1255,7 +1257,7 @@ test.describe("versions panel", () => {
         { quality: "uhd", keys: uhd.map((r) => r.key) },
         { quality: "hd", keys: [first.key, hd.key] },
       ],
-      largerHidden: shown ? null : { count: 5, overBytes: GB10, byQuality: { uhd: 3, fhd: 0, hd: 0, other: 2 }, direct: 0 },
+      largerHidden: shown ? null : { count: 5 + tick, overBytes: GB10, byQuality: { uhd: 3, fhd: 0, hd: 0, other: 2 + tick }, direct: 0 },
       showingLarger: shown,
     };
   };
@@ -1264,6 +1266,7 @@ test.describe("versions panel", () => {
 
   test("desktop: opens on the playing quality with its row marked; filters with counts; an emptied filter says why; the foot and Show them; closing gives the pill back", async ({ browser }) => {
     shown = false;
+    tick = 0;
     const { page, commands, repush, close } = await open(browser, FILM, "desktop", { viewport: { width: 1440, height: 900 } }, (s) => s, false, list);
     try {
       await page.locator('[data-f="player:versionsact"]').click();
@@ -1334,7 +1337,8 @@ test.describe("versions panel", () => {
 
   test("TV: the focus opens on the playing row; Up to the filters, Left and Right along them and OK switches; Down past the last row reaches Show them; Back closes to the pill", async ({ browser }) => {
     shown = false;
-    const { page, close } = await open(browser, FILM, "tv", { viewport: { width: 1920, height: 1080 } }, (s) => s, false, list);
+    tick = 0;
+    const { page, repush, close } = await open(browser, FILM, "tv", { viewport: { width: 1920, height: 1080 } }, (s) => s, false, list);
     const press = async (...keys: string[]) => {
       for (const k of keys) await page.keyboard.press(k);
     };
@@ -1352,6 +1356,11 @@ test.describe("versions panel", () => {
       await press("ArrowUp");
       expect(await focused(page)).toBe("vpf:hd");
       await expect(page.locator('[data-f="vpf:hd"]')).toHaveAttribute("aria-pressed", "true");
+      // A live update of the same list keeps the focus where it was, on a chip as on a row.
+      tick++;
+      repush("versions");
+      await expect(panel.locator(".vpfoot")).toContainText(`${5 + tick} versions over`);
+      expect(await focused(page)).toBe("vpf:hd");
       await expect(panel.locator(".vprow.playing")).toContainText("SD");
       // Left past 1080p, dimmed with nothing to list.
       await press("ArrowLeft");
@@ -1361,6 +1370,10 @@ test.describe("versions panel", () => {
       await expect(panel.locator(".vprow")).toHaveCount(2);
       await press("ArrowDown");
       await expect.poll(() => focused(page)).toMatch(/^v:.*#4k0$/);
+      tick++;
+      repush("versions");
+      await page.waitForTimeout(400);
+      expect(await focused(page)).toMatch(/^v:.*#4k0$/);
       await press("ArrowDown", "ArrowDown");
       expect(await focused(page)).toBe("larger:panel");
       await press("ArrowUp");
@@ -1376,6 +1389,7 @@ test.describe("versions panel", () => {
   for (const [name, width, height] of [["phone-844", 844, 390], ["phone-390", 390, 844]] as const) {
     test(`${name}: every filter and row a 48 px target, the panel whole on screen`, async ({ browser }) => {
       shown = false;
+      tick = 0;
       const { page, close } = await open(browser, FILM, "phone", { viewport: { width, height }, hasTouch: true, isMobile: true }, (s) => s, false, list);
       try {
         await page.locator('[data-f="player:versionsact"]').tap();
