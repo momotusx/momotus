@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { CREW, EPISODE, RECEPTION, view, WHERE } from "../../e2e/deck-samples";
-import { barShown, cardKey, deckFor, leadLines, mapSizes, ringPath, routePath, sections } from "./deck-rules";
+import { barShown, cardKey, deckFor, labelLeft, leadLines, mapSizes, ringPath, routePath, sections } from "./deck-rules";
 
 test("the deck shows over a start only: never over a stall mid-play, never with no wait", () => {
   const v = view(CREW, 0);
@@ -77,4 +77,11 @@ test("reduced motion: the head's move and the crossfade run on --motion-panel (0
   // The bar's length is the card's own dwell (set inline), never the motion token.
   expect(rule(".dk-bar i")).toContain("animation: dk-time linear both");
   expect(rule(".dk-bar i")).not.toContain("motion-panel");
+});
+
+test("a label that would run past the map's right edge goes left of its dot", () => {
+  const box = { x: 0, y: 0, w: 400, h: 200, land: [], points: [], route: false };
+  const size = { font: 20, dx: 10 };
+  expect(labelLeft(box, 100, "Filmed in Los Angeles", size)).toBe(false);
+  expect(labelLeft(box, 300, "Filmed in Los Angeles", size)).toBe(true);
 });

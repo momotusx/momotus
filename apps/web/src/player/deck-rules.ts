@@ -90,3 +90,9 @@ export function mapSizes(map: DeckMap, phone: boolean) {
   const px = (tv: number, ph: number) => (phone ? ph : tv) * k;
   return { main: px(7, 4), halo: px(14, 8), dot: px(5, 3), font: px(25, 13), dx: px(14, 8), dy: px(12, 7) };
 }
+
+/** Whether a label goes left of its dot: when it would run past the map's right edge (its width guessed from its
+ * length, about 0.6 of the font size a letter). */
+export function labelLeft(map: DeckMap, x: number, label: string, size: { font: number; dx: number }): boolean {
+  return x + size.dx + label.length * size.font * 0.6 > map.x + map.w;
+}

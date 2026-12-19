@@ -564,7 +564,7 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
  * (mark, words, TV's Choose another version) moves to the top left, beside the Back row off the TV; a shade keeps
  * the words at contrast over the backdrop; the core's card shows under the head with a thin bar for its time.
  * Desktop is TV's layout on its scaled canvas; the phone has its own sizes. */
-.ld-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, .3), rgba(0, 0, 0, .55)); opacity: 0; transition: opacity .4s var(--ease); }
+.ld-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, .3), rgba(0, 0, 0, .55)); opacity: 0; transition: opacity var(--motion-panel) var(--ease); }
 .ld.deck .ld-shade { opacity: 1; }
 .ld.deck .ld-body { left: var(--ld-x, var(--safe-side)); top: var(--safe-top); transform: none; padding: 0; grid-template-columns: auto auto; gap: 12px 28px;
   align-items: center; justify-items: start; text-align: left; }
@@ -579,8 +579,9 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="phone"] .ld.deck .ld-body { top: calc(var(--safe-top) + env(safe-area-inset-top)); gap: 2px 14px; }
 [data-form="phone"] .ld.deck .ld-logo { width: min(150px, calc(48px * var(--r, 2))); }
 [data-form="phone"] .ld.deck .ld-name { max-width: 240px; font-size: 24px; }
-.dk { position: absolute; left: var(--safe-side); right: var(--safe-side); top: calc(var(--safe-top) + 190px); bottom: calc(var(--safe-bottom) + 70px); color: var(--text); }
-[data-form="phone"] .dk { left: calc(var(--safe-side) + env(safe-area-inset-left)); right: calc(var(--safe-side) + env(safe-area-inset-right)); top: 70px; bottom: 26px; }
+/* Under the head as it stands (--ld-h, measured): a long name or Choose another version pushes the card down. */
+.dk { position: absolute; left: var(--safe-side); right: var(--safe-side); top: max(calc(var(--safe-top) + 190px), calc(var(--safe-top) + var(--ld-h, 0px) + 32px)); bottom: calc(var(--safe-bottom) + 70px); color: var(--text); }
+[data-form="phone"] .dk { left: calc(var(--safe-side) + env(safe-area-inset-left)); right: calc(var(--safe-side) + env(safe-area-inset-right)); top: max(70px, calc(var(--safe-top) + env(safe-area-inset-top) + var(--ld-h, 0px) + 12px)); bottom: 26px; }
 .dk-card { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; animation: dk-in var(--motion-panel) var(--ease) both; }
 .dk-card.out { animation: dk-out var(--motion-panel) var(--ease) both; }
 @keyframes dk-in { from { opacity: 0; } }
