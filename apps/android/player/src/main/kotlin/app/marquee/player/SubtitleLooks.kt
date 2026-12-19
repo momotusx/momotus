@@ -266,7 +266,8 @@ fun Look.styled(cue: Cue): Cue {
     val styled = SpannableStringBuilder(text)
     spans.forEach { styled.setSpan(it, 0, styled.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE) }
     val built = cue.buildUpon().setText(styled)
-    if (box?.left == true) built.setTextAlignment(Layout.Alignment.ALIGN_NORMAL)
+    // Mono's left edge is for lines at the foot; a line the file placed keeps its own alignment.
+    if (box?.left == true && linesOverFoot(cue) != null) built.setTextAlignment(Layout.Alignment.ALIGN_NORMAL)
     return built.build()
 }
 

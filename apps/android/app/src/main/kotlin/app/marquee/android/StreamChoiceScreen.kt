@@ -24,6 +24,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -102,7 +104,7 @@ fun StreamChoiceScreen(session: CoreSession) {
                             ?.accounts
                             ?.size ?: 0
                     ) > 0
-                Section { Rows(prefs, page, account) }
+                Section { StreamChoiceRows(prefs, page, account) }
             }
         }
     }
@@ -110,7 +112,7 @@ fun StreamChoiceScreen(session: CoreSession) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Rows(
+internal fun StreamChoiceRows(
     prefs: Prefs,
     page: StreamChoiceSettings,
     account: Boolean,
@@ -240,10 +242,15 @@ private fun HideLarger(
     onSet: (Boolean) -> Unit,
 ) {
     val words = StreamChoiceCopy.HideLarger
+    // At Any size there is nothing to leave out: the switch is off for real, said as unavailable.
+    val any = hideOverBytes == null
     SwitchRow(
         on,
-        { onSet(!on) },
-        Modifier.fillMaxWidth().alpha(if (hideOverBytes == null) 0.5f else 1f),
+        { if (!any) onSet(!on) },
+        Modifier
+            .fillMaxWidth()
+            .alpha(if (any) 0.5f else 1f)
+            .then(if (any) Modifier.semantics { disabled() } else Modifier),
         shape = RoundedCornerShape(Marquee.radius.m),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

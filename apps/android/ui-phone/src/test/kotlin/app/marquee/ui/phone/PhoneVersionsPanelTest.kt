@@ -55,6 +55,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.coroutines.CoroutineContext
@@ -190,6 +191,18 @@ class PhoneVersionsPanelTest {
         compose.waitForIdle()
         assertTrue(!open, "the X left the panel open")
         assertEquals(emptyList(), played)
+    }
+
+    @Test
+    fun `its rows are 48 dp at least, the least a finger is given`() {
+        show()
+        val density =
+            RuntimeEnvironment
+                .getApplication()
+                .resources.displayMetrics.density
+        val rows = compose.onAllNodes(hasContentDescription("Shared by", substring = true)).fetchSemanticsNodes()
+        assertTrue(rows.isNotEmpty())
+        for (row in rows) assertTrue(row.boundsInRoot.height >= 48 * density - 1, "a row is ${row.boundsInRoot}")
     }
 
     @Test

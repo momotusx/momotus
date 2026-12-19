@@ -255,6 +255,8 @@ class PhonePlayerBarTest {
         val root = compose.onRoot().fetchSemanticsNode().boundsInWindow
         val menu = compose.onNode(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNode().boundsInWindow
         assertTrue(menu.center.x > root.center.x, "the menu $menu is not at the right of $root")
+        // To the screen's edge: none of the bar's pills under it shows below it.
+        assertEquals(root.bottom, menu.bottom, 1f)
         // Picture in picture gives way, as it would sit over the menu's search.
         assertTrue(
             compose.onAllNodesWithContentDescription("Picture in picture").fetchSemanticsNodes().isEmpty(),
@@ -314,6 +316,61 @@ class PhonePlayerBarTest {
         compose.onNodeWithContentDescription("Search 2 languages").performTextClearance()
         compose.onNodeWithContentDescription("Search 2 languages").performTextInput("xyz")
         compose.onNodeWithText("No language matches").assertExists()
+    }
+
+    @Test
+    fun `Back clears the search first, so the one language it opened closes, then Back closes the menu`() {
+        playing()
+        openMenu()
+        compose.onNodeWithContentDescription("Search 2 languages").performTextInput("türk")
+        compose.onNodeWithContentDescription("Turkish 1", substring = true).assertExists()
+        back()
+        compose.waitForIdle()
+        assertTrue(menu(), "Back closed the menu with a search typed")
+        compose.onNodeWithContentDescription("English, 1 file").assertExists()
+        compose.onNodeWithContentDescription("Turkish 1", substring = true).assertDoesNotExist()
+        back()
+        compose.waitForIdle()
+        assertTrue(!menu(), "the menu stayed")
+    }
+
+    @Test
+    fun `the menu's rows are 48 dp at least, the least a finger is given`() {
+        playing()
+        openMenu()
+        val density = compose.activity.resources.displayMetrics.density
+        for (row in listOf("Off", "English, 1 file", "Turkish, Türkçe, 1 file")) {
+            val height =
+                compose
+                    .onNodeWithContentDescription(row)
+                    .fetchSemanticsNode()
+                    .boundsInRoot.height
+            assertTrue(height >= 48 * density - 1, "$row is ${height / density} dp tall")
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp")
+    fun `upright, a film that ends under the menu gives the picture its full height again`() {
+        playing()
+        openMenu()
+        assertTrue(
+            subtitleView().height < compose
+                .onRoot()
+                .fetchSemanticsNode()
+                .boundsInWindow.height / 2 + 2,
+        )
+        compose.runOnIdle { play.player.finish() }
+        compose.waitUntil(5_000) { controller.stage == PlaybackController.Stage.Ended }
+        compose.waitForIdle()
+        assertEquals(
+            compose
+                .onRoot()
+                .fetchSemanticsNode()
+                .boundsInWindow.height,
+            subtitleView().height,
+            1f,
+        )
     }
 
     @Test
