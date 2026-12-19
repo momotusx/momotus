@@ -125,7 +125,11 @@ private func source(_ path: String) throws -> String {
     #expect(settings.contains("SubtitleLookChooser(selected: p.subtitleLook ?? .standard) { set([\"subtitleLook\": $0.rawValue]) }"))
     #expect(settings.contains("Text(StreamChoice.words.looks.credit).modifier(Note())"))
     let chooser = try source("Settings/SubtitleLookChooser.swift")
-    #expect(chooser.contains("SubtitleBlock(\n                                first: words.sample,"))
+    #expect(chooser.contains("SubtitleBlock(\n                                        first: words.sample,"))
+    // One line in every look (Mono wrapped in the shots): the tile tries smaller sizes before it lets the sample wrap.
+    #expect(chooser.contains("ViewThatFits(in: .horizontal) {\n                                ForEach(SubtitleLooks.previewSteps, id: \\.self) { step in"))
+    #expect(chooser.contains("SubtitleLooks.previewPoints(look, stillHeight: geo.size.height) * step, side: 6)\n                                        .fixedSize(horizontal: true, vertical: false)"))
+    #expect(SubtitleLooks.previewSteps.first == 1 && SubtitleLooks.previewSteps == SubtitleLooks.previewSteps.sorted(by: >))
     // The shared sample is the cue in every tile, the name sits under it, and the one line is said with the name.
     #expect(words.sample == "Just admit it.")
     #expect(chooser.contains("Text(w.name)\n                        .textFont(Theme.type.callout, weight: .semibold"))

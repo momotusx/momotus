@@ -282,11 +282,11 @@ struct VersionsPanel: View {
         .accessibilityHint(VersionAct.play.hint)
     }
 
-    /// The badges that fit whole, the last cut first; the row's spoken label says them all.
+    /// The badges that fit whole, Best pick dropped first, the quality last; the row's spoken label says them all.
     private func badgesThatFit(_ badges: [VersionWords.Badge]) -> some View {
         ViewThatFits(in: .horizontal) {
-            ForEach((1...max(badges.count, 1)).reversed(), id: \.self) { n in
-                BadgeRow(badges: Array(badges.prefix(n))).fixedSize()
+            ForEach(Array(Rules.badgeChoices(badges).enumerated()), id: \.offset) { _, choice in
+                BadgeRow(badges: choice).fixedSize()
             }
         }
     }
