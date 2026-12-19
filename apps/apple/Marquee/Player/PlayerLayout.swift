@@ -1150,12 +1150,13 @@ enum BarRules {
     /// Skip or Up Next appearing closes an open strip (D23): they carry a time-bound action.
     static func strip(_ strip: BarStrip?, skipOrUpNext: Bool) -> BarStrip? { skipOrUpNext ? nil : strip }
 
-    /// Escape or Back on the Mac and iPad (section 6): Versions over the player first (a strip under it is out of
-    /// sight), then the Style row, then the strip, then the player's own.
-    enum Back: Equatable { case closeVersions, closeStyle, closeStrip, player }
-    static func back(strip: BarStrip?, style: Bool, versions: Bool = false) -> Back {
+    /// Escape or Back (section 6): Versions over the player first (a strip under it is out of sight), then the Style
+    /// row, then the strip, then the player's own. The TV's remote has one more step (`hidesControls`, the controls
+    /// shown): they hide before the player leaves, never while a menu is open, which would come back with them.
+    enum Back: Equatable { case closeVersions, closeStyle, closeStrip, hideControls, player }
+    static func back(strip: BarStrip?, style: Bool, versions: Bool = false, hidesControls: Bool = false) -> Back {
         if versions { return .closeVersions }
-        guard strip != nil else { return .player }
+        guard strip != nil else { return hidesControls ? .hideControls : .player }
         return style ? .closeStyle : .closeStrip
     }
 

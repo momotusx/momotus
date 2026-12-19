@@ -38,6 +38,14 @@ enum SubtitleMenuRules {
         return shown[0].language
     }
 
+    /// The search changed: its one result opens; a language it hides closes, and a focus on a row it hid goes to the
+    /// search field, so Back never aims at a row out of sight.
+    static func afterSearch(_ shown: [TrackPicker.Language], query: String, open: String?, focus: Row?) -> (open: String?, focus: Row?) {
+        let open = searchOpens(shown, query: query) ?? (shown.contains { $0.language == open } ? open : nil)
+        guard let focus, !order(shown, open: open, search: true).contains(focus), ![.style, .second, .all].contains(focus) else { return (open, focus) }
+        return (open, .search)
+    }
+
     /// Pressing a language opens it in place, closing the one open; pressing the open one closes it.
     static func toggle(open: String?, _ tag: String) -> String? { open == tag ? nil : tag }
 

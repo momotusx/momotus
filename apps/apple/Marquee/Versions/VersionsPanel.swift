@@ -40,6 +40,9 @@ struct VersionsPanel: View {
     private var shown: [VersionRow] { Rules.rows(selected, all, in: snapshot) }
     private var selectedIndex: Int { chips.firstIndex { $0.filter == selected } ?? 0 }
     private var foot: Rules.Foot? { Rules.foot(snapshot, cap: cap) }
+    /// The filter on emptied by the size filter: why, with the one Show them.
+    private var emptied: String? { Rules.emptied(selected, shown: shown.count, snapshot) }
+    private var showAt: Rules.ShowAt? { Rules.showAt(emptied: emptied, foot: foot) }
 
     static var deviceForm: VersionsPanelRules.Form {
         #if os(tvOS)
@@ -107,7 +110,7 @@ struct VersionsPanel: View {
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     LazyVStack(alignment: .leading, spacing: 2) {
-                        if let line = Rules.emptied(selected, shown: shown.count, snapshot) {
+                        if let line = emptied {
                             emptiedLine(line)
                         } else if let empty = snapshot?.empty, let line = VersionWords.emptyLine(empty.kind) {
                             Text(line).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted)
@@ -308,7 +311,7 @@ struct VersionsPanel: View {
             Glyph(foot.lists ? "eye-off" : "eye", size: 18).foregroundStyle(Theme.Palette.muted).accessibilityHidden(true)
             Text(foot.line).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted).lineLimit(2)
             Spacer(minLength: 8)
-            largerButton(lists: foot.lists)
+            if showAt == .foot { largerButton(lists: foot.lists) }
         }
         .padding(.vertical, form == .phone ? 8 : 16)
         .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.line).frame(height: 1) }
@@ -363,7 +366,7 @@ struct VersionsPanel: View {
     private func key(_ key: Rules.Key) -> KeyPress.Result {
         let from = current ?? Rules.landing(shown, playing: playingKey, filter: selectedIndex)
         setStop(Rules.move(from, key, filters: chips.count, dimmed: Set(chips.indices.filter { chips[$0].dimmed }), rows: shown.count,
-                           show: foot != nil, selected: selectedIndex))
+                           show: showAt != nil, selected: selectedIndex))
         return .handled
     }
 

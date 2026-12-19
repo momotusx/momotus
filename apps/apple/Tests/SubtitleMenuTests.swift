@@ -36,6 +36,19 @@ private let all = TrackPicker.languages([en1, en2, tr1, de1, fr1], file: [])
     #expect(SubtitleMenuRules.searchPrompt(1) == "Search 1 language")
 }
 
+/// A search that hides the open language closes it, and a focus on a row it hid goes to the search field, so
+/// Back never aims at a row out of sight; a language the search keeps stays open, and the foot is always there.
+@Test func aSearchThatHidesTheOpenLanguageClosesIt() {
+    let none = SubtitleMenuRules.afterSearch(SubtitleMenuRules.shown(all, query: "xyz"), query: "xyz", open: "en", focus: .option(1))
+    #expect(none.open == nil && none.focus == .search)
+    let kept = SubtitleMenuRules.afterSearch(SubtitleMenuRules.shown(all, query: "e"), query: "e", open: "en", focus: .option(1))
+    #expect(kept.open == "en" && kept.focus == .option(1))
+    let one = SubtitleMenuRules.afterSearch(SubtitleMenuRules.shown(all, query: "ger"), query: "ger", open: "en", focus: .language("en"))
+    #expect(one.open == "de" && one.focus == .search)
+    let foot = SubtitleMenuRules.afterSearch([], query: "xyz", open: "en", focus: .all)
+    #expect(foot.open == nil && foot.focus == .all)
+}
+
 @Test func aLanguageOpensInPlaceClosingTheOneOpen() {
     #expect(SubtitleMenuRules.toggle(open: nil, "en") == "en")
     #expect(SubtitleMenuRules.toggle(open: "tr", "en") == "en")
@@ -134,7 +147,7 @@ private let all = TrackPicker.languages([en1, en2, tr1, de1, fr1], file: [])
     let pill = try body(of: "private func subtitlesPill(", in: controls)
     #expect(pill.contains(".popover(isPresented: Binding(get: { model.strip == .subtitles }"))
     #expect(pill.contains(".presentationCompactAdaptation(.popover)"))
-    #expect(controls.contains("if model.strip == .subtitles, picker == nil {\n                subtitleMenu"))
+    #expect(wired(controls, "if model.strip == .subtitles, picker == nil { subtitleMenu"))
     #expect(try body(of: "private var tvActions: some View", in: controls).contains("Button { toggle(.subtitles) }"))
     // All subtitle options and Second line open today's full picker on their line.
     #expect(try body(of: "private func allOptions(", in: controls).contains("model.pickerLine = second ? .second : .first"))
@@ -157,9 +170,25 @@ private let all = TrackPicker.languages([en1, en2, tr1, de1, fr1], file: [])
     let menu = try String(contentsOf: player.appending(path: "SubtitleMenuPanel.swift"), encoding: .utf8)
     #expect(menu.contains("private var compact: Bool { maxHeight < 400 }"))
     #expect(menu.contains("if !compact { footRule; footView }"))
-    #expect(menu.contains("if compact {\n                        footRule.padding(.vertical, 6)\n                        footView"))
+    #expect(wired(menu, "if compact { footRule.padding(.vertical, 6) footView"))
     #expect(menu.contains(".frame(width: min(menuWidth, maxWidth))"))
     #expect(menu.contains("HStack(spacing: 8) { name.fixedSize(); Spacer(minLength: 8); marks }"))
     let controls = try String(contentsOf: player.appending(path: "PlayerControls.swift"), encoding: .utf8)
     #expect(controls.contains("maxWidth: windowWidth > 0 ? windowWidth - 2 * Theme.Space.m : .infinity,"))
+}
+
+/// The menu's words, targets and focus: every word the shared words' (2.7), 44 pt targets on iOS (W8), the TV's focus on
+/// the file on once its row is drawn (W5), and the iPhone's full picker opening after the popover went (W3).
+@Test func theMenuSaysSharedWordsAndKeepsItsTargets() throws {
+    let player = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player")
+    let menu = try String(contentsOf: player.appending(path: "SubtitleMenuPanel.swift"), encoding: .utf8)
+    for said in ["\"Timing", "\"Reset\"", "0.1 s\""] { #expect(!menu.contains(said), "\(said) written in code") }
+    #expect(menu.contains("Label(bar.earlier, glyph: \"minus\")") && menu.contains("Label(bar.later, glyph: \"plus\")"))
+    let field = try body(of: "private var searchField: some View", in: menu)
+    #expect(field.contains(".frame(minHeight: Theme.minTarget)"))
+    #expect(field.contains("Glyph(\"x\", size: 13).frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget, alignment: .trailing)"))
+    #expect(menu.contains("Task { @MainActor in focus = landing.row }"))
+    let controls = try String(contentsOf: player.appending(path: "PlayerControls.swift"), encoding: .utf8)
+    #expect(try body(of: "private func allOptions(second: Bool)", in: controls).contains("if Self.phone { afterMenu = .subtitles }"))
+    #expect(controls.contains(".onDisappear(perform: openAfterMenu)"))
 }

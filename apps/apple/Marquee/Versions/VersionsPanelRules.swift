@@ -45,8 +45,8 @@ enum VersionsPanelRules {
         }
     }
 
-    /// Every version the panel lists, in the page's order (an empty state's dimmed rows, the plugins' last); the pick
-    /// first when the rows do not hold it, and marked Best pick wherever it is.
+    /// Every version the panel lists, in the page's order (an empty state's dimmed rows, then the plugins' and the
+    /// Archive's); the pick first when the rows do not hold it, and marked Best pick wherever it is.
     static func rows(_ s: VersionsSnapshot?, held: [String: [String]]? = nil) -> [VersionRow] {
         guard let s else { return [] }
         let pick = s.empty == nil ? s.recommended : nil
@@ -55,6 +55,8 @@ enum VersionsPanelRules {
             if row.key == pick?.key { row.pick = true }
             return row
         }
+        // The size filter counts the Archive's versions too, so Show them can list one under any quality.
+        for row in s.archive?.rows ?? [] where !listed.contains(where: { $0.key == row.key }) { listed.append(row) }
         if var pick, !listed.contains(where: { $0.key == pick.key }) {
             pick.pick = true
             listed.insert(pick, at: 0)
@@ -62,12 +64,15 @@ enum VersionsPanelRules {
         return listed
     }
 
-    /// A row's quality section: the core's when its sections list it, else by its quality as the core sorts them.
+    /// A row's quality section, as the size filter counts it: the row's own (`section`, every source's), else the
+    /// core's sections', else by its quality word as the core splits heights (2160 and up, 1080 and 1440, under
+    /// 1080, none stated).
     static func section(_ row: VersionRow, in s: VersionsSnapshot?) -> String {
+        if let section = row.section { return section }
         if let quality = s?.sections?.first(where: { $0.keys.contains(row.key) })?.quality { return quality }
         switch row.quality {
         case "4K": return "uhd"
-        case "1080p": return "fhd"
+        case "1440p", "1080p": return "fhd"
         case "720p", "SD": return "hd"
         default: return "other"
         }
@@ -173,6 +178,19 @@ enum VersionsPanelRules {
 
         /// What its button sends with `showLarger`: true lists them, false leaves them out again.
         var lists: Bool { if case .hidden = self { true } else { false } }
+    }
+
+    /// Where Show them is: on the emptied line while one shows (the foot keeps its words), else on the foot; one
+    /// button, one keyboard stop.
+    enum ShowAt: Equatable { case emptied, foot }
+    static func showAt(emptied: String?, foot: Foot?) -> ShowAt? {
+        emptied != nil ? .emptied : foot != nil ? .foot : nil
+    }
+
+    /// The player closes: versions it listed over the cap are left out again, so the Versions page and Play under
+    /// it never pick one the viewer only asked to see in the panel.
+    static func leave(_ s: VersionsSnapshot?, showLarger: (Bool) -> Void) {
+        if s?.showingLarger == true { showLarger(false) }
     }
 
     /// The foot: while `showingLarger`, the profile's cap (`streams.hideOverBytes`) and Hide them; else the count and

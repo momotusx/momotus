@@ -2025,6 +2025,8 @@ final class PlayerModel {
 
     /// Saves the position before the view goes away (Back, close).
     func close() {
+        // The title page's Versions outlive the player: Show them from the panel ends with it.
+        VersionsPanelRules.leave(versions?.snapshot) { versions?.showLarger($0) }
         flushDelay()
         report()
         player.pause()

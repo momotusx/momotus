@@ -35,6 +35,8 @@ struct PlayerControls: View {
     var episodes: (() -> Void)?
     /// The subtitle picker over the picture (a sheet on the iPhone): More languages; on tvOS the subtitle and audio pickers.
     @State private var picker: TrackPickerPanel.Kind?
+    /// The iPhone's picker asked for from the subtitle menu: a sheet, which waits for the menu's popover to go.
+    @State private var afterMenu: TrackPickerPanel.Kind?
     /// The real window's width (with `windowHeight`, its turn), for the first pass before the bar is measured.
     var windowWidth: CGFloat = 0
     /// The versions panel is over the player: as it closes the keys go back to the Versions pill.
@@ -228,7 +230,14 @@ struct PlayerControls: View {
     private func allOptions(second: Bool) {
         model.strip = nil
         model.pickerLine = second ? .second : .first
-        withAnimation(Theme.Motion.panel) { picker = .subtitles }
+        // UIKit presents no sheet while a popover is still going: the iPhone's opens once the menu is gone.
+        if Self.phone { afterMenu = .subtitles } else { withAnimation(Theme.Motion.panel) { picker = .subtitles } }
+    }
+
+    private func openAfterMenu() {
+        guard let kind = afterMenu else { return }
+        afterMenu = nil
+        withAnimation(Theme.Motion.panel) { picker = kind }
     }
 
     /// The subtitle menu, its tallest over the bar.
@@ -744,6 +753,7 @@ struct PlayerControls: View {
             subtitleMenu
                 #if os(iOS)
                 .presentationCompactAdaptation(.popover)
+                .onDisappear(perform: openAfterMenu)
                 #endif
         }
         #endif
