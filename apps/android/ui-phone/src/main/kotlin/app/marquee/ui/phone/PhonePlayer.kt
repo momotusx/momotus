@@ -214,6 +214,8 @@ fun PhonePlayer(
     var style by remember { mutableStateOf(false) }
     // The subtitle menu's open language (2.2.3), and where the menu sits, which the cues keep left of.
     var menuOpen by remember { mutableStateOf<String?>(null) }
+    // The menu's search; Back clears it before it closes the open language (2.2.1).
+    var menuQuery by remember { mutableStateOf("") }
     var menuBox by remember { mutableStateOf<Rect?>(null) }
     val closeStrip = {
         strip = null
@@ -238,8 +240,8 @@ fun PhonePlayer(
     val ended = stage == Stage.Ended
     val showControls = osd && live && !ended && !inPip && !opening
     // Upright, the subtitle menu and the versions panel are bottom sheets: the picture moves above them, and the bar
-    // gives way to them (2.2, 2.3).
-    val sheet = uprightPhone() && !inPip && (strip == Strip.Subtitles || versionsOpen)
+    // gives way to them (2.2, 2.3). The menu shows with the controls only: hidden (a hold to speed), no sheet.
+    val sheet = uprightPhone() && !inPip && ((strip == Strip.Subtitles && showControls) || versionsOpen)
     val bar = showControls && !sheet
     // The transport in the middle gives way to the menu and the panel, which would meet it (as on the web).
     val transport = bar && strip != Strip.Subtitles && !versionsOpen
@@ -343,6 +345,7 @@ fun PhonePlayer(
             picker && opened != null -> opened = null
             picker -> picker = false
             style -> style = false
+            strip == Strip.Subtitles && menuQuery.isNotEmpty() -> menuQuery = ""
             strip == Strip.Subtitles && menuOpen != null -> menuOpen = null
             strip != null -> closeStrip()
             else -> onBack()
@@ -663,7 +666,10 @@ fun PhonePlayer(
                         style = false
                         menuBox = null
                         strip = opening.takeUnless { it == strip }
-                        if (strip == Strip.Subtitles) menuOpen = menuOpensOn(controller.text)
+                        if (strip == Strip.Subtitles) {
+                            menuOpen = menuOpensOn(controller.text)
+                            menuQuery = ""
+                        }
                         wake++
                     },
                     onVersions = onVersions,
@@ -691,8 +697,9 @@ fun PhonePlayer(
                     .padding(start = 16.dp, end = 16.dp, bottom = controlsHeight + stripLift() + cardLift)
                     .onSizeChanged { stripHeight = with(density) { it.height.toDp() } }
                     .pointerInput(Unit) { detectTapGestures { wake++ } }
-            // The menu's foot: the screen's, or over Skip or Up Next when one shows in the corner (D23).
-            val menuFoot = if (cardLift > 0.dp) controlsHeight + stripLift() + cardLift else MENU_TOP
+            // The menu's foot: the screen's edge, so the bar's pills under it never show below it; or over Skip or Up
+            // Next when one shows in the corner (D23).
+            val menuFoot = if (cardLift > 0.dp) controlsHeight + stripLift() + cardLift else 0.dp
             when (strip) {
                 Strip.Subtitles -> {
                     val window =
@@ -705,6 +712,11 @@ fun PhonePlayer(
                         opened = menuOpen,
                         onOpen = {
                             menuOpen = it
+                            wake++
+                        },
+                        query = menuQuery,
+                        onQuery = {
+                            menuQuery = it
                             wake++
                         },
                         style = style,

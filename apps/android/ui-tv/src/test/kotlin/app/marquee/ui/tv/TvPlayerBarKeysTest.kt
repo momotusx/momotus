@@ -1,14 +1,25 @@
 package app.marquee.ui.tv
 
 import android.os.SystemClock
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -19,18 +30,21 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import app.marquee.core.client.saveShot
 import app.marquee.core.model.NextEpisode
 import app.marquee.core.model.Segment
 import app.marquee.core.model.SegmentKind
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
+import app.marquee.player.CoveredWhile
 import app.marquee.player.PlaybackController
 import app.marquee.player.SUBTITLE_MENU_TAG
 import org.junit.After
@@ -59,6 +73,10 @@ class TvPlayerBarKeysTest {
 
     /** How often the player was left. */
     private var backs = 0
+
+    /** The screen's versions panel over the player, a focusable stand-in. */
+    private var panelOpen by mutableStateOf(false)
+    private val panelFocus = FocusRequester()
     private val controller get() = play.controller
 
     @After
@@ -66,10 +84,26 @@ class TvPlayerBarKeysTest {
 
     private fun playing(
         focus: Boolean = true,
+        /** The screen's panel covers the film while open, as the app's player screen has it. */
+        covering: Boolean = false,
         /** Set after the core's snapshot, which would replace it. */
         setup: () -> Unit = {},
     ) {
-        compose.setContent { MarqueeTheme(Form.Tv) { TvPlayer(controller, false, {}, {}, { _, _ -> }, { backs++ }) } }
+        compose.setContent {
+            MarqueeTheme(Form.Tv) {
+                TvPlayer(controller, false, {}, {}, { _, _ -> }, { backs++ }, versionsOpen = panelOpen)
+                if (panelOpen) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .focusRequester(panelFocus)
+                            .focusable()
+                            .testTag("panel"),
+                    )
+                }
+                if (covering) CoveredWhile(controller, panelOpen)
+            }
+        }
         play.attach { _, check -> compose.waitUntil(10_000) { check() } }
         compose.runOnIdle { play.player.open() }
         compose.waitUntil(10_000) { controller.stage == PlaybackController.Stage.Playing }
@@ -407,5 +441,48 @@ class TvPlayerBarKeysTest {
         compose.waitForIdle()
         assertTrue(!menu(), "the menu stayed")
         focused().assert(hasContentDescription("Subtitles", substring = true))
+    }
+
+    @Test
+    fun `Back on the file on closes its language with the focus on the language, never on nothing`() {
+        playing()
+        openMenu()
+        focused().assert(hasContentDescription("CAKES, WEB 1080p", substring = true))
+        press(Key.Back)
+        compose.waitForIdle()
+        assertTrue(menu(), "Back closed the menu")
+        focused().assert(hasContentDescription("English, 1 file"))
+        press(Key.DirectionDown)
+        focused().assert(hasContentDescription("Turkish, Türkçe, 1 file"))
+    }
+
+    @Test
+    fun `the controls coming and going under the open versions panel leave its focus where it is`() {
+        playing()
+        compose.runOnIdle { panelOpen = true }
+        compose.waitForIdle()
+        compose.runOnIdle { panelFocus.requestFocus() }
+        compose.onNodeWithTag("panel").assertIsFocused()
+        // Playing, the controls hide after their wait: the focus would go to the page under the panel.
+        compose.runOnIdle { controller.play() }
+        compose.waitUntil(10_000) { controller.stage == PlaybackController.Stage.Playing }
+        compose.mainClock.advanceTimeBy(15_000)
+        compose.waitForIdle()
+        compose.onNodeWithTag("panel").assertIsFocused()
+    }
+
+    @Test
+    fun `the open versions panel covers the film, nothing plays it from under there, and closing it lets it play`() {
+        playing(covering = true)
+        compose.runOnIdle { panelOpen = true }
+        compose.waitForIdle()
+        // The media session's Play, as a remote's Play key sends it.
+        compose.runOnIdle { controller.play() }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(PlaybackController.Stage.Paused, controller.stage) }
+        compose.runOnIdle { panelOpen = false }
+        compose.waitForIdle()
+        compose.runOnIdle { controller.play() }
+        compose.waitUntil(10_000) { controller.stage == PlaybackController.Stage.Playing }
     }
 }

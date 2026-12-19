@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -147,7 +146,8 @@ fun openLanguage(
 /**
  * The menu. [first] takes a remote's focus when it opens: the file on (its language open), else Off (2.2.6). OK on a
  * language opens or closes it ([opened], kept by the screen, whose Back closes it before the menu), on a file turns it
- * on and the menu stays. [style] shows the Style row (Size and Position) in the foot; [onAllOptions] opens today's full picker,
+ * on and the menu stays. [query] is the search, kept by the screen too: its Back clears it first, so a search's one
+ * language, opened by it, closes with it. [style] shows the Style row (Size and Position) in the foot; [onAllOptions] opens today's full picker,
  * [onSecondLine] it on its Second line tab (null while there is no second line to have).
  */
 @Composable
@@ -155,6 +155,8 @@ fun SubtitleMenu(
     controller: PlaybackController,
     opened: String?,
     onOpen: (String?) -> Unit,
+    query: String,
+    onQuery: (String) -> Unit,
     style: Boolean,
     onStyle: (Boolean) -> Unit,
     onSize: (SubtitleSize) -> Unit,
@@ -171,7 +173,6 @@ fun SubtitleMenu(
     val languages = menuLanguages(rows)
     val state = menuState(languages, controller.subtitlesPending)
     val off = rows.none { it.selected && it.id != TRACK_OFF }
-    var query by rememberSaveable { mutableStateOf("") }
     val shown = filterLanguages(languages, query)
     val open = openLanguage(shown, opened)
     val timing = controller.quickShift
@@ -193,7 +194,7 @@ fun SubtitleMenu(
         if (state == MenuState.Languages) {
             SearchLanguages(
                 query,
-                { query = it },
+                onQuery,
                 Modifier.padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
                 placeholder = Menu.search(languages.size),
             )
@@ -230,22 +231,39 @@ fun SubtitleMenu(
                 for (lang in shown) {
                     key(lang.key) {
                         val isOpen = lang.key == open
-                        LanguageRow(lang, isOpen) { onOpen(if (isOpen) null else lang.key) }
+                        val row = remember { FocusRequester() }
+                        // Back on one of its files closes the language and takes that row away: the focus goes to
+                        // the language, never nowhere. Read as it closes, before its files leave.
+                        val inFiles = remember { booleanArrayOf(false) }
+                        val fromFiles = remember(isOpen) { !isOpen && inFiles[0] }
+                        LaunchedEffect(fromFiles) {
+                            if (fromFiles) {
+                                withFrameNanos { }
+                                runCatching { row.requestFocus() }
+                            }
+                        }
+                        LanguageRow(
+                            lang,
+                            isOpen,
+                            Modifier.focusRequester(row),
+                        ) { onOpen(if (isOpen) null else lang.key) }
                         if (isOpen) {
-                            for (option in lang.options) {
-                                key(option.id) {
-                                    FileRow(
-                                        option,
-                                        timing,
-                                        { if (!option.selected) controller.selectText(option.id) },
-                                        if (option.selected &&
-                                            first != null
-                                        ) {
-                                            Modifier.focusRequester(first)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
+                            Column(Modifier.onFocusChanged { inFiles[0] = it.hasFocus }) {
+                                for (option in lang.options) {
+                                    key(option.id) {
+                                        FileRow(
+                                            option,
+                                            timing,
+                                            { if (!option.selected) controller.selectText(option.id) },
+                                            if (option.selected &&
+                                                first != null
+                                            ) {
+                                                Modifier.focusRequester(first)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -315,7 +333,8 @@ private fun MenuRow(
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = if (tv) 56.dp else 40.dp)
+            // 48 dp on a phone, the least a finger is given (Material).
+            .heightIn(min = if (tv) 56.dp else 48.dp)
             .then(if (tv) Modifier else Modifier.marqueeFocus(Marquee.radius.m, scale = 1f))
             .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(if (tv) 16.dp else Marquee.radius.m))
@@ -343,6 +362,7 @@ private fun MenuRow(
 private fun LanguageRow(
     lang: SubtitleLanguage,
     open: Boolean,
+    modifier: Modifier,
     onToggle: () -> Unit,
 ) {
     val tv = Marquee.form == Form.Tv
@@ -353,6 +373,7 @@ private fun LanguageRow(
         lang.chosen,
         onToggle,
         spoken,
+        modifier,
         state = if (open) Bar.Names.EXPANDED else Bar.Names.COLLAPSED,
     ) { ink, _ ->
         LanguageFlag(lang.key, if (tv) 30.dp else 20.dp)
@@ -380,19 +401,23 @@ private fun FileRow(
         role = Role.RadioButton,
         indent = if (tv) 42.dp else 28.dp,
     ) { ink, lit ->
+        val badges = fileBadges(option, timing)
+        // With no badges the name has the row's width; with them it shares it, the badges at the right.
         MqText(
             option.name,
-            Modifier.weight(1f, fill = false),
+            Modifier.weight(1f, fill = badges.isEmpty()),
             role = TextRole.Callout,
             color = ink.text,
             weight = if (option.selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
-        Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState(), enabled = false),
-            horizontalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 4.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) { fileBadges(option, timing).forEach { BadgeChip(it, ink, lit) } }
+        if (badges.isNotEmpty()) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState(), enabled = false),
+                horizontalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 4.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { badges.forEach { BadgeChip(it, ink, lit) } }
+        }
         Box(
             Modifier.size(checkSize()),
         ) { if (option.selected) MqIcon(Icons.Check, tint = ink.text, size = checkSize()) }

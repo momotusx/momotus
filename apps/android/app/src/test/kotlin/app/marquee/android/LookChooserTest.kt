@@ -26,6 +26,7 @@ import app.marquee.core.model.SubtitleLook
 import app.marquee.design.Form
 import app.marquee.design.Marquee
 import app.marquee.design.MarqueeTheme
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,6 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Settings' Subtitle look (plans/2026-12-18-subtitle-menu-versions-panel.md 2.6). */
@@ -51,6 +53,12 @@ class LookChooserTest {
                 substring = true,
             ),
         )
+
+    @Test
+    fun `a pick writes the profile's subtitleLook by its wire name, the look already on writes nothing`() {
+        assertEquals("subtitleLook" to JsonPrimitive("yellow"), lookPatch(SubtitleLook.Standard, SubtitleLook.Yellow))
+        assertNull(lookPatch(SubtitleLook.Yellow, SubtitleLook.Yellow))
+    }
 
     @Test
     fun `every look is a tile, the one on is selected, a press picks another`() {

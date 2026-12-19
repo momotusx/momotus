@@ -255,6 +255,21 @@ class SubtitleLooksTest {
     }
 
     @Test
+    fun `mono puts a line at the foot to the left, a line the file placed keeps its alignment`() {
+        val mono = look(SubtitleLook.Mono)
+        val foot =
+            Cue
+                .Builder()
+                .setText("Nobody leaves.")
+                .setTextAlignment(Layout.Alignment.ALIGN_CENTER)
+                .build()
+        assertEquals(Layout.Alignment.ALIGN_NORMAL, mono.styled(foot).textAlignment)
+        // A WebVTT line placed by the file, two lines down from the top.
+        val placed = foot.buildUpon().setLine(2f, Cue.LINE_TYPE_NUMBER).build()
+        assertEquals(Layout.Alignment.ALIGN_CENTER, mono.styled(placed).textAlignment)
+    }
+
+    @Test
     fun `mono keeps its lines to the left of a centred block`() {
         val look = look(SubtitleLook.Mono)
         val shot = draw(look, "mono-left", words = "Nobody leaves.\nNot until we know who did it.")
