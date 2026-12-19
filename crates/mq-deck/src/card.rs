@@ -505,7 +505,7 @@ fn country(name: &str) -> String {
 }
 
 fn years_after(later: i32, earlier: i32) -> String {
-    match later - earlier {
+    match later.saturating_sub(earlier) {
         0 => "the same year as".into(),
         1 => "a year after".into(),
         d => format!("{d} years after"),
@@ -960,13 +960,13 @@ fn page_card(p: &Source, f: &TitleFacts, year: Option<i32>) -> DeckCard {
         body.push(format!("Screenplay by {}.", join(&screenplay)));
     }
     c.body = (!body.is_empty()).then(|| body.join(" "));
-    if let (Some(film), Some(book)) = (year, p.year)
-        && film > book
+    if let Some(gap) = year
+        .zip(p.year)
+        .and_then(|(film, book)| film.checked_sub(book))
+        .filter(|&gap| gap > 0)
     {
-        c.lines.push(plain(format!(
-            "{} years from the page to the screen.",
-            film - book
-        )));
+        c.lines
+            .push(plain(format!("{gap} years from the page to the screen.")));
     }
     c.cover = Some(DeckCover {
         title: p.title.clone(),
