@@ -200,6 +200,15 @@ enum VersionsPanelRules {
         return row.line.flatMap { StreamChoice.lineWords($0) }.map { ($0.text, $0.tone) }
     }
 
+    /// The badges a row tries, widest first, until one fits its column: every one, then without Best pick (the
+    /// tint and the spoken label still say it), then the last dropped in turn; the quality goes last.
+    static func badgeChoices(_ badges: [VersionWords.Badge]) -> [[VersionWords.Badge]] {
+        let rest = badges.filter { $0.text != words.page.bestPick }
+        var choices = [badges]
+        if rest.count < badges.count, !rest.isEmpty { choices.append(rest) }
+        return choices + (1..<max(rest.count, 1)).reversed().map { Array(rest.prefix($0)) }
+    }
+
     /// A row as a screen reader says it, every column in full: its badges and language, who shares it, how it
     /// starts, its size, and Playing.
     static func spoken(_ row: VersionRow, playing: Bool) -> String {
