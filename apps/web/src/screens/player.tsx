@@ -36,7 +36,7 @@ import { versionsParams, videoContext } from "../core/video";
 import { nextToHold, playerHold } from "../core/versions-slots";
 import { autoFocusSoon, focusEl, goBack, isBackKey, restoreSoon } from "../focus/dom";
 import { touchChangedScreen } from "../focus/ghost-tap";
-import { form, viewport } from "../form";
+import { form, scale as canvasScale, viewport } from "../form";
 import { backThenReplace, entryFrom, historyBase, historyDepth, markBack, ownState, takeBack } from "../history";
 import { setMuted as setTrailerMuted } from "../components/yt-player";
 import { Loading, type Wait } from "../player/loading";
@@ -53,7 +53,7 @@ import { loadedSource, probeGet, type Retry, sourceStart, TRYING_AGAIN_MS, tryin
 import { bytes, clock, decoded, startsText, episodeLabel, groupFailures, playPath, playState, titlePath, versionsPath } from "../lib/format";
 import { atRest, autoNote, DELAY_SETTLE_MS, nudge, QUICK_STEP, restOf } from "../lib/delay";
 import { barWords, desktopFit, type Fit, nextShown, phoneFit, positionStep, positionText, shiftSaid, shiftShown } from "../lib/bar";
-import { cueSize, lookOf, lookPosition, lookVars, wrapMarkup } from "../lib/looks";
+import { cueSize, firstPicture, lookOf, lookPosition, lookVars, wrapMarkup } from "../lib/looks";
 import { menuLanguages } from "../lib/sub-menu";
 import { cuePlace, cueSpot, cueTop, SAFE_LINE } from "../lib/cues";
 import { bufferShare, loadingLines, pickedListed, STALL_AHEAD_S, startFill } from "../lib/loading";
@@ -1751,7 +1751,7 @@ function PlayerPage(props: {
       inert={layer() || undefined}
       data-scheme="dark"
       data-sublook={lookId()}
-      style={{ ...lookVars(lookId()), "--cue-size": `${cueSize(lookId(), form(), picture() || viewport().h, prefs.state.data?.subtitleSize ?? "medium")}px` }}
+      style={{ ...lookVars(lookId()), "--cue-size": `${cueSize(lookId(), form(), picture() || firstPicture(viewport().w, viewport().h, canvasScale()), prefs.state.data?.subtitleSize ?? "medium")}px` }}
       classList={{ idle: idle(), started: started(), paused: pausedNow(), loading: wait() === "start", stalling: wait() === "stall", offering: another(), subs: strip() === "subs", sheet: upright() && (strip() === "subs" || layer()) }}
       onPointerMove={wake}
       // A control taking focus (a Tab, a click) brings the controls up, so it is never focused out of sight.

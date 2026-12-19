@@ -49,18 +49,20 @@ export function filterRows(s: Snap, f: Filter): VersionRow[] {
   return all.filter((r) => keys.has(r.key));
 }
 
-export type FilterChip = { id: Filter; label: string; count: number; a11y: string };
+/** `dim`: a quality with no version here and none the size filter left out: drawn dimmed, never focused. */
+export type FilterChip = { id: Filter; label: string; count: number; a11y: string; dim: boolean };
 
-/** 2.3.3: All, 4K, 1080p, 720p and below, Other, then Direct links; a quality or Direct shows while it lists a row or
- * the size filter left one of its versions out (its emptied line says so). */
+/** 2.3.3: All, the four qualities always, then Direct links while it lists a row or the size filter left one out. A
+ * quality with neither is dimmed; one the size filter emptied opens on its emptied line. */
 export function panelFilters(s: Snap): FilterChip[] {
   const label = (f: Filter) => (f === "all" ? choiceWords.kind.all : f === "direct" ? choiceWords.kind.direct : page.sections[f]);
   return (["all", ...QUALITIES, "direct"] as Filter[])
-    .map((id) => ({ id, count: filterRows(s, id).length }))
-    .filter(({ id, count }) => id === "all" || count > 0 || hiddenIn(s.largerHidden, id) > 0)
-    .map(({ id, count }) => ({
+    .map((id) => ({ id, count: filterRows(s, id).length, empty: id !== "all" && !filterRows(s, id).length && !hiddenIn(s.largerHidden, id) }))
+    .filter(({ id, empty }) => id !== "direct" || !empty)
+    .map(({ id, count, empty }) => ({
       id,
       count,
+      dim: empty,
       label: label(id),
       a11y: choiceWords.kind.a11y.replace("{kind}", label(id)).replace("{versions}", counted("versions", count)),
     }));
@@ -78,7 +80,9 @@ const pair = (p: string[], n: number) => (p[n === 1 ? 0 : 1] ?? "").replaceAll("
 export function emptiedLine(s: Snap, f: Filter): string | null {
   const n = hiddenIn(s.largerHidden, f);
   if (!s.largerHidden || filterRows(s, f).length || !n) return null;
-  const quality = f === "all" ? "" : f === "direct" ? choiceWords.kind.direct.toLowerCase() : page.sections[f];
+  // Mid-sentence: "direct link", "other", "720p and below"; 4K keeps its capital.
+  const name = f === "all" ? "" : f === "direct" ? page.source.direct : page.sections[f];
+  const quality = name.charAt(0).toLowerCase() + name.slice(1);
   return pair(page.larger.emptied, n).replace("{quality}", quality).replace("  ", " ").replace("{size}", bytes(s.largerHidden.overBytes));
 }
 

@@ -18,7 +18,7 @@ import Search from "lucide-solid/icons/search";
 import Timer from "lucide-solid/icons/timer";
 import Type from "lucide-solid/icons/type";
 import Users from "lucide-solid/icons/users";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import type { SubtitleTrack } from "../core/generated/SubtitleTrack";
 import { focusEl } from "../focus/dom";
 import { form } from "../form";
@@ -76,10 +76,20 @@ export function SubtitleMenu(props: {
   const [editing, setEditing] = createSignal(form() !== "tv");
   const state = () => menuState(props.languages.length, props.pending);
   const shown = createMemo(() => searchLanguages(props.languages, typed()));
-  // A search that leaves one language opens it (2.2.1).
-  createEffect(on(shown, (s) => typed().trim() && s.length === 1 && s[0] && props.setOpen(s[0].language), { defer: true }));
+  // A search that leaves one language opens it (2.2.1), once per query: a new track or a pick never reopens one the
+  // viewer closed.
+  createEffect(
+    on(typed, (t) => {
+      const s = shown();
+      if (t.trim() && s.length === 1 && s[0]) props.setOpen(s[0].language);
+    }, { defer: true }),
+  );
+  // A language the search hid is closed too: Back never closes something out of sight.
+  createEffect(on(shown, (s) => props.open && !s.some((l) => l.language === props.open) && props.setOpen(null)));
 
   const stops = (sel: string) => [...box.querySelectorAll<HTMLElement>(sel)].filter((el) => !(el as HTMLButtonElement).disabled && el.offsetWidth > 0);
+  // OK on the TV field blurs and refocuses it to raise the keyboard: that blur must not end the editing it starts.
+  let refocusing = false;
   const keys = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const at = document.activeElement as HTMLElement | null;
@@ -88,13 +98,17 @@ export function SubtitleMenu(props: {
       e.preventDefault();
       setEditing(true);
       // Again, now editable: a TV's own keyboard opens on an editable field's focus.
+      refocusing = true;
       field.blur();
       field.focus();
+      refocusing = false;
       return;
     }
     if (!e.key.startsWith("Arrow")) return;
+    // Top to bottom: the list, Style's row while open, the foot.
     const rows = stops(".smlist [data-f]");
-    const foot = stops(".smfoot [data-f], .smstyle [data-f]");
+    const style = stops(".smstyle [data-f]");
+    const foot = stops(".smfoot [data-f]");
     const go = (el: HTMLElement | null | undefined) => {
       e.preventDefault();
       if (el) {
@@ -103,30 +117,26 @@ export function SubtitleMenu(props: {
       }
     };
     if (at === field) {
-      if (e.key === "ArrowDown") go(rows[0] ?? foot[0]);
+      if (e.key === "ArrowDown") go(rows[0] ?? style[0] ?? foot[0]);
       else if (e.key === "ArrowUp") e.preventDefault();
       return;
     }
     const r = rows.indexOf(at);
     if (r >= 0) {
-      if (e.key === "ArrowDown") go(rows[r + 1] ?? foot[0]);
+      if (e.key === "ArrowDown") go(rows[r + 1] ?? style[0] ?? foot[0]);
       else if (e.key === "ArrowUp") go(rows[r - 1] ?? field);
       else e.preventDefault();
       return;
     }
-    const f = foot.indexOf(at);
+    const line = style.includes(at) ? style : foot;
+    const f = line.indexOf(at);
     if (f < 0) return;
-    if (e.key === "ArrowLeft") go(foot[f - 1]);
-    else if (e.key === "ArrowRight") go(foot[f + 1]);
-    else if (e.key === "ArrowUp") go(at.closest(".smstyle") ? foot.find((x) => !x.closest(".smstyle")) : rows[rows.length - 1]);
+    if (e.key === "ArrowLeft") go(line[f - 1]);
+    else if (e.key === "ArrowRight") go(line[f + 1]);
+    else if (e.key === "ArrowUp") go(line === foot ? (style[0] ?? rows[rows.length - 1]) : (rows[rows.length - 1] ?? field));
+    else if (e.key === "ArrowDown" && line === style) go(foot[0]);
     else e.preventDefault();
   };
-  onMount(() => {
-    // A press outside the field ends editing on TV: the next arrow moves the focus again.
-    const out = () => form() === "tv" && setEditing(false);
-    field?.addEventListener("blur", out);
-    onCleanup(() => field?.removeEventListener("blur", out));
-  });
 
   const toggle = (tag: string) => props.setOpen(props.open === tag ? null : tag);
   return (
@@ -143,6 +153,8 @@ export function SubtitleMenu(props: {
             readOnly={!editing()}
             value={typed()}
             onInput={(e) => setTyped(e.currentTarget.value)}
+            // Leaving the field ends editing on TV: the next arrow moves the focus again.
+            onBlur={() => !refocusing && form() === "tv" && setEditing(false)}
             autocomplete="off"
             spellcheck={false}
           />
@@ -181,6 +193,7 @@ export function SubtitleMenu(props: {
                   class="smrow lang"
                   classList={{ open: open(), on: isOn() }}
                   aria-expanded={open()}
+                  aria-current={isOn() || undefined}
                   aria-label={`${l.name}, ${fileCount(optionCount(l))}`}
                   data-f={`menu:lang:${l.language}`}
                   onClick={() => toggle(l.language)}
