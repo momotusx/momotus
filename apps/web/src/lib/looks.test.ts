@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import vectors from "../../../shared/cue-wrap-vectors.json";
 import type { SubtitleLook } from "../core/generated/SubtitleLook";
-import { breaksIn, cueSize, LOOK_ORDER, LOOKS, lookPosition, lookVars, lookWords, wrapMarkup } from "./looks";
+import { breaksIn, cueSize, firstPicture, LOOK_ORDER, LOOKS, lookPosition, lookVars, lookWords, wrapMarkup } from "./looks";
 
 test("2.1.4: every shared wrap vector draws as the vectors say", () => {
   for (const c of vectors.cases as { rule: string; look: SubtitleLook; in: string; out: string; positioned?: boolean }[]) {
@@ -67,4 +67,11 @@ test("S1: every look has its words, Default and Classic named as the plan says",
   expect(lookWords("standard").name).toBe("Default");
   expect(lookWords("classic").name).toBe("Classic");
   for (const l of LOOK_ORDER) expect(lookWords(l).text.length).toBeGreaterThan(0);
+});
+
+test("2.1.3: before the first measure, the picture is a 16:9 one in the window, in the canvas's px", () => {
+  // A 4K TV window on the 1920 x 1080 canvas: 1080, not the window's 2160.
+  expect(firstPicture(3840, 2160, 2)).toBe(1080);
+  expect(firstPicture(1440, 900, 0.75)).toBe(1080);
+  expect(firstPicture(390, 844, 1)).toBeCloseTo(219.375);
 });
