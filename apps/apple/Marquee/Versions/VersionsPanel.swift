@@ -14,6 +14,10 @@ struct VersionsPanel: View {
     let cap: Int64?
     let choose: (String) -> Void
     let close: () -> Void
+    /// The device's form; a shot draws the others from the Mac.
+    var form: VersionsPanelRules.Form = VersionsPanel.deviceForm
+    /// The window, for an upright phone's sheet.
+    @State private var window: CGSize = .zero
     /// nil until the list first holds versions: then the playing one's section, else All.
     @State private var filter: VersionsPanelRules.Filter?
     /// The sections' keys as first shown, held while the panel is open, so a row never moves under the keys.
@@ -37,7 +41,7 @@ struct VersionsPanel: View {
     private var selectedIndex: Int { chips.firstIndex { $0.filter == selected } ?? 0 }
     private var foot: Rules.Foot? { Rules.foot(snapshot, cap: cap) }
 
-    private static var form: Rules.Form {
+    static var deviceForm: VersionsPanelRules.Form {
         #if os(tvOS)
         .tv
         #elseif os(iOS)
@@ -47,11 +51,13 @@ struct VersionsPanel: View {
         #endif
     }
 
-    private var gap: CGFloat { Self.form == .phone ? 8 : 18 }
+    private var gap: CGFloat { form == .phone ? 8 : 18 }
+    private var sheet: Bool { Rules.sheet(window: window, form: form) }
 
     var body: some View {
         GeometryReader { geo in
-            HStack(spacing: 0) {
+            let sheet = Rules.sheet(window: geo.size, form: form)
+            (sheet ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
                 // The film stays in sight; a click or tap on it goes back to it.
                 Color.black.opacity(0.35)
                     .ignoresSafeArea()
@@ -59,10 +65,12 @@ struct VersionsPanel: View {
                     .onTapGesture(perform: close)
                     .accessibilityHidden(true)
                 panel
-                    .frame(width: Rules.width(window: geo.size, form: Self.form))
+                    .frame(width: sheet ? nil : Rules.width(window: geo.size, form: form),
+                           height: sheet ? geo.size.height * Rules.sheetShare : nil)
                     .background { Color.clear.glass(Rectangle(), strong: true).ignoresSafeArea() }
             }
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { window = $0 }
         .foregroundStyle(Theme.Palette.text)
         #if os(macOS)
         // The panel takes the keys, so the arrows and Return are its own, never the player's under it.
@@ -95,7 +103,7 @@ struct VersionsPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             header.padding(.bottom, gap)
             filterRow.padding(.bottom, gap)
-            columnHead
+            if !sheet { columnHead }
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     LazyVStack(alignment: .leading, spacing: 2) {
@@ -117,9 +125,9 @@ struct VersionsPanel: View {
             if let foot { footBar(foot) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { inner = $0 }
-        .padding(.top, Self.form == .phone ? 12 : Theme.Space.l)
-        .padding(.leading, Self.form == .phone ? 18 : Theme.Space.l)
-        .padding(.trailing, Self.form == .phone ? 18 : metrics.gutter)
+        .padding(.top, form == .phone ? 12 : Theme.Space.l)
+        .padding(.leading, form == .phone ? 18 : Theme.Space.l)
+        .padding(.trailing, form == .phone ? 18 : metrics.gutter)
     }
 
     // MARK: the parts
@@ -127,7 +135,7 @@ struct VersionsPanel: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(words.player.bar.names.versions)
-                .display(Self.form == .phone ? Theme.type.headline : Theme.type.title2)
+                .display(form == .phone ? Theme.type.headline : Theme.type.title2)
                 .accessibilityAddTraits(.isHeader)
             Text(heading)
                 .textFont(Theme.type.callout, relativeTo: .callout)
@@ -150,11 +158,31 @@ struct VersionsPanel: View {
     }
 
     /// All, the qualities, a divider, Direct links: one choice at a time, each with its count; OK or a click switches.
-    private var filterRow: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
+    @ViewBuilder private var filterRow: some View {
+        // A sheet wraps them, every one whole; elsewhere the row scrolls sideways where they outgrow the panel.
+        if sheet {
+            FlowRow(spacing: 8, middle: true) { chipButtons }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(words.kind.label)
+        } else {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) { chipButtons }
+                    .padding(4)
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(words.kind.label)
+            #if os(tvOS)
+            .focusSection()
+            #endif
+        }
+    }
+
+    private var chipButtons: some View {
                 ForEach(Array(chips.enumerated()), id: \.element.filter) { index, chip in
-                    if chip.filter == .direct {
+                    // The rule before Direct links would end or start a wrapped line, so a sheet has none.
+                    if chip.filter == .direct, !sheet {
                         Rectangle().fill(Theme.Palette.lineStrong).frame(width: 1, height: 24).accessibilityHidden(true)
                     }
                     Button { pick(chip.filter) } label: {
@@ -169,25 +197,20 @@ struct VersionsPanel: View {
                     .accessibilityLabel(chip.spoken)
                     .accessibilityAddTraits(chip.filter == selected ? .isSelected : [])
                 }
-            }
-            .padding(4)
-        }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(words.kind.label)
-        #if os(tvOS)
-        .focusSection()
-        #endif
     }
 
     /// The columns' widths: picture and sound, shared by, size and Playing fixed shares of the row; Starts the rest.
+    /// A sheet's are fixed and the badges take the rest.
     private var columns: (features: CGFloat, sharedBy: CGFloat, size: CGFloat, playing: CGFloat) {
         let width = max(inner - 2 * rowPad - 4 * gap, 0)
+        if sheet {
+            let c = Rules.sheetColumns
+            return (max(width - c.sharedBy - c.starts - c.size - c.playing, 0), c.sharedBy, c.size, c.playing)
+        }
         return (width * 0.27, width * 0.15, width * 0.13, width * 0.16)
     }
 
-    private var rowPad: CGFloat { Self.form == .phone ? 8 : 14 }
+    private var rowPad: CGFloat { form == .phone ? 8 : 14 }
 
     private var columnHead: some View {
         let c = columns
@@ -234,7 +257,8 @@ struct VersionsPanel: View {
                 HStack(spacing: 4) {
                     if playing {
                         Glyph("check", size: 16)
-                        Text(words.page.playing).fontWeight(.semibold)
+                        // A sheet leaves it its check alone; the tint and the spoken label say the rest.
+                        if !sheet { Text(words.page.playing).fontWeight(.semibold) }
                     }
                 }
                 .frame(width: c.playing, alignment: .trailing)
@@ -242,7 +266,7 @@ struct VersionsPanel: View {
             .lineLimit(1)
             .textFont(Theme.type.callout, relativeTo: .callout)
             .padding(.horizontal, rowPad)
-            .frame(minHeight: Self.form == .tv ? 62 : Theme.minTarget)
+            .frame(minHeight: form == .tv ? 62 : Theme.minTarget)
             .contentShape(shape)
             .background(shape.fill(.white.opacity(lit(.row(index)) ? 0.16 : playing ? 0.1 : 0)))
         }
@@ -274,7 +298,7 @@ struct VersionsPanel: View {
             Spacer(minLength: 8)
             largerButton(lists: foot.lists)
         }
-        .padding(.vertical, Self.form == .phone ? 8 : 16)
+        .padding(.vertical, form == .phone ? 8 : 16)
         .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.line).frame(height: 1) }
         .accessibilityElement(children: .contain)
     }
