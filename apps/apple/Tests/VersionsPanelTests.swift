@@ -6,31 +6,17 @@ import Testing
 
 private typealias Rules = VersionsPanelRules
 
-/// A row: `quality`, a torrent with `seeds` (nil: a direct link), and its size in GB.
 private func row(_ key: String, _ quality: String, seeds: Int? = 12, gb: Double? = 2, line: String? = "quick") -> String {
-    let status = seeds.map { #"{"kind": "torrent", "seeds": \#($0)}"# } ?? #"{"kind": "direct"}"#
-    let kind = seeds == nil ? "direct" : "torrent"
-    let size = gb.map { String(Int64($0 * 1_073_741_824)) } ?? "null"
-    let said = line.map { #", "line": {"kind": "\#($0)"}"# } ?? ""
-    return #"{"key": "\#(key)", "quality": "\#(quality)", "features": [], "sizeBytes": \#(size), "status": \#(status), "kind": "\#(kind)", "via": "Sample Source", "releaseName": "A.mkv", "languages": [], "reasons": [], "group": "best", "failoverCount": 0\#(said)}"#
+    PanelFixtures.row(key, quality, seeds: seeds, gb: gb, line: line)
 }
 
-/// A snapshot with the pick `a` (1080p), rows a to e in their sections and, when given, what the size filter hid.
 private func snapshot(hidden: String? = nil, showing: Bool? = nil, pickInRows: Bool = true) throws -> VersionsSnapshot {
-    let pick = row("a", "1080p", seeds: 1204, gb: 4)
-    let rows = [pickInRows ? pick : nil, row("b", "1080p"), row("c", "720p"), row("d", "4K", gb: 9), row("e", "WEB-DL", seeds: nil, gb: nil)]
-        .compactMap { $0 }.joined(separator: ", ")
-    let larger = (hidden.map { #", "largerHidden": \#($0)"# } ?? "") + (showing.map { #", "showingLarger": \#($0)"# } ?? "")
-    let json = #"""
-        {"recommended": \#(pick), "rows": [\#(rows)], "pendingAddons": [], "slowAddons": [], "failedAddons": [], "done": true, "frozen": true,
-         "sections": [{"quality": "uhd", "keys": ["d"]}, {"quality": "fhd", "keys": [\#(pickInRows ? #""a", "# : "")"b"]}, {"quality": "hd", "keys": ["c"]}, {"quality": "other", "keys": ["e"]}]\#(larger)}
-        """#
-    return try JSONDecoder().decode(VersionsSnapshot.self, from: Data(json.utf8))
+    try JSONDecoder().decode(VersionsSnapshot.self, from: Data(PanelFixtures.versions(hidden: hidden, showing: showing, pickInRows: pickInRows).utf8))
 }
 
 private let gb: Int64 = 1_073_741_824
 
-private let fourKHidden = #"{"count": 3, "overBytes": 10737418240, "byQuality": {"uhd": 3, "fhd": 0, "hd": 0, "other": 0}, "direct": 0}"#
+private let fourKHidden = PanelFixtures.fourKHidden
 
 @Test func thePanelListsThePickOnceAndMarksItBestPick() throws {
     let s = try snapshot()
