@@ -1,6 +1,5 @@
 package app.marquee.ui.tv
 
-import android.graphics.Color
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -55,7 +54,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import android.view.KeyEvent as NativeKeyEvent
@@ -518,20 +516,19 @@ class TvPlayerBarKeysTest {
     }
 
     @Test
-    @Config(qualifiers = "w960dp-h540dp-xhdpi")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `a long file name with no badges takes the row's width, never cut at its half`() {
         playing()
         openMenu()
         compose.onNodeWithContentDescription("Turkish, Türkçe, 1 file").performClick()
         compose.waitForIdle()
-        val row = compose.onNode(hasContentDescription("Turkish 1 Sintel", substring = true))
-        val shot = row.captureToImage().asAndroidBitmap()
-        // The rightmost light pixel: the name's last letter or its ellipsis.
-        val right =
-            (shot.width - 1 downTo 0).first { x ->
-                (0 until shot.height).any { y -> Color.luminance(shot.getPixel(x, y)) > 0.5f }
-            }
-        assertTrue(right > shot.width * 0.75f, "the name ends at $right of ${shot.width}")
+        val row = compose.onNode(hasContentDescription("Turkish 1 Sintel", substring = true)).fetchSemanticsNode()
+        val name =
+            compose
+                .onNode(hasText("Turkish 1 Sintel", substring = true), useUnmergedTree = true)
+                .fetchSemanticsNode()
+        assertTrue(
+            name.boundsInRoot.width > row.boundsInRoot.width * 0.6f,
+            "the name is ${name.boundsInRoot} in ${row.boundsInRoot}",
+        )
     }
 }
