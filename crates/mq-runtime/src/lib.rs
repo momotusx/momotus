@@ -8,6 +8,7 @@ pub mod archive;
 mod core;
 mod covers;
 mod debrid;
+mod deck;
 pub mod defaults;
 // webOS has none (plans/webos.md 3.4): the same surface, empty.
 // mq-rt: native-only

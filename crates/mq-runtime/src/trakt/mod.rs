@@ -4,7 +4,7 @@
 
 mod link;
 mod login;
-mod lookups;
+pub(crate) mod lookups;
 mod map;
 mod pull;
 mod scrobble;
