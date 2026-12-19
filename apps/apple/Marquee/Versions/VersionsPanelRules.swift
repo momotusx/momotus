@@ -27,8 +27,9 @@ enum VersionsPanelRules {
     /// web), its filters wrapped, no column head, and the playing row its check alone.
     static func sheet(window: CGSize, form: Form) -> Bool { form == .phone && window.height > window.width }
     static let sheetShare: CGFloat = 0.5
-    /// A sheet's fixed columns (Shared by, Starts, Size, Playing), Android's; the badges take the rest.
-    static let sheetColumns: (sharedBy: CGFloat, starts: CGFloat, size: CGFloat, playing: CGFloat) = (68, 120, 56, 18)
+    /// A sheet's fixed columns (Shared by, Starts, Size, Playing, its check alone); the badges take the rest, Best pick
+    /// whole on a 390 pt phone.
+    static let sheetColumns: (sharedBy: CGFloat, starts: CGFloat, size: CGFloat, playing: CGFloat) = (52, 120, 48, 16)
 
     static let qualities = ["uhd", "fhd", "hd", "other"]
 

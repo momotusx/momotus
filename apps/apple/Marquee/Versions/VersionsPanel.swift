@@ -239,7 +239,7 @@ struct VersionsPanel: View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous)
         return Button { choose(row.key) } label: {
             HStack(spacing: gap) {
-                BadgeRow(badges: VersionWords.badges(row))
+                badgesThatFit(VersionWords.badges(row))
                     .frame(width: c.features, alignment: .leading)
                     .clipped()
                 Text(Rules.sharedBy(row).cell).monospacedDigit()
@@ -277,6 +277,15 @@ struct VersionsPanel: View {
         .accessibilityLabel(Rules.spoken(row, playing: playing))
         .accessibilityAddTraits(playing ? .isSelected : [])
         .accessibilityHint(VersionAct.play.hint)
+    }
+
+    /// The badges that fit whole, the last cut first; the row's spoken label says them all.
+    private func badgesThatFit(_ badges: [VersionWords.Badge]) -> some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach((1...max(badges.count, 1)).reversed(), id: \.self) { n in
+                BadgeRow(badges: Array(badges.prefix(n))).fixedSize()
+            }
+        }
     }
 
     /// A quality the size filter emptied: why, and Show them.

@@ -169,6 +169,10 @@ private let fourKHidden = PanelFixtures.fourKHidden
     #expect(panel.contains("if !sheet { columnHead }"))
     #expect(panel.contains("FlowRow(spacing: 8, middle: true) { chipButtons }"))
     #expect(panel.contains("if !sheet { Text(words.page.playing).fontWeight(.semibold) }"))
+    // A row's badges drop whole from the last, never cut to "..." (seen in the shots).
+    #expect(panel.contains("BadgeRow(badges: Array(badges.prefix(n))).fixedSize()"))
+    let c = Rules.sheetColumns
+    #expect(390 - 2 * 18 - 2 * 8 - 4 * 8 - (c.sharedBy + c.starts + c.size + c.playing) >= 70)
 }
 
 /// SwiftUI's wiring is not run here: these pin the lines that hand the rules to the player and the page.
