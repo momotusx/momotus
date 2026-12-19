@@ -1,5 +1,6 @@
 package app.marquee.ui.tv
 
+import android.graphics.Color
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -44,7 +45,8 @@ import app.marquee.core.model.Segment
 import app.marquee.core.model.SegmentKind
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
-import app.marquee.player.CoveredWhile
+import app.marquee.design.MqText
+import app.marquee.player.PanelOverPlayer
 import app.marquee.player.PlaybackController
 import app.marquee.player.SUBTITLE_MENU_TAG
 import org.junit.After
@@ -53,6 +55,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import android.view.KeyEvent as NativeKeyEvent
@@ -78,6 +81,7 @@ class TvPlayerBarKeysTest {
     private var panelOpen by mutableStateOf(false)
     private val panelFocus = FocusRequester()
     private var panelFocused = false
+    private var inPip by mutableStateOf(false)
     private val controller get() = play.controller
 
     @After
@@ -87,6 +91,8 @@ class TvPlayerBarKeysTest {
         focus: Boolean = true,
         /** The screen's panel covers the film while open, as the app's player screen has it. */
         covering: Boolean = false,
+        /** Run before the file opens (its first frame). */
+        before: () -> Unit = {},
         /** Set after the core's snapshot, which would replace it. */
         setup: () -> Unit = {},
     ) {
@@ -102,10 +108,11 @@ class TvPlayerBarKeysTest {
                             .focusTarget(),
                     )
                 }
-                if (covering) CoveredWhile(controller, panelOpen)
+                if (covering) PanelOverPlayer(controller, panelOpen, inPip) { MqText("the panel") }
             }
         }
         play.attach { _, check -> compose.waitUntil(10_000) { check() } }
+        before()
         compose.runOnIdle { play.player.open() }
         compose.waitUntil(10_000) { controller.stage == PlaybackController.Stage.Playing }
         // After the core's snapshot, which names no next episode.
@@ -485,5 +492,46 @@ class TvPlayerBarKeysTest {
         compose.waitForIdle()
         compose.runOnIdle { controller.play() }
         compose.waitUntil(10_000) { controller.stage == PlaybackController.Stage.Playing }
+    }
+
+    @Test
+    fun `the versions panel is never drawn inside picture in picture, and the film stays covered there`() {
+        playing(covering = true)
+        compose.runOnIdle { panelOpen = true }
+        compose.onNodeWithText("the panel").assertExists()
+        compose.runOnIdle { inPip = true }
+        compose.waitForIdle()
+        compose.onNodeWithText("the panel").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(controller.covered, "the film is not covered in picture in picture") }
+    }
+
+    @Test
+    fun `the first frame bringing the controls up under the open versions panel leaves its focus where it is`() {
+        playing(focus = false, before = {
+            compose.runOnIdle { panelOpen = true }
+            compose.waitForIdle()
+            compose.runOnIdle { panelFocus.requestFocus() }
+            compose.waitForIdle()
+            assertTrue(panelFocused, "the panel never took the focus")
+        })
+        assertTrue(panelFocused, "the controls took the focus from the panel")
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a long file name with no badges takes the row's width, never cut at its half`() {
+        playing()
+        openMenu()
+        compose.onNodeWithContentDescription("Turkish, Türkçe, 1 file").performClick()
+        compose.waitForIdle()
+        val row = compose.onNode(hasContentDescription("Turkish 1 Sintel", substring = true))
+        val shot = row.captureToImage().asAndroidBitmap()
+        // The rightmost light pixel: the name's last letter or its ellipsis.
+        val right =
+            (shot.width - 1 downTo 0).first { x ->
+                (0 until shot.height).any { y -> Color.luminance(shot.getPixel(x, y)) > 0.5f }
+            }
+        assertTrue(right > shot.width * 0.75f, "the name ends at $right of ${shot.width}")
     }
 }

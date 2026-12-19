@@ -134,20 +134,26 @@ fun menuState(
         else -> MenuState.None
     }
 
-/**
- * The language open in the menu: a search with one result opens it (2.2.1), else the one the viewer opened, which
- * stays open only while the search shows it.
- */
+/** The language open in the menu: the one opened, which stays open only while the search shows it. */
 fun openLanguage(
     shown: List<SubtitleLanguage>,
     opened: String?,
-): String? = shown.singleOrNull()?.key ?: opened?.takeIf { key -> shown.any { it.key == key } }
+): String? = opened?.takeIf { key -> shown.any { it.key == key } }
+
+/**
+ * The language a search opens (2.2.1): its one result, once as the search changes; the viewer may close it then, as
+ * any other.
+ */
+fun searchOpens(
+    shown: List<SubtitleLanguage>,
+    query: String,
+): String? = shown.singleOrNull()?.key?.takeIf { query.isNotBlank() }
 
 /**
  * The menu. [first] takes a remote's focus when it opens: the file on (its language open), else Off (2.2.6). OK on a
  * language opens or closes it ([opened], kept by the screen, whose Back closes it before the menu), on a file turns it
- * on and the menu stays. [query] is the search, kept by the screen too: its Back clears it first, so a search's one
- * language, opened by it, closes with it. [style] shows the Style row (Size and Position) in the foot; [onAllOptions] opens today's full picker,
+ * on and the menu stays. [query] is the search, kept by the screen too: its Back clears it first, and closes the
+ * language open, so a search's one result, which it opened, goes with it. [style] shows the Style row (Size and Position) in the foot; [onAllOptions] opens today's full picker,
  * [onSecondLine] it on its Second line tab (null while there is no second line to have).
  */
 @Composable
@@ -175,6 +181,8 @@ fun SubtitleMenu(
     val off = rows.none { it.selected && it.id != TRACK_OFF }
     val shown = filterLanguages(languages, query)
     val open = openLanguage(shown, opened)
+    val single = searchOpens(shown, query)
+    LaunchedEffect(query, single) { single?.let(onOpen) }
     val timing = controller.quickShift
     // A remote's way in: the file on when its language is open, else Off, so [first] always has a row (2.2.6, 2.2.9).
     val onFile = shown.any { lang -> lang.key == open && lang.options.any { it.selected } }
