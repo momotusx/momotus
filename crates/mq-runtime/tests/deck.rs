@@ -594,3 +594,14 @@ async fn no_deck_after_a_short_play_fails_over() {
     until(&view, 5, "the next version", |s| s.attempt != first.attempt).await;
     never_a_deck(&view, 10).await;
 }
+
+#[tokio::test]
+async fn incognito_shows_the_devices_cards_and_asks_no_relay() {
+    let (host_core, host) = core().await;
+    let core = host_core.open_incognito().unwrap();
+    let seen = hand_cards(&core);
+    let view = PlaybackView::open(&core, sources(&host, 12, false), film("tt9000015"));
+    until(&view, 10, "the deck", |s| s.deck.is_some()).await;
+    assert_eq!(asked("tt9000015"), 0);
+    assert_eq!(seen.lock().unwrap().clone().unwrap().0, None);
+}

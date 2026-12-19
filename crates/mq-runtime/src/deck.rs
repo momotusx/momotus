@@ -64,11 +64,15 @@ impl Core {
         !self.policy().kids() && self.prefs().deck_while_loading
     }
 
-    /// The relay's facts for `id`. `None` with no relay named, after a
+    /// The relay's facts for `id`. `None` in Incognito, with no relay named, after a
     /// failure (the title rests a minute) or while it rests. A 503 or 429 is
     /// asked again after its `Retry-After`, for as long as the caller waits:
     /// the playback's deck drops this future when the start ends.
     pub(crate) async fn deck_facts(&self, id: &DeckId) -> Option<Arc<TitleFacts>> {
+        // Incognito asks no one about what it plays, as its reports send nothing.
+        if self.incognito() {
+            return None;
+        }
         let server = crate::reports::relay_address()?;
         let key = id.to_string();
         match lock(&self.deck().facts).held(&key, Instant::now()) {

@@ -25,7 +25,7 @@
         <li>While you sign in: a record of that sign-in, kept 10 minutes.</li>
       </ul>
       <p>The service keeps no access log, shows no ads, has no analytics and sells nothing. It holds network addresses in memory only, to limit how often one address can call it and to tell whether a phone and a screen being signed in share a network, and writes none to disk: a sign-in in progress keeps a keyed hash of its address for 10 minutes. Cloudflare carries the traffic to it and sees addresses as part of that.</p>
-      <p>When a title starts, the app asks our relay for facts about it (who made it, where, how it was received), which the relay gathers from Wikidata and TVmaze. The relay keeps those facts per title, never who asked. Settings can turn this off.</p>
+      <p>When a title starts, the app asks our relay for facts about it (who made it, where, how it was received), which the relay gathers from Wikidata and TVmaze. The relay keeps those facts per title, never who asked. Incognito never asks, and Settings can turn this off.</p>
       <p>Outside the sync service: the streaming service logos in Discover load from TMDB's image servers (image.tmdb.org), which see your device's network address when they do.</p>
 
       <h2>Error reports</h2>
