@@ -354,6 +354,7 @@ async fn the_real_build_answers_from_a_host_that_knows_nothing() {
             tvmaze: url.clone(),
             cinemeta: url,
             private_ok: true,
+            ..Default::default()
         },
         ..Config::default()
     };
