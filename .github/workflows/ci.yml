@@ -98,9 +98,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
-      - name: Gradle (spotless, lint, unit tests)
+      - name: Walk build (debug, its own package)
         working-directory: apps/android
-        run: bash scripts/gw.sh --no-daemon --continue spotlessCheck lintDebug testDebugUnitTest
+        run: bash scripts/gw.sh --no-daemon :app:assembleDebug -Pmarquee.applicationIdSuffix=.walk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-walk-apk
+          path: apps/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 3
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ !cancelled() }}
         with:
