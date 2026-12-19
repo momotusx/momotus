@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -170,7 +171,8 @@ class PhonePlayerBarTest {
             assertEquals(listOf(SubtitleSize.Large), sizes)
             assertEquals(listOf(12), positions)
         }
-        compose.onNodeWithContentDescription("English, 1 file").performClick()
+        // A short menu scrolls as one, Style's rows in sight: the list is scrolled back to.
+        compose.onNodeWithContentDescription("English, 1 file").performScrollTo().performClick()
         compose.onNodeWithContentDescription("CAKES, WEB 1080p", substring = true).assertExists()
         back()
         compose.waitForIdle()
