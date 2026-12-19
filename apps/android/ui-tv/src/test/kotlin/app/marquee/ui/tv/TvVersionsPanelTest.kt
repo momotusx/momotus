@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -43,6 +44,7 @@ import app.marquee.core.model.VersionsSnapshot
 import app.marquee.core.views.VersionsView
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
+import app.marquee.player.LargerUntilLeft
 import app.marquee.player.VERSIONS_PANEL_TAG
 import app.marquee.player.VersionsPanel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -150,7 +152,13 @@ class TvVersionsPanelTest {
             largerHidden = LargerHidden(2, 10 * gib, QualityCounts(2, 0, 0, 0), 0),
         )
 
-    private fun show(playing: String) {
+    /** The player under the panel, whose leaving undoes Show them. */
+    private var player by mutableStateOf(true)
+
+    private fun show(
+        playing: String?,
+        snapshot: VersionsSnapshot = this.snapshot,
+    ) {
         client.attach { text ->
             sent += text
             val msg = CoreJson.parseToJsonElement(text).jsonObject
@@ -167,12 +175,15 @@ class TvVersionsPanelTest {
         compose.setContent {
             MarqueeTheme(Form.Tv) {
                 if (open) VersionsPanel("Sintel", view, playing, onPlay = { played += it }, onClose = { open = false })
+                if (player) LargerUntilLeft(view)
             }
         }
         compose.waitForIdle()
         view.open()
         val deadline = System.currentTimeMillis() + 60_000
-        while (view.snapshot == null || compose.onAllNodes(shared("")).fetchSemanticsNodes().isEmpty()) {
+        while (view.snapshot == null ||
+            (snapshot.rows.isNotEmpty() && compose.onAllNodes(shared("")).fetchSemanticsNodes().isEmpty())
+        ) {
             check(System.currentTimeMillis() < deadline) { "the panel never drew the snapshot" }
             Snapshot.sendApplyNotifications()
             compose.waitForIdle()
@@ -248,5 +259,46 @@ class TvVersionsPanelTest {
         compose.waitForIdle()
         assertTrue(!open)
         assertEquals(emptyList(), played)
+    }
+
+    @Test
+    fun `with no version to land on, a remote lands on the chosen filter, never on the pill under the panel`() {
+        show(playing = null, snapshot.copy(rows = emptyList(), sections = emptyList(), largerHidden = null))
+        compose.waitForIdle()
+        focused().assert(hasContentDescription("All, ", substring = true))
+    }
+
+    @Test
+    fun `a quality with no version is dimmed and passed over, the four qualities always shown`() {
+        show(playing = "f2")
+        for (word in listOf("4K, ", "1080p, ", "720p and below, ", "Other, ")) {
+            compose.onNode(hasContentDescription(word, substring = true)).assertExists()
+        }
+        compose.onNode(hasContentDescription("720p and below, ", substring = true)).assertIsNotEnabled()
+        // Up to the filters, Left to 4K, then Right past 1080p: the two dimmed ones are passed over.
+        val chip = hasContentDescription("versions", substring = true)
+        var steps = 0
+        while (!chip.matches(focused().fetchSemanticsNode()) && steps++ < 4) press(Key.DirectionUp)
+        steps = 0
+        while (!hasContentDescription("4K, ", substring = true).matches(focused().fetchSemanticsNode()) &&
+            steps++ < 4
+        ) {
+            press(Key.DirectionLeft)
+        }
+        press(Key.DirectionRight)
+        focused().assert(hasContentDescription("1080p, ", substring = true))
+        press(Key.DirectionRight)
+        assertTrue(
+            !hasContentDescription("720p and below, ", substring = true).matches(focused().fetchSemanticsNode()) &&
+                !hasContentDescription("Other, ", substring = true).matches(focused().fetchSemanticsNode()),
+            "a dimmed chip took the focus",
+        )
+    }
+
+    @Test
+    fun `Show them is undone as the player leaves`() {
+        show(playing = "f2")
+        compose.runOnIdle { player = false }
+        compose.waitUntil(5_000) { sent.any { "\"showLarger\"" in it && "\"show\":false" in it } }
     }
 }

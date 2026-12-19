@@ -22,6 +22,7 @@ import app.marquee.core.model.VersionsSnapshot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** The versions panel's rules (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3, 2.4.6). */
 class VersionsPanelTest {
@@ -79,13 +80,14 @@ class VersionsPanelTest {
         )
 
     @Test
-    fun `the filters count their versions, Direct links cut across the qualities, an empty one is left out`() {
+    fun `the filters count their versions, the four qualities always shown, an empty one dimmed`() {
         val s = snapshot()
         assertEquals(
             listOf(
                 FilterChoice(PanelFilter.All, 4),
                 FilterChoice(PanelFilter.Uhd, 1),
                 FilterChoice(PanelFilter.Fhd, 2),
+                FilterChoice(PanelFilter.Hd, 0, live = false),
                 FilterChoice(PanelFilter.Other, 1),
                 FilterChoice(PanelFilter.Direct, 1),
             ),
@@ -122,6 +124,21 @@ class VersionsPanelTest {
         )
         assertNull(emptiedLine(s, PanelFilter.Fhd))
         assertNull(emptiedLine(snapshot(), PanelFilter.Hd))
+        // Direct links is left out when it lists none and had none left out.
+        val torrents = snapshot().let { it.copy(rows = it.rows.filter { r -> r.kind != SourceKind.Direct }) }
+        assertTrue(panelFilters(torrents).none { it.filter == PanelFilter.Direct })
+        // A word in lower case, Direct links as one direct link.
+        val emptied =
+            torrents.copy(
+                rows = listOf(uhd),
+                largerHidden = LargerHidden(5, 10 * gib, QualityCounts(0, 0, 0, 2), 3),
+            )
+        assertEquals("All 3 direct link versions are over 10 GB", emptiedLine(emptied, PanelFilter.Direct))
+        assertEquals("All 2 other versions are over 10 GB", emptiedLine(emptied, PanelFilter.Other))
+        assertEquals(
+            FilterChoice(PanelFilter.Other, 0),
+            panelFilters(emptied).single { it.filter == PanelFilter.Other },
+        )
         assertEquals(1, hiddenIn(larger, PanelFilter.Direct))
         assertEquals(4, hiddenIn(larger, PanelFilter.All))
     }
