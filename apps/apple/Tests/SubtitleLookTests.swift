@@ -135,6 +135,27 @@ private func source(_ path: String) throws -> String {
     #expect(block.contains("size: typeSize)"))
 }
 
+/// A look picked in Settings reaches the playing cue (the walk on Android found it did not there): Settings writes
+/// `subtitleLook` with setPrefs, the player's own settings record gets it on the same core, and its `subtitleLook`,
+/// which every SubtitleBlock draws with, follows. A fresh profile reads Default.
+@MainActor @Test func aLookPickedInSettingsReachesThePlayersRecord() async throws {
+    let core = RealCore()
+    #expect(await core.ready())
+    let settings = LiveRecord<Prefs>("settings", core: core.client)
+    let player = LiveRecord<Prefs>("settings", core: core.client)
+    settings.start()
+    player.start()
+    #expect(await eventually { player.snapshot != nil })
+    #expect((player.snapshot?.subtitleLook ?? .standard) == .standard)
+    settings.performNow("setPrefs", ["patch": ["subtitleLook": SubtitleLook.cleanEdge.rawValue]])
+    #expect(await eventually { player.snapshot?.subtitleLook == .cleanEdge })
+    #expect(settings.failure == nil)
+    let model = try source("Player/PlayerModel.swift")
+    #expect(model.contains("prefs = LiveRecord(\"settings\", core: core)"))
+    #expect(model.contains("var subtitleLook: SubtitleLook { prefs.snapshot?.subtitleLook ?? .standard }"))
+    #expect(try source("Settings/SettingsScreen.swift").contains("set([\"subtitleLook\": $0.rawValue])"))
+}
+
 /// Prefs decode a look, and an older core's settings with none.
 @Test func settingsDecodeTheLook() throws {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/settings.json")
