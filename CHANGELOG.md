@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.17.1](https://github.com/momotusx/momotus/compare/v0.17.0...v0.17.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **core:** a playback stall is reported once ([472e4dc](https://github.com/momotusx/momotus/commit/472e4dcdc7e0e98f7478f1781f39a400377fe38d))
+* **home:** continue watching plays at once ([a996908](https://github.com/momotusx/momotus/commit/a996908f4e229ce37dcdbf6d070d7958a72cd4cd))
+* **web:** webOS-safe name link and held OK in the nav walk ([9f65177](https://github.com/momotusx/momotus/commit/9f6517717d4c156ddf7237052a65f8b0e2919bcd))
+
 ## [0.17.0](https://github.com/momotusx/momotus/compare/v0.16.2...v0.17.0) (2026-12-18)
 
 
