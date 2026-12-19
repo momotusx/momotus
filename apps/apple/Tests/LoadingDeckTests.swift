@@ -111,6 +111,8 @@ private var map: [String: Any] { [
     #expect(try body(of: "private func engineEnded()", in: model).contains("Task { await playNext(auto: true) }"))
     #expect(model.contains("Task { await self.playNext(auto: true) }"))
     #expect(model.components(separatedBy: "playNext(auto: true)").count == 3)
+    // A hand retry of a failed autoplayed episode is a press: it no longer sends autoNext.
+    #expect(try body(of: "func reopen()", in: model).contains("route.autoNext = false"))
     for file in ["Player/UpNextCard.swift", "Player/PlayerControls.swift"] {
         #expect(!(try source(file)).contains("playNext(auto:"), "a press counts as autoplay in \(file)")
     }

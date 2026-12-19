@@ -62,6 +62,12 @@ enum LoadingRules {
         return .name
     }
 
+    /// Whether the title's details have answered: they are there, the view failed, or its header settled with none (a
+    /// failed or not-allowed title, whose details never come). Only a header still loading, or not yet sent, waits.
+    static func known(header: TitleState?, details: Bool, failed: Bool) -> Bool {
+        details || failed || header.map { $0 != .loading } == true
+    }
+
     /// The art the layer draws: the title view's logo and backdrop, none in a zap until What is this? (Android's
     /// `backdrop.takeIf { revealed }`). `known` is false while the details are still on their way.
     static func art(logo: String?, backdrop: String?, known: Bool, nameShown: Bool) -> LoadingArt {

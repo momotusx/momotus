@@ -32,6 +32,20 @@ struct LoadingLayer<Action: View>: View {
     @State private var logoDone = false
     @State private var backdropArt: DecodedArt?
 
+    /// The art already in memory is state from the first frame: a layer that mounts again (a new start) draws it at once.
+    init(
+        name: String, art: LoadingArt, progress: Double?, ready: Bool, lines: [String], deck: DeckView?, back: (() -> Void)?,
+        @ViewBuilder action: () -> Action
+    ) {
+        (self.name, self.art, self.progress, self.ready, self.lines, self.deck, self.back) =
+            (name, art, progress, ready, lines, deck, back)
+        self.action = action()
+        let logo = ArtLoader.shared.cached(art.logo, maxPixels: ArtSize.logo)
+        _logoArt = State(initialValue: logo)
+        _logoDone = State(initialValue: art.logo == nil || logo != nil)
+        _backdropArt = State(initialValue: ArtLoader.shared.cached(art.backdrop, maxPixels: ArtSize.backdrop))
+    }
+
     var body: some View {
         // The reader takes the safe area it is given; the layer's parts reach past it themselves.
         GeometryReader { geo in
@@ -77,6 +91,8 @@ struct LoadingLayer<Action: View>: View {
                 if let back { backButton(back, safe: safe) }
                 #endif
             }
+            // One container for the layer, so the sort priority on Back orders its parts.
+            .accessibilityElement(children: .contain)
         }
         .onChange(of: [progress ?? -1, ready ? 1 : 0], initial: true) {
             let next = LoadingRules.fill(after: fill, progress: progress, ready: ready)
@@ -85,6 +101,11 @@ struct LoadingLayer<Action: View>: View {
         }
         .task(id: art.logo) { await loadLogo() }
         .task(id: art.backdrop) {
+            // Already in memory (the mount read it): nothing clears and nothing fades.
+            if let hit = ArtLoader.shared.cached(art.backdrop, maxPixels: ArtSize.backdrop) {
+                backdropArt = hit
+                return
+            }
             backdropArt = nil
             let start = ContinuousClock.now
             let loaded = await ArtLoader.shared.image(art.backdrop, maxPixels: ArtSize.backdrop)
@@ -211,6 +232,8 @@ struct LoadingLayer<Action: View>: View {
         }
         .buttonStyle(.round)
         .accessibilityLabel("Back")
+        // VoiceOver reaches Back first, before the mark, the lines and a whole card.
+        .accessibilitySortPriority(1)
         .padding(.leading, phone ? PhoneFrame.side(safe: safe.leading) : metrics.gutter)
         .padding(.top, phone ? PhoneFrame.topGap : metrics.wide ? Theme.Space.m : Theme.Space.s)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
