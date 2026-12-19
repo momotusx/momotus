@@ -192,6 +192,9 @@ struct VersionsPanel: View {
                         }
                     }
                     .buttonStyle(ChipStyle(selected: chip.filter == selected))
+                    // Nothing there and nothing hidden: dimmed, and the focus passes it by.
+                    .disabled(chip.dimmed)
+                    .opacity(chip.dimmed ? 0.4 : 1)
                     .overlay { if keyLit(.filter(index)) { keyRing(Capsule()) } }
                     .focused($focus, equals: .filter(index))
                     .accessibilityLabel(chip.spoken)
@@ -359,7 +362,8 @@ struct VersionsPanel: View {
     #if os(macOS)
     private func key(_ key: Rules.Key) -> KeyPress.Result {
         let from = current ?? Rules.landing(shown, playing: playingKey, filter: selectedIndex)
-        setStop(Rules.move(from, key, filters: chips.count, rows: shown.count, show: foot != nil, selected: selectedIndex))
+        setStop(Rules.move(from, key, filters: chips.count, dimmed: Set(chips.indices.filter { chips[$0].dimmed }), rows: shown.count,
+                           show: foot != nil, selected: selectedIndex))
         return .handled
     }
 
