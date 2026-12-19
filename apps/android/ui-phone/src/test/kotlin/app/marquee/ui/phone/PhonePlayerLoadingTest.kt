@@ -193,7 +193,7 @@ class PhonePlayerLoadingTest {
     }
 
     @Test
-    fun `a zap shows no fact card: its words would name the hidden title`() {
+    fun `a zap shows no fact card, as its words would name the hidden title`() {
         val zap = ZapControls("Sintel", null, Dial.Near, {}, {}, {}, {})
         compose.setContent {
             MarqueeTheme(Form.Phone) {
