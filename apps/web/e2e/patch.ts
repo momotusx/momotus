@@ -19,6 +19,8 @@ export async function patchedContext(browser: Browser, port: number, options: Br
   // The commands the page sent and the views it closed (`command` null), in order, with when they left
   // it, on which connection (a page load opens a new one, and its subs count from 1 again) and to which view.
   const commands: { at: number; conn: number; sub: number; view: string | null; command: Json }[] = [];
+  // Every view the page opened, with the params it opened it with.
+  const opened: { view: string; params: Json }[] = [];
   let conns = 0;
   await context.routeWebSocket(/\/ws$/, (ws) => {
     page = ws;
@@ -44,7 +46,10 @@ export async function patchedContext(browser: Browser, port: number, options: Br
     upstream.addEventListener("close", () => ws.close());
     ws.onMessage((raw) => {
       const m = JSON.parse(String(raw));
-      if (m.op === "subscribe") asked.set(m.id, m.view);
+      if (m.op === "subscribe") {
+        asked.set(m.id, m.view);
+        opened.push({ view: m.view, params: m.params ?? {} });
+      }
       if (m.op === "command" || m.op === "unsubscribe") commands.push({ at: Date.now(), conn, sub: m.sub, view: subs.get(m.sub)?.view ?? null, command: m.command ?? null });
       if (upstream.readyState === WebSocket.OPEN) upstream.send(String(raw));
       else early.push(String(raw));
@@ -55,5 +60,5 @@ export async function patchedContext(browser: Browser, port: number, options: Br
   const repush = (view: string) => {
     for (const [sub, s] of subs) if (s.view === view) page?.send(JSON.stringify({ sub, updates: [patch(view, structuredClone(s.last))] }));
   };
-  return { context, repush, commands };
+  return { context, repush, commands, opened };
 }

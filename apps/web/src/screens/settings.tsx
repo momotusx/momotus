@@ -685,6 +685,17 @@ export default function SettingsScreen() {
                         isOn={(v) => x().autoplayNext === v}
                         onPick={(v) => patch({ autoplayNext: v })}
                       />
+                      {/* Fact cards while a title takes long to start (plans/loading-deck-build.md); off asks nothing of the relay. */}
+                      <Choice<boolean>
+                        label="Facts while a title starts"
+                        group="pref-deck"
+                        items={[
+                          { value: true, label: "On" },
+                          { value: false, label: "Off" },
+                        ]}
+                        isOn={(v) => x().deckWhileLoading === v}
+                        onPick={(v) => patch({ deckWhileLoading: v })}
+                      />
                       {/* This device only, never synced (plans/appletv-polish.md decision 13). A TV shows it where its title pages
                           may play the header trailer (plans/trailer-inline.md 4a); its Home has none. */}
                       <Show when={form() !== "tv" || headerOnTvNow()}>

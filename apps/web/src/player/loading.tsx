@@ -4,10 +4,15 @@
  * paused frame. Over it the title's logo, trimmed to its drawn box, as a
  * faint copy with the solid copy revealed from the left by the fill (its
  * edge feathered), or the title's name filled the same way; under it the
- * player's and the core's words, small and quiet. */
+ * player's and the core's words, small and quiet. From 8 s into a start the
+ * core may send a fact card (plans/loading-deck-build.md): the head moves to
+ * the top left, a shade comes over the backdrop and the card shows under it. */
 
 import { createMemo, For, type JSX, Show } from "solid-js";
 import { useTrimmedLogo } from "../components/art";
+import type { DeckView } from "../core/generated/DeckView";
+import { Deck } from "./deck";
+import { deckFor } from "./deck-rules";
 
 export type Wait = "start" | "stall";
 
@@ -21,6 +26,12 @@ export function Loading(props: {
   lines: string[];
   /** Under the stage line, in the layer's own layout: the player's "Choose another version". */
   action?: JSX.Element;
+  /** The core's card on screen (`PlaybackSnapshot.deck`); drawn over a start only. */
+  deck?: DeckView | null;
+  /** Where the head starts once it moves (canvas pixels): right of the Back row off the TV, the safe area on it. */
+  headAt?: number;
+  /** TV: the remote's "Back Cancel" under the deck. */
+  keys?: boolean;
 }) {
   const logo = useTrimmedLogo(() => props.logo);
   // One count per wait: each draws its own mark, so a stall never runs its
@@ -36,15 +47,23 @@ export function Loading(props: {
   );
   // A logo URL is cut first (undefined meanwhile): nothing shows until then, the name only when there is none.
   const asName = () => !props.logo || logo() === null;
+  // The card stays while the layer fades out at the first frame; a stall or a new start drops it.
+  const deck = createMemo<DeckView | null>((prev) => (props.wait ? deckFor(props.wait, props.deck) : prev), null);
 
   return (
     <>
       {/* The picture parts are hidden from screen readers (the status line below speaks the words); the action is not.
           While it waits nothing takes the focus by itself (`data-focus-wait`, focus/dom.ts): its action only on a key. */}
-      <div class="ld" classList={{ on: !!props.wait, stall: props.wait === "stall" }} data-focus-wait={props.wait ? "" : undefined}>
+      <div
+        class="ld"
+        classList={{ on: !!props.wait, stall: props.wait === "stall", deck: !!deck() }}
+        style={{ "--ld-x": props.headAt == null ? undefined : `${props.headAt}px` }}
+        data-focus-wait={props.wait ? "" : undefined}
+      >
         <Show when={props.background}>
           {(src) => <img class="ld-bd" src={src()} alt="" aria-hidden="true" decoding="async" onLoad={(e) => e.currentTarget.classList.add("in")} />}
         </Show>
+        <div class="ld-shade" aria-hidden="true" />
         <div class="ld-body">
           <Show when={wait().n} keyed>
             {(n) => (
@@ -87,6 +106,13 @@ export function Loading(props: {
             <div class="ld-act">{props.action}</div>
           </Show>
         </div>
+        <Deck view={deck()} />
+        <Show when={props.keys && deck()}>
+          <p class="ld-keys">
+            <kbd>Back</kbd>
+            Cancel
+          </p>
+        </Show>
       </div>
       {/* Read out from a region that is always there: one inside the hidden layer may miss its first words. */}
       <p class="sr" role="status">
