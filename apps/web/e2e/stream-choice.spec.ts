@@ -148,7 +148,8 @@ test.describe("Settings > Stream choice", () => {
     const page = await device(browser, "desktop", DEFAULTS_PORT);
     await page.goto("/settings/playback?form=desktop");
     const row = page.locator('[data-f="settings:stream-choice"]');
-    await expect(row).toContainText("Up to 5 GB, shared by at least 50 people");
+    // A fresh profile: the File size is the 10 GB the list hides over, not the soft 5 GB limit kept underneath.
+    await expect(row).toContainText("Up to 10 GB, shared by at least 50 people");
     // The old Pick and Up to chips are gone; Audio moved with them.
     await expect(page.locator('[data-fgroup="pref-quality"], [data-fgroup="pref-height"], [data-fgroup="pref-audio"]')).toHaveCount(0);
     await row.click();
@@ -157,8 +158,11 @@ test.describe("Settings > Stream choice", () => {
     // A Settings page: the navigation stays, with the profile (Settings' way in) lit.
     await expect(page.locator('[data-f="nav:/profiles"]')).toHaveClass(/\bon\b/);
     // The defaults (3.8), read from the core.
-    for (const f of ["choice-size:5368709120", "choice-seeders:50", "choice-height:null", "choice-hdr:true", "choice-learn:true"])
+    for (const f of ["choice-size:10737418240", "choice-seeders:50", "choice-height:null", "choice-hdr:true", "choice-learn:true"])
       await expect(page.locator(`[data-f="${f}"]`), f).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator('[data-f="choice-size:5368709120"]')).toHaveAttribute("aria-checked", "false");
+    // Shown only: the stored limit stays the soft 5 GB until a size is picked.
+    expect(await streams()).toMatchObject({ sizeLimitBytes: 5 * GiB, sizeChosen: false, hideOverBytes: 10 * GiB });
     // No streaming service account: its row is not shown.
     await expect(page.locator('[data-fgroup="choice-ready"]')).toHaveCount(0);
     // The core's conditions: priors only, so nothing measured and no Measure again.
@@ -187,7 +191,7 @@ test.describe("Settings > Stream choice", () => {
     const page = await device(browser, "desktop", DEFAULTS_PORT);
     await page.goto("/stream-choice?form=desktop");
     const sw = page.locator('[data-f="choice:hide-larger"]');
-    // On by default: nothing chosen yet, so the cap is 10 GB, not the File size row's 5 GB.
+    // On by default: nothing chosen yet, so the cap is 10 GB (the File size row shows it too), not the soft 5 GB limit.
     await expect(sw).toHaveAttribute("aria-checked", "true");
     await expect(sw).toHaveAccessibleName(/^Leave larger files out of the list/);
     await expect(sw).toHaveAccessibleDescription("Versions over 10 GB are left out of the list.");
@@ -289,7 +293,8 @@ test.describe("Settings > Stream choice", () => {
     for (const form of ["tv", "desktop", "phone"] as const) {
       const page = await device(browser, form, DEFAULTS_PORT);
       await page.goto(`/stream-choice?form=${form}`);
-      await expect(page.locator('[data-f="choice-size:5368709120"]')).toHaveAttribute("aria-checked", "true");
+      // The TV comes first, on a fresh profile: 10 GB, the cap the list hides over; the others after its 5 GB pick.
+      await expect(page.locator(`[data-f="choice-size:${form === "tv" ? 10 * GiB : 5 * GiB}"]`)).toHaveAttribute("aria-checked", "true");
       if (form === "tv") {
         await expect.poll(() => focused(page)).toBe("choice-size:2147483648");
         await page.keyboard.press("Enter");

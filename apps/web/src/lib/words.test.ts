@@ -196,9 +196,13 @@ test("the onboarding patches are the plan's, and Skip is Start fast", () => {
 });
 
 test("the Settings row sums up the size and the seeders as the chips say them", () => {
-  expect(choiceSummary({ sizeLimitBytes: 5 * GiB, minSeeders: 50 })).toBe("Up to 5 GB, shared by at least 50 people");
-  expect(choiceSummary({ sizeLimitBytes: null, minSeeders: 20 })).toBe("Any size, shared by at least 20 people");
-  expect(choiceSummary({ sizeLimitBytes: 2.5 * GiB, minSeeders: 35 })).toBe("Up to 2.5 GB, shared by at least 35 people");
+  const chosen = { sizeChosen: true, hideOverBytes: 10 * GiB };
+  expect(choiceSummary({ ...chosen, sizeLimitBytes: 5 * GiB, hideOverBytes: 5 * GiB, minSeeders: 50 })).toBe("Up to 5 GB, shared by at least 50 people");
+  expect(choiceSummary({ ...chosen, sizeLimitBytes: null, hideOverBytes: null, minSeeders: 20 })).toBe("Any size, shared by at least 20 people");
+  expect(choiceSummary({ ...chosen, sizeLimitBytes: 2.5 * GiB, minSeeders: 35 })).toBe("Up to 2.5 GB, shared by at least 35 people");
+  // Nothing chosen yet: the 10 GB the list hides over, not the soft 5 GB limit; an older core without the cap, the limit.
+  expect(choiceSummary({ sizeChosen: false, sizeLimitBytes: 5 * GiB, hideOverBytes: 10 * GiB, minSeeders: 50 })).toBe("Up to 10 GB, shared by at least 50 people");
+  expect(choiceSummary({ sizeChosen: false, sizeLimitBytes: 5 * GiB, minSeeders: 50 } as Parameters<typeof choiceSummary>[0])).toBe("Up to 5 GB, shared by at least 50 people");
 });
 
 test("a display's lines fall into the core's screen classes", () => {

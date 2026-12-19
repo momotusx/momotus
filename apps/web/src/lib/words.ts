@@ -870,10 +870,15 @@ export function learnedRows(p: Pick<Prefs, "learned" | "learnedEpoch">): { scree
 export const anyLearned = (p: Pick<Prefs, "learned" | "learnedEpoch">) =>
   classes.some(([, key]) => p.learned[key].epoch >= p.learnedEpoch && choices.some((ch) => p.learned[key][ch] !== 0));
 
-/** "Up to 5 GB, shared by at least 50 people": the Settings row's line. */
-export function choiceSummary(p: Pick<StreamPrefs, "sizeLimitBytes" | "minSeeders">): string {
+/** The File size the viewer sees as theirs: the size they chose, else (nothing chosen yet) the cap the list hides over,
+ * 10 GB, not the soft 5 GB limit Play's pick leans on. An older core without hideOverBytes: the stored limit. */
+export const shownSize = (p: Pick<StreamPrefs, "sizeLimitBytes" | "sizeChosen" | "hideOverBytes">) => (p.sizeChosen ? p.sizeLimitBytes : (p.hideOverBytes ?? p.sizeLimitBytes));
+
+/** "Up to 10 GB, shared by at least 50 people": the Settings row's line. */
+export function choiceSummary(p: Pick<StreamPrefs, "sizeLimitBytes" | "sizeChosen" | "hideOverBytes" | "minSeeders">): string {
   const s = choice.settings;
-  const sizeLabel = s.size.choices.find((x) => x.value === p.sizeLimitBytes)?.label ?? s.size.custom.replace("{size}", bytes(p.sizeLimitBytes ?? 0));
+  const size = shownSize(p);
+  const sizeLabel = s.size.choices.find((x) => x.value === size)?.label ?? s.size.custom.replace("{size}", bytes(size ?? 0));
   const people = s.seeders.choices.find((x) => x.value === p.minSeeders)?.label ?? s.seeders.custom.replace("{n}", p.minSeeders.toLocaleString("en-US"));
   return s.summary.replace("{size}", sizeLabel).replace("{people}", people);
 }
