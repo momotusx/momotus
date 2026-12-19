@@ -13,13 +13,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -35,7 +42,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -47,11 +59,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.marquee.core.StreamChoiceCopy
+import app.marquee.core.model.DeckView
 import app.marquee.design.Form
 import app.marquee.design.Icons
 import app.marquee.design.LocalReducedMotion
@@ -60,6 +74,7 @@ import app.marquee.design.MarqueeFonts
 import app.marquee.design.MqText
 import app.marquee.design.SecondaryButton
 import app.marquee.design.TextRole
+import app.marquee.design.Tokens
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -68,6 +83,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * The loading screen (plans/player-polish.md 1.2, design/DECISION.md "Loading"): until the first frame the title's
@@ -75,10 +91,14 @@ import kotlinx.coroutines.withContext
  * The title's [mark] (its logo trimmed, [rememberTitleMark], or its name in display type when it has no logo; nothing
  * while the logo loads) fills from a faint copy to solid as [fill] goes from 0 to 1; under it the core's [lines],
  * small and quiet, and under them [choose] ("Choose another version") in a slot reserved from the first frame, shown
- * once [chooseShown] (the core's chooseAnother: 20 s into the start, 30 s into a stall) and said once. A gentle pulse, none under
- * reduced motion. Nothing here takes focus by itself: on a TV the first D-pad key after the button shows moves to
- * [chooseFocus], and the remote's Back cancels. [fill] is read here only, and its easing only where the mark is drawn, so the fill redraws and
- * recomposes nothing around it.
+ * once [chooseShown] (the core's chooseAnother: 20 s into the start, 30 s into a stall) and said once. A gentle pulse,
+ * none under reduced motion. Nothing here takes focus by itself: on a TV the first D-pad key after the button shows
+ * moves to [chooseFocus], and the remote's Back cancels. [fill] is read here only, and its easing only where the mark
+ * is drawn, so the fill redraws and recomposes nothing around it.
+ *
+ * From 8 s into a start the core may send a fact card ([deck], plans/loading-deck-build.md): the head (mark, words and
+ * Choose another) moves to the top left in the panel time with the house ease, a shade comes over the backdrop, and
+ * the card shows under the head ([LoadingDeck]); on TV the remote's Back hint at the foot. Never over a stall.
  */
 @Composable
 fun LoadingLayer(
@@ -95,11 +115,28 @@ fun LoadingLayer(
     chooseShown: Boolean = false,
     chooseFocus: FocusRequester? = null,
     chooseFocusChange: ((Boolean) -> Unit)? = null,
+    /** The core's fact card on screen (`PlaybackSnapshot.deck`); drawn over a start only. */
+    deck: DeckView? = null,
+    /** Where the head goes with a card, past the display cutout: the TV safe area when null; past Back on a phone. */
+    headAt: DpOffset? = null,
 ) {
     val tv = Marquee.form == Form.Tv
     val reduced = LocalReducedMotion.current
     val target = fill().coerceIn(0f, 1f)
     val shown = animateFloatAsState(target, tween(if (reduced) 0 else FILL_EASE_MS), label = "fill")
+    val card = deck.takeIf { opening }
+    val decked = card != null
+    // 0 centered, 1 at the top left: read where the head is placed and the deck drawn, so the move only relays them.
+    val move = animateFloatAsState(if (decked) 1f else 0f, tween(Marquee.panelMs, easing = Tokens.ease), label = "head")
+    val safe = Marquee.safe
+    val at = headAt ?: DpOffset(safe.side, safe.top)
+    val density = LocalDensity.current
+    val cutout = WindowInsets.displayCutout
+    val direction = LocalLayoutDirection.current
+    val headX = with(density) { at.x.roundToPx() } + cutout.getLeft(density, direction)
+    val headY = with(density) { at.y.roundToPx() } + cutout.getTop(density)
+    // The head's own height once it moved: the card starts under it.
+    var headHeight by remember { mutableIntStateOf(0) }
     Box(
         modifier
             .fillMaxSize()
@@ -127,13 +164,42 @@ fun LoadingLayer(
                         }.blur(if (tv) 12.dp else 8.dp),
             )
         }
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            // About 40 percent of the width on TV and 70 on the phone, held by its height when stacked (the frames).
-            val wide = maxWidth * (if (tv) 0.4f else 0.7f)
-            val tall = maxHeight * (if (tv) 0.45f else 0.6f)
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (tv) 40.dp else 16.dp),
+        if (opening) {
+            // Keeps the card's words at contrast over a bright backdrop; only with a card.
+            val shade =
+                animateFloatAsState(if (decked) 1f else 0f, tween(if (reduced) 0 else SHADE_MS), label = "shade")
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = shade.value }
+                    .background(Brush.verticalGradient(listOf(SHADE_TOP, SHADE_FOOT))),
+            )
+        }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // About 40 percent of the width on TV and 70 on the phone, held by its height when stacked (the frames);
+            // beside a card a small mark (the mock's 360 by 140 on TV, 150 by 48 on the phone).
+            val wide =
+                when {
+                    decked -> if (tv) 360.dp else 150.dp
+                    else -> maxWidth * (if (tv) 0.4f else 0.7f)
+                }
+            val tall =
+                when {
+                    decked -> if (tv) 140.dp else 48.dp
+                    else -> maxHeight * (if (tv) 0.45f else 0.6f)
+                }
+            HeadLayout(
+                decked,
+                Modifier
+                    .layout { measurable, constraints ->
+                        val head = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            val t = move.value
+                            val x = mix((constraints.maxWidth - head.width) / 2f, headX.toFloat(), t)
+                            val y = mix((constraints.maxHeight - head.height) / 2f, headY.toFloat(), t)
+                            head.place(x.roundToInt(), y.roundToInt())
+                        }
+                    }.onSizeChanged { headHeight = it.height },
             ) {
                 Pulse(enabled = !reduced) {
                     Filled({ shown.value }) {
@@ -143,28 +209,21 @@ fun LoadingLayer(
                             Image(
                                 logo,
                                 contentDescription = null,
-                                modifier =
-                                    Modifier.size(
-                                        (logo.width * k).dp,
-                                        (
-                                            logo.height *
-                                                k
-                                        ).dp,
-                                    ),
+                                modifier = Modifier.size((logo.width * k).dp, (logo.height * k).dp),
                             )
                         } else if (mark is TitleMark.Name) {
                             BasicText(
                                 title,
-                                Modifier.widthIn(max = wide),
+                                Modifier.widthIn(max = if (decked) (if (tv) 640.dp else 240.dp) else wide),
                                 style =
                                     TextStyle(
                                         color = Color.White,
-                                        fontSize = if (tv) 120.sp else 56.sp,
+                                        fontSize = nameSize(tv, decked),
                                         lineHeight = 1.1.em,
                                         fontFamily = MarqueeFonts.display,
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = (-0.02).em,
-                                        textAlign = TextAlign.Center,
+                                        textAlign = if (decked) TextAlign.Start else TextAlign.Center,
                                     ),
                                 maxLines = 3,
                             )
@@ -172,17 +231,109 @@ fun LoadingLayer(
                     }
                 }
                 Column(
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    horizontalAlignment = if (decked) Alignment.Start else Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(wordsGap(tv, decked)),
                 ) {
-                    lines.forEach {
-                        MqText(it, role = TextRole.Caption, color = Marquee.colors.muted, textAlign = TextAlign.Center)
+                    Column(
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        horizontalAlignment = if (decked) Alignment.Start else Alignment.CenterHorizontally,
+                    ) {
+                        lines.forEach {
+                            MqText(
+                                it,
+                                role = TextRole.Caption,
+                                color = Marquee.colors.muted,
+                                textAlign = if (decked) TextAlign.Start else TextAlign.Center,
+                            )
+                        }
                     }
+                    if (choose != null) ChooseAnother(choose, chooseShown, chooseFocus, chooseFocusChange)
                 }
-                if (choose != null) ChooseAnother(choose, chooseShown, chooseFocus, chooseFocusChange)
+            }
+        }
+        // Outside the live region above: a new card is never announced. Never focusable, takes no key.
+        if (card != null) {
+            val gap = if (tv) 40.dp else 10.dp
+            val top = with(density) { (at.y.roundToPx() + headHeight).toDp() } + gap
+            LoadingDeck(
+                card,
+                PaddingValues(
+                    start = safe.side,
+                    end = safe.side,
+                    top = top,
+                    bottom = if (tv) safe.bottom + 70.dp else 26.dp,
+                ),
+                Modifier
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .graphicsLayer { alpha = move.value },
+            )
+            if (tv) BackHint()
+        }
+    }
+}
+
+/**
+ * The head's two parts, the mark and its words: stacked and centered on the plain loading screen, side by side and
+ * centered on one line beside a card. One layout for both, so the words (and a focused Choose another) stay the same
+ * nodes when a card comes.
+ */
+@Composable
+private fun HeadLayout(
+    decked: Boolean,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    val tv = Marquee.form == Form.Tv
+    val gap = with(LocalDensity.current) { headGap(tv, decked).roundToPx() }
+    Layout(content, modifier) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val mark = measurables[0].measure(loose)
+        val words = measurables[1].measure(loose)
+        if (decked) {
+            val height = maxOf(mark.height, words.height)
+            layout(mark.width + gap + words.width, height) {
+                mark.place(0, (height - mark.height) / 2)
+                words.place(mark.width + gap, (height - words.height) / 2)
+            }
+        } else {
+            val width = maxOf(mark.width, words.width)
+            layout(width, mark.height + gap + words.height) {
+                mark.place((width - mark.width) / 2, 0)
+                words.place((width - words.width) / 2, mark.height + gap)
             }
         }
     }
+}
+
+/** From [from] at 0 to [to] at 1. */
+private fun mix(
+    from: Float,
+    to: Float,
+    t: Float,
+) = from + (to - from) * t
+
+private fun nameSize(
+    tv: Boolean,
+    decked: Boolean,
+) = when {
+    decked -> if (tv) 72.sp else 24.sp
+    else -> if (tv) 120.sp else 56.sp
+}
+
+private fun wordsGap(
+    tv: Boolean,
+    decked: Boolean,
+) = when {
+    decked -> if (tv) 16.dp else 6.dp
+    else -> if (tv) 40.dp else 16.dp
+}
+
+private fun headGap(
+    tv: Boolean,
+    decked: Boolean,
+) = when {
+    decked -> if (tv) 28.dp else 14.dp
+    else -> if (tv) 40.dp else 16.dp
 }
 
 /**
@@ -384,6 +535,9 @@ private fun trimmed(bitmap: Bitmap): ImageBitmap? {
 const val LOADING_TAG = "player-loading"
 
 private const val BACKDROP_ALPHA = 0.3f
+private const val SHADE_MS = 400
+private val SHADE_TOP = Color.Black.copy(alpha = 0.3f)
+private val SHADE_FOOT = Color.Black.copy(alpha = 0.55f)
 private const val FAINT = 0.2f
 private const val FEATHER = 0.06f
 private const val FILL_EASE_MS = 900

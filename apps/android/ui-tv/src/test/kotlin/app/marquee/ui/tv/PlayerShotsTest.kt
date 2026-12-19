@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import app.marquee.core.DeckSamples
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
 import app.marquee.player.LineTiming
@@ -150,6 +151,33 @@ class PlayerShotsTest {
             )
         }
         save("tv-loading-name")
+    }
+
+    /** The loading deck (plans/loading-deck-build.md): each sample card under the moved head, with Back's hint. */
+    @Test
+    fun deck() {
+        val cards =
+            listOf(
+                "crew" to DeckSamples.crew,
+                "reception" to DeckSamples.reception,
+                "where" to DeckSamples.where,
+                "page" to DeckSamples.page,
+                "career" to DeckSamples.career,
+                "episode" to DeckSamples.episode,
+            )
+        cards.forEachIndexed { i, (name, card) ->
+            show {
+                LoadingLayer(
+                    "Blade Runner",
+                    TitleMark.Logo(logo()),
+                    art("backdrop.jpg").path,
+                    { 0.3f },
+                    listOf("Starting 1080p, 1.5 GB", "Finding peers, 3 so far"),
+                    deck = DeckSamples.view(card, i, cards.size),
+                )
+            }
+            save("tv-deck-$name")
+        }
     }
 
     @Test

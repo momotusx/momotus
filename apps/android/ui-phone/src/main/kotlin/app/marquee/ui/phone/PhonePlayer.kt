@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.marquee.core.StreamChoiceCopy
@@ -153,6 +154,8 @@ fun PhonePlayer(
     onPictureInPicture: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The next episode started by itself at the end ([autoplayNext]), not by a press. */
+    onAutoNext: (NextEpisode, String?) -> Unit = onNext,
     /** The failure card's "Play {label}": open that version from the same Versions view. */
     onOffer: (String) -> Unit = {},
     /** The subtitle picker's Size: the profile's subtitle size, for this video and the next. */
@@ -285,7 +288,7 @@ fun PhonePlayer(
         }
     }
     LaunchedEffect(stage) {
-        if (stage == Stage.Ended && autoplay && next != null) onNext(next, controller.bingeGroup)
+        if (stage == Stage.Ended && autoplay && next != null) onAutoNext(next, controller.bingeGroup)
     }
 
     // The level swipes: the level is read only by the indicator, so a swipe's moves recompose nothing here.
@@ -476,6 +479,10 @@ fun PhonePlayer(
                 // When the core offers it: 20 s into the start, 30 s into a stall (one clock, the core's). A zap zaps on
                 // instead.
                 chooseShown = controller.chooseAnother && zap == null,
+                // The core's fact card from 8 s into a start; a zap's would name the hidden title. The head then sits
+                // right of the Back row below (its 16 padding, the 48 circle and the 12 gap), clear of the cutout.
+                deck = controller.deck.takeIf { zap == null },
+                headAt = DpOffset(16.dp + 48.dp + 12.dp, 16.dp),
             )
         }
 

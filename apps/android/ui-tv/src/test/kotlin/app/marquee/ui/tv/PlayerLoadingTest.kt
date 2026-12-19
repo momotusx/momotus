@@ -11,6 +11,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import app.marquee.core.DeckSamples
 import app.marquee.core.client.CoreClient
 import app.marquee.core.client.CoreJson
 import app.marquee.core.views.PlaybackView
@@ -27,6 +29,7 @@ import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
 import app.marquee.player.CHOOSE_ANOTHER
 import app.marquee.player.CHOOSE_TAG
+import app.marquee.player.DECK_TAG
 import app.marquee.player.PlaybackController
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -166,6 +169,35 @@ class PlayerLoadingTest {
         assertTrue(said.boundsInRoot.width > 0 && said.boundsInRoot.height > 0)
         compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
         compose.waitForIdle()
+        compose.onNodeWithText(CHOOSE_ANOTHER).assertIsFocused()
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertEquals(listOf("versions"), events)
+    }
+
+    @Test
+    fun `with a fact card on screen the first key still focuses Choose another version, never the card`() {
+        val events = show()
+        resolving()
+        val card = DeckSamples.json(DeckSamples.view(DeckSamples.crew))
+        client.onMessage("""{"sub":7,"updates":[${RESOLVING.dropLast(1)},"chooseAnother":true,"deck":$card}]}""")
+        compose.waitUntil(10_000) {
+            Snapshot.sendApplyNotifications()
+            shadowOf(Looper.getMainLooper()).idle()
+            controller.chooseAnother && controller.deck != null
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag(DECK_TAG).assertExists()
+        compose.onNodeWithText("Ridley Scott").assertExists()
+        compose.onNodeWithText(CHOOSE_ANOTHER).assertIsNotFocused()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNodeWithText(CHOOSE_ANOTHER).assertIsFocused()
+        // Down again moves nowhere into the card under it: nothing in it can hold the focus.
+        repeat(2) { compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) } }
+        compose.waitForIdle()
+        val focusable = SemanticsMatcher.keyIsDefined(SemanticsProperties.Focused)
+        compose.onAllNodes(hasAnyAncestor(hasTestTag(DECK_TAG)) and focusable).assertCountEquals(0)
         compose.onNodeWithText(CHOOSE_ANOTHER).assertIsFocused()
         compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitForIdle()

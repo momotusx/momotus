@@ -38,6 +38,7 @@ import app.marquee.core.ZapCopy
 import app.marquee.core.client.CoreLog
 import app.marquee.core.client.snapshotValues
 import app.marquee.core.model.Attempt
+import app.marquee.core.model.DeckView
 import app.marquee.core.model.EmptyKind
 import app.marquee.core.model.NextEpisode
 import app.marquee.core.model.OtherVersion
@@ -153,6 +154,10 @@ class PlaybackController(
     /** The core offers Choose another version: the start has taken 20 s, or a stall over the picture 30 s. */
     var chooseAnother by mutableStateOf(false)
         private set
+
+    /** The core's loading deck card (plans/loading-deck-build.md): from 8 s into a start; none until [revealed]. */
+    private var deckView: DeckView? by mutableStateOf(null)
+    val deck: DeckView? get() = deckView.takeIf { revealed }
 
     /** Why nothing played, as the core names it once the play failed (notStarted when its 90 s ran out); null otherwise. */
     var empty: EmptyKind? by mutableStateOf(null)
@@ -727,6 +732,7 @@ class PlaybackController(
         offer = s.offer
         empty = s.empty.takeIf { s.phase == PlaybackPhase.Failed }
         chooseAnother = s.chooseAnother
+        deckView = s.deck
         retryable = s.phase == PlaybackPhase.Failed
         // A Try again the core took since the last snapshot, even when the play then failed again at once
         // and the snapshot is otherwise the one before (code review 2026-10-20 r2 P3-6).

@@ -142,6 +142,8 @@ fun TvPlayer(
     modifier: Modifier = Modifier,
     /** False while the player fades out after leaving: Back and keys go to the page coming in. */
     active: Boolean = true,
+    /** The next episode started by itself at the end ([autoplayNext]), not by a press. */
+    onAutoNext: (NextEpisode, String?) -> Unit = onNext,
     /** The failure card's "Play {label}": open that version from the same Versions view. */
     onOffer: (String) -> Unit = {},
     /** The subtitle picker's Size: the profile's subtitle size, for this video and the next. */
@@ -320,7 +322,7 @@ fun TvPlayer(
     }
     // The end of an episode starts the next one when the viewer wants that.
     LaunchedEffect(stage) {
-        if (stage == Stage.Ended && autoplay && next != null) onNext(next, controller.bingeGroup)
+        if (stage == Stage.Ended && autoplay && next != null) onAutoNext(next, controller.bingeGroup)
         if (stage == Stage.Ended) osd = true
     }
 
@@ -516,6 +518,8 @@ fun TvPlayer(
                 chooseShown = chooseShown,
                 chooseFocus = chooseFocus,
                 chooseFocusChange = { chooseFocused = it },
+                // The core's fact card from 8 s into a start; a zap's would name the hidden title.
+                deck = controller.deck.takeIf { zap == null },
             )
         }
 

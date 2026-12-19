@@ -19,6 +19,7 @@ import app.marquee.core.ffi.CoreListener
 import app.marquee.core.ffi.MarqueeCore
 import app.marquee.core.model.DebridRecord
 import app.marquee.core.model.DebridTombstone
+import app.marquee.core.model.DeckForm
 import app.marquee.core.model.SignInSnapshot
 import app.marquee.core.model.TraktStatus
 import app.marquee.core.secrets.DebridCore
@@ -375,6 +376,10 @@ class CoreSession(
         episode: Int?,
         /** A zap's start (plans/zap.md 1.2): the core starts there and holds progress until it has played. */
         zapAt: Long? = null,
+        /** The loading deck's form (plans/loading-deck-build.md 5): its trims and reading times. */
+        form: DeckForm = DeckForm.Phone,
+        /** The app's own autoplay of the next episode opened this: the deck shows that episode's card only. */
+        autoNext: Boolean = false,
     ): PlaybackView {
         // The Versions view may have subscribed again since it opened; use its subscription now.
         val versionsSub = (versions.currentSubscription ?: versions.opened.await()).sub
@@ -389,6 +394,8 @@ class CoreSession(
         season?.let { params["season"] = JsonPrimitive(it) }
         episode?.let { params["episode"] = JsonPrimitive(it) }
         zapAt?.let { params["zapAt"] = JsonPrimitive(it) }
+        params["form"] = JsonPrimitive(form.wire)
+        params["autoNext"] = JsonPrimitive(autoNext)
         // Return once the core has taken the playback subscription, so the caller can close
         // Versions without its unsubscribe overtaking this subscribe.
         return PlaybackView(client, scope, JsonObject(params)).also {
