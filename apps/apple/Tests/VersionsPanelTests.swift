@@ -136,7 +136,7 @@ private let fourKHidden = PanelFixtures.fourKHidden
     Rules.leave(nil) { sent.append($0) }
     #expect(sent.isEmpty)
     let model = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player/PlayerModel.swift"), encoding: .utf8)
-    #expect(wired(try body(of: "    func close() {", in: model), "VersionsPanelRules.leave(versions?.snapshot) { versions?.showLarger($0) }"))
+    #expect(wired(try body(of: "    func close()", in: model), "VersionsPanelRules.leave(versions?.snapshot) { versions?.showLarger($0) }"))
 }
 
 @Test func thePanelOpensOnThePlayingQualityElseAll() throws {

@@ -291,10 +291,10 @@ struct SubtitleMenuPanel: View {
         HStack(spacing: Theme.Space.s) {
             Text("\(bar.names.timing) \(PlayerLayout.delayText(model.subtitleDelay))").monospacedDigit()
             Button { model.setSubtitleDelay(PlayerLayout.nudge(model.subtitleDelay, by: -PlayerLayout.subtitleStep), spoken: true) } label: {
-                Label(bar.earlier, glyph: "minus")
+                Label("\u{2212}0.1 s", glyph: "minus")
             }
             Button { model.setSubtitleDelay(PlayerLayout.nudge(model.subtitleDelay, by: PlayerLayout.subtitleStep), spoken: true) } label: {
-                Label(bar.later, glyph: "plus")
+                Label("+0.1 s", glyph: "plus")
             }
             if line.resetHint != nil {
                 Button { model.resetTiming(second: false) } label: { Label(bar.reset, glyph: "rotate-ccw") }
