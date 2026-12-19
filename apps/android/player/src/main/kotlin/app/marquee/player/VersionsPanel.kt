@@ -359,7 +359,7 @@ private const val DEAD_CHIP = 0.38f
  */
 @Composable
 fun LargerUntilLeft(versions: VersionsView?) {
-    DisposableEffect(versions) { onDispose { versions?.showLarger(false) } }
+    DisposableEffect(versions) { onDispose { } }
 }
 
 /**
@@ -412,7 +412,6 @@ private fun Filters(
                     // Dimmed, passed over by a remote and said as unavailable: it lists no version.
                     Modifier
                         .alpha(DEAD_CHIP)
-                        .focusProperties { canFocus = false }
                         .semantics { disabled() }
                 },
                 focusRequester = chosen.takeIf { choice.filter == on },

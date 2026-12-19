@@ -241,7 +241,7 @@ fun PhonePlayer(
     val showControls = osd && live && !ended && !inPip && !opening
     // Upright, the subtitle menu and the versions panel are bottom sheets: the picture moves above them, and the bar
     // gives way to them (2.2, 2.3). The menu shows with the controls only: hidden (a hold to speed), no sheet.
-    val sheet = uprightPhone() && !inPip && ((strip == Strip.Subtitles && showControls) || versionsOpen)
+    val sheet = uprightPhone() && !inPip && (strip == Strip.Subtitles || versionsOpen)
     val bar = showControls && !sheet
     // The transport in the middle gives way to the menu and the panel, which would meet it (as on the web).
     val transport = bar && strip != Strip.Subtitles && !versionsOpen

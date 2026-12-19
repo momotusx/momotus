@@ -280,7 +280,7 @@ fun TvPlayer(
         enterOn = null
     }
     LaunchedEffect(stage == Stage.Failed) {
-        if (stage == Stage.Failed && !panelOver) {
+        if (stage == Stage.Failed) {
             withFrameNanos { }
             runCatching { failFocus.requestFocus() }
         }
