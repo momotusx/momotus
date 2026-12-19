@@ -115,7 +115,7 @@ fun StreamChoiceScreen(session: CoreSession) {
  * The File size chip shown as chosen: the soft limit once File size wrote it; until then the cap the list hides over
  * (the owner's 10 GB), which the line under it names, never the first run's soft limit it does not say.
  */
-internal fun sizeShown(s: StreamPrefs): Long? = if (s.sizeChosen) s.sizeLimitBytes else s.hideOverBytes
+internal fun sizeShown(s: StreamPrefs): Long? = s.sizeLimitBytes
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
