@@ -72,6 +72,8 @@ private let fourKHidden = PanelFixtures.fourKHidden
     #expect(StreamChoice.words.page.bestPick == "Best pick")
     #expect(Rules.badgeChoices([pick, q, hdr]) == [[pick, q, hdr], [q, hdr], [q]])
     #expect(Rules.badgeChoices([q, hdr]) == [[q, hdr], [q]])
+    let atmos = B(text: "Dolby Atmos", look: .plain)
+    #expect(Rules.badgeChoices([q, hdr, atmos]) == [[q, hdr, atmos], [q, hdr], [q]])
     #expect(Rules.badgeChoices([pick, q]) == [[pick, q], [q]])
     #expect(Rules.badgeChoices([pick]) == [[pick]])
     #expect(Rules.badgeChoices([]) == [[]])
