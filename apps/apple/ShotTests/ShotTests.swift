@@ -17,7 +17,13 @@ import Testing
     // The player and the versions read these through their debug fixtures, before anything else asks.
     let versionsFile = temp.appending(path: "versions.json")
     let playbackFile = temp.appending(path: "playback.json")
-    try Data(PanelFixtures.versions(hidden: PanelFixtures.fourKHidden).utf8).write(to: versionsFile)
+    // The pick, the row the panel lands on (the TV's focus), carries a sound badge and On this device: every mark a
+    // focused row draws, to see they stay readable on its fill.
+    let pick = PanelFixtures.row("a", "1080p", seeds: 1204, gb: 4)
+    let marked = pick.replacingOccurrences(of: #""features": []"#, with: #""features": ["5.1"], "onDevice": "On this device""#)
+    let versionsJSON = PanelFixtures.versions(hidden: PanelFixtures.fourKHidden).replacingOccurrences(of: pick, with: marked)
+    #expect(versionsJSON.components(separatedBy: "On this device").count == 3)
+    try Data(versionsJSON.utf8).write(to: versionsFile)
     try Data(PanelFixtures.playback().utf8).write(to: playbackFile)
     UserDefaults.standard.set(versionsFile.path, forKey: "MQVersionsFixture")
     UserDefaults.standard.set(playbackFile.path, forKey: "MQPlaybackFixture")
