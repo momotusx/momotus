@@ -180,7 +180,7 @@ fun SubtitleMenu(
     val state = menuState(languages, controller.subtitlesPending)
     val off = rows.none { it.selected && it.id != TRACK_OFF }
     val shown = filterLanguages(languages, query)
-    val open = openLanguage(shown, opened)
+    val open = shown.singleOrNull()?.key ?: openLanguage(shown, opened)
     val single = searchOpens(shown, query)
     LaunchedEffect(query, single) { single?.let(onOpen) }
     val timing = controller.quickShift
@@ -413,7 +413,7 @@ private fun FileRow(
         // With no badges the name has the row's width; with them it shares it, the badges at the right.
         MqText(
             option.name,
-            Modifier.weight(1f, fill = badges.isEmpty()),
+            Modifier.weight(1f, fill = false),
             role = TextRole.Callout,
             color = ink.text,
             weight = if (option.selected) FontWeight.SemiBold else FontWeight.Medium,

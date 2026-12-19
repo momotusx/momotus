@@ -162,7 +162,7 @@ fun rowQuality(
     row: VersionRow,
     core: Map<String, SectionQuality> = emptyMap(),
 ): SectionQuality =
-    core[row.key]?.takeIf { it in PanelFilter.entries.mapNotNull { f -> f.quality } } ?: qualityOf(row.quality)
+    core[row.key]?.takeIf { it in PanelFilter.entries.mapNotNull { f -> f.quality } } ?: SectionQuality.Other
 
 /** The core's split of a quality word. */
 fun qualityOf(quality: String): SectionQuality {
@@ -409,7 +409,7 @@ fun PanelOverPlayer(
         controller.covered = open
         onDispose { controller.covered = true }
     }
-    if (open && !inPip) panel()
+    if (open) panel()
 }
 
 /** The filter chips (2.3.3): a divider before Direct links, each with its count; OK switches. */
