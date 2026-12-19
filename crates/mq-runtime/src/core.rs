@@ -222,6 +222,8 @@ struct Inner {
     /// The error reports' drain and uploader runs for this open
     /// (plans/error-reports.md 5.2), started by the app's `reportContext`.
     reports_started: std::sync::atomic::AtomicBool,
+    /// The loading deck's facts and its test hook (plans/loading-deck-build.md 5).
+    deck: crate::deck::Deck,
 }
 
 /// What is one per data directory however often it is opened: the library
@@ -461,6 +463,7 @@ impl Core {
                 downloads: std::sync::OnceLock::new(),
                 walk,
                 reports_started: std::sync::atomic::AtomicBool::new(false),
+                deck: crate::deck::Deck::default(),
             }),
             profile: profile.into(),
             scope: None,
@@ -604,6 +607,10 @@ impl Core {
 
     pub fn http(&self) -> &HttpClient {
         &self.inner.http
+    }
+
+    pub(crate) fn deck(&self) -> &crate::deck::Deck {
+        &self.inner.deck
     }
 
     /// The built-in TurkceAltyazi.org source.

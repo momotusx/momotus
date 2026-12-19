@@ -19,6 +19,8 @@ use std::time::Duration;
 const KEPT_FOR: Duration = Duration::from_secs(24 * 3600);
 const REST: Duration = Duration::from_secs(60);
 const KEPT: usize = 200;
+/// A score, 0 to 10, and the votes behind it.
+type Score = (f64, u64);
 /// TMDB's and Trakt's numbers show only with at least this many votes: a
 /// handful of votes is noise, and one reads 10.0.
 pub(crate) const MIN_VOTES: u64 = 10;
@@ -52,20 +54,20 @@ impl std::fmt::Debug for TmdbHost {
     }
 }
 
-enum Got<T> {
+pub(crate) enum Got<T> {
     Answer(T),
     /// A failure: the title is not asked again until `REST` has passed.
     Rest,
 }
 
-enum Held<T> {
+pub(crate) enum Held<T> {
     Answer(T),
     Resting,
     Nothing,
 }
 
 /// One map of answers by title.
-struct Kept<T> {
+pub(crate) struct Kept<T> {
     map: HashMap<String, (Instant, Got<T>)>,
 }
 
@@ -78,7 +80,7 @@ impl<T> Default for Kept<T> {
 }
 
 impl<T: Clone> Kept<T> {
-    fn held(&self, key: &str, now: Instant) -> Held<T> {
+    pub(crate) fn held(&self, key: &str, now: Instant) -> Held<T> {
         match self.map.get(key) {
             Some((at, Got::Answer(v))) if now.duration_since(*at) < KEPT_FOR => {
                 Held::Answer(v.clone())
@@ -88,7 +90,7 @@ impl<T: Clone> Kept<T> {
         }
     }
 
-    fn put(&mut self, key: String, got: Got<T>, now: Instant) {
+    pub(crate) fn put(&mut self, key: String, got: Got<T>, now: Instant) {
         self.map.retain(|_, (at, got)| {
             let life = match got {
                 Got::Answer(_) => KEPT_FOR,
@@ -394,6 +396,28 @@ impl Core {
             )
             .await??;
         Some(format!("{}/{}{path}", tmdb::IMAGES, tmdb::STILL_SIZE))
+    }
+
+    /// TMDB's and Trakt's scores (0 to 10, votes) for `imdb` as `kind`, when
+    /// the title page already has them: never a request (the loading deck,
+    /// plans/loading-deck-build.md 5). Nothing for a kids profile; Trakt's
+    /// nothing in Incognito, as `trakt_score`.
+    pub(crate) fn scores_held(&self, kind: &str, imdb: &str) -> (Option<Score>, Option<Score>) {
+        if kids(self) {
+            return (None, None);
+        }
+        let trakt = self.trakt();
+        let memory = lock(&trakt.lookups);
+        let now = Instant::now();
+        let tmdb = match memory.tmdb.held(imdb, now) {
+            Held::Answer(finds) => finds.of(Some(kind)).map(|f| (f.score, f.votes)),
+            _ => None,
+        };
+        let trakt = match memory.scores.held(&key(kind, imdb), now) {
+            Held::Answer(score) if !self.incognito() => score,
+            _ => None,
+        };
+        (tmdb, trakt)
     }
 
     /// Trakt's score (rating 0 to 10, votes) for a title of `kind` (`movie`

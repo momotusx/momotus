@@ -846,6 +846,27 @@ impl Library {
         })
     }
 
+    /// The names the library keeps for `item_ids`, by id (the loading deck's
+    /// director match, plans/loading-deck-build.md 2).
+    pub fn item_names(
+        &self,
+        profile: &str,
+        item_ids: &[&str],
+    ) -> Result<std::collections::HashMap<String, String>, LibraryError> {
+        if item_ids.is_empty() {
+            return Ok(Default::default());
+        }
+        self.read(|c| {
+            let marks = vec!["?"; item_ids.len()].join(",");
+            let mut stmt = c.prepare(&format!(
+                "SELECT item_id, name FROM library_items WHERE profile_id = ? AND item_id IN ({marks})"
+            ))?;
+            let args = std::iter::once(&profile).chain(item_ids.iter());
+            stmt.query_map(rusqlite::params_from_iter(args), |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+    }
+
     pub fn watched_videos(
         &self,
         profile: &str,

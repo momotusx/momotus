@@ -406,6 +406,14 @@ impl Visit for Message {
     }
 }
 
+/// The relay the app named in its `reportContext`: the loading deck asks it
+/// for a title's facts (plans/loading-deck-build.md 5), whether or not
+/// reports are on. `None` where the app names none (debug, walk and bench
+/// builds, webOS, tvOS, tests that do not).
+pub(crate) fn relay_address() -> Option<String> {
+    guard(&CONTEXT).as_ref().map(|(_, server)| server.clone())
+}
+
 impl Core {
     /// The app's `reportContext`: who it is and where reports go. Starts
     /// this open's drain and uploader once. No context, no upload: tests,

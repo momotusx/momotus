@@ -765,13 +765,17 @@ struct State {
     /// The HTTP capacity sample was taken (once per view: at 30 s, or when
     /// the view closes first, as a short trailer's does).
     sampled: bool,
-    /// A zap play (plans/zap.md 1.2): where it started, and whether it is
-    /// still held (no progress, Trakt or stream memory) until it has played
-    /// `zap::HOLD_MS`, counted across sources (`adopt` never resets it).
     /// The loading deck's context (`deck_for`): the app's form and whether
     /// its own autoplay opened this start (plans/loading-deck-build.md 5).
     deck_form: mq_deck::DeckForm,
     auto_next: bool,
+    /// The deck's rotation (`deck`), and a number `end_deck` bumps, so a
+    /// task that lost the race to it never shows a card again.
+    deck_task: Option<JoinHandle<()>>,
+    deck_run: u64,
+    /// A zap play (plans/zap.md 1.2): where it started, and whether it is
+    /// still held (no progress, Trakt or stream memory) until it has played
+    /// `zap::HOLD_MS`, counted across sources (`adopt` never resets it).
     zap_at: Option<u64>,
     zap_held: bool,
     zap_played_ms: u64,
@@ -1044,6 +1048,8 @@ impl State {
             dirty: false,
             deck_form: mq_deck::DeckForm::Tv,
             auto_next: false,
+            deck_task: None,
+            deck_run: 0,
             zap_at: None,
             zap_held: false,
             zap_played_ms: 0,
@@ -2161,6 +2167,10 @@ impl PlaybackView {
                     self.snapshot.set(s.snapshot.clone());
                 }
             }
+            // The first frame plays on: the deck fades with the loading layer.
+            if s.snapshot.phase == PlaybackPhase::Ready && s.advancing && end_deck(&mut s) {
+                self.snapshot.set(s.snapshot.clone());
+            }
             if s.snapshot.phase == PlaybackPhase::Ready && s.advancing {
                 let played = s.played_ms;
                 // Playing on ends a stall the player never said was over.
@@ -2519,6 +2529,7 @@ fn begin_reopen(s: &mut State, idx: usize, back_off: bool, kind: &'static str) {
         s.snapshot.resume_ms = Some(at);
     }
     s.snapshot.reopened = true;
+    end_deck(s);
     s.snapshot.phase = PlaybackPhase::Resolving;
     s.snapshot.key = None;
     s.snapshot.moved = None;
@@ -2945,6 +2956,7 @@ impl Drop for PlaybackView {
         if let Some(task) = lock(&self.state).segments_task.take() {
             task.abort();
         }
+        end_deck(&mut lock(&self.state));
         self.save();
         // A task still running after the abort can never adopt a lease now.
         let sample = {
@@ -2973,6 +2985,104 @@ impl Drop for PlaybackView {
         };
         if let Some(sample) = sample {
             record_http_sample(&self.core, sample);
+        }
+    }
+}
+
+/// The deck ends: its card goes and its task stops. Whether a card showed.
+fn end_deck(s: &mut State) -> bool {
+    s.deck_run += 1;
+    if let Some(task) = s.deck_task.take() {
+        task.abort();
+    }
+    s.snapshot.deck.take().is_some()
+}
+
+/// When the deck's first card shows, from the loading screen's start.
+const DECK_AFTER: Duration = Duration::from_secs(8);
+/// How often the deck looks again while it has no card to show.
+const DECK_IDLE: Duration = Duration::from_secs(1);
+
+/// One start's loading deck (plans/loading-deck-build.md 5): from
+/// `DECK_AFTER` into the start, a card at a time, each for its dwell, past
+/// `ready` until `end_deck` (the first frame playing on, a failure, a
+/// reopen, the view's end). Cards are composed again whenever the relay's
+/// facts come; the relay is asked only here, never with the setting off or
+/// for a kids profile.
+async fn deck(
+    core: Core,
+    target: Arc<PlayTarget>,
+    state: Weak<Mutex<State>>,
+    snapshot: SharedObservable<PlaybackSnapshot>,
+    run: u64,
+) {
+    if !core.deck_on() {
+        return;
+    }
+    let Some(since) = state.upgrade().map(|s| lock(&s).loading_since) else {
+        return;
+    };
+    let mut local = core.deck_local(&target).await;
+    let ids = crate::deck::deck_ids(&target);
+    let (got, mut facts_in) = tokio::sync::mpsc::unbounded_channel();
+    let fetch = async {
+        for (slot, id) in ids.iter().enumerate() {
+            if let Some(facts) = core.deck_facts(id).await {
+                let _ = got.send((slot, facts));
+            }
+        }
+    };
+    let mut fetch = std::pin::pin!(fetch);
+    let mut fetching = true;
+    // The title's (or the episode's) row, then the series'.
+    let mut facts: [Option<Arc<mq_deck::TitleFacts>>; 2] = [None, None];
+    let seed = mq_library::hlc::now_ms();
+    let mut rotation = crate::deck::Rotation::default();
+    let mut at = since + DECK_AFTER;
+    loop {
+        tokio::select! {
+            () = &mut fetch, if fetching => {
+                fetching = false;
+                continue;
+            }
+            Some((slot, got)) = facts_in.recv() => {
+                facts[slot] = Some(got);
+                continue;
+            }
+            () = mq_rt::sleep_until(at) => {}
+        }
+        let Some(state) = state.upgrade() else { return };
+        {
+            let s = lock(&state);
+            if s.deck_run != run || s.closed {
+                return;
+            }
+            local.form = s.deck_form;
+            local.auto_next = s.auto_next;
+            local.quality = s
+                .candidates
+                .get(s.next.saturating_sub(1))
+                .and_then(crate::deck::quality);
+        }
+        local.watched_by_director = core.watched_by_director(&facts, &target.item_id);
+        let cards = core.deck_cards(facts[0].as_deref(), facts[1].as_deref(), &local);
+        let cards = mq_deck::card::order(cards, &local, seed);
+        let view = rotation.next(&cards, local.series);
+        if view.is_none() && !fetching {
+            // Nothing to show, and nothing more is coming.
+            return;
+        }
+        at = mq_rt::Instant::now()
+            + view.as_ref().map_or(DECK_IDLE, |v| {
+                Duration::from_millis(u64::from(v.card.dwell_ms))
+            });
+        let mut s = lock(&state);
+        if s.deck_run != run || s.closed {
+            return;
+        }
+        if s.snapshot.deck != view {
+            s.snapshot.deck = view;
+            snapshot.set(s.snapshot.clone());
         }
     }
 }
@@ -3499,6 +3609,7 @@ fn drop_words(played_ms: u64, stalled: Option<Duration>) -> String {
 /// with the sources tried (never in Incognito: `reports::push` drops it).
 fn failed(s: &mut State) {
     end_reopen(s, false);
+    end_deck(s);
     let empty = s.failed_as.unwrap_or(EmptyKind::Unreachable);
     if s.snapshot.phase != PlaybackPhase::Failed {
         s.play.note("failed", None, None, None);
@@ -3922,6 +4033,23 @@ async fn resolve_next(
             }
             let swarm = matches!(stream.source, Source::Torrent { .. })
                 && by_engine(&stream, core.debrid().is_some(), core.has_engine());
+            // A loading screen's first source starts its deck: never in a
+            // zap (the title is hidden), a reopen or once a source played.
+            if s.snapshot.start.is_none()
+                && s.recover.is_none()
+                && s.zap_at.is_none()
+                && !s.progressed
+                && s.deck_task.is_none()
+            {
+                let task = deck(
+                    core.clone(),
+                    target.clone(),
+                    Arc::downgrade(&state),
+                    snapshot.clone(),
+                    s.deck_run,
+                );
+                s.deck_task = Some(mq_rt::spawn(task));
+            }
             begin_start(
                 &mut s,
                 if swarm {
