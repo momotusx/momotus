@@ -137,7 +137,7 @@ private func source(_ path: String) throws -> String {
     #expect(screen.contains(".onMoveCommand { _ in if !starting { touched(toggle: false) } }"))
     #expect(try body(of: "private func backButton(", in: try source("Player/LoadingLayer.swift")).contains(".accessibilitySortPriority(1)"), "VoiceOver reaches Back first")
     let layerFile = try source("Player/LoadingLayer.swift")
-    #expect(layerFile.contains(".modifier(Pulse(on: !reduceMotion))"), "the pulse runs under reduced motion")
+    #expect(layerFile.contains(".modifier(Pulse(on: !reduceMotion))"), "the pulse stops under reduced motion")
     #expect(layerFile.contains("ArtLoader.shared.image(logo, maxPixels: ArtSize.logo)"), "the logo skips the loader's trim")
     #expect(!layerFile.contains(".focused(") && !layerFile.contains("defaultFocus"), "the layer takes focus by itself")
 }
