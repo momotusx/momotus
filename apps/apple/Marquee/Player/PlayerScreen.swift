@@ -523,9 +523,7 @@ struct PlayerScreen: View {
         #elseif os(tvOS)
         // Back one step at a time, as Leanback and the Android TV app do: an
         // open menu closes itself first, then the controls hide, then the player leaves.
-        .onExitCommand {
-            if showVersions { closeVersions() } else if controlsShown { withAnimation(Theme.Motion.panel) { controls = false } } else { close() }
-        }
+        .onExitCommand { escape(hidesControls: controlsShown) }
         // The remote's Play/Pause, wherever focus is: it toggles and shows the controls.
         .onPlayPauseCommand {
             model.togglePlay()
@@ -823,12 +821,14 @@ struct PlayerScreen: View {
     }
     #endif
 
-    /// Escape or Back: the Style row first, then the strip, then Versions, then the player (section 6).
-    private func escape() {
-        switch BarRules.back(strip: model.strip, style: model.styleOpen, versions: showVersions) {
+    /// Escape or Back: Versions first, then the Style row, then the strip, then (the TV's remote) the controls, then
+    /// the player (section 6).
+    private func escape(hidesControls: Bool = false) {
+        switch BarRules.back(strip: model.strip, style: model.styleOpen, versions: showVersions, hidesControls: hidesControls) {
         case .closeVersions: closeVersions()
         case .closeStyle: withAnimation(Theme.Motion.panel) { model.styleOpen = false }
         case .closeStrip: withAnimation(Theme.Motion.panel) { model.strip = nil }
+        case .hideControls: withAnimation(Theme.Motion.panel) { controls = false }
         case .player: close()
         }
     }
@@ -957,12 +957,13 @@ struct SubtitleBlock: View {
     /// Settings' previews: their own size (the tile's), and a narrow side margin.
     var fixedPoints: CGFloat?
     var side = Theme.Space.l
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let style = CaptionStyle.current
         let drawn = SubtitleLooks.drawn(look, systemInsists: insists)
         let points = fixedPoints ?? SubtitleLooks.dynamicType(
-            SubtitleLooks.points(look, pictureHeight: pictureHeight, phone: phone, size: size, captionScale: style.scale))
+            SubtitleLooks.points(look, pictureHeight: pictureHeight, phone: phone, size: size, captionScale: style.scale), size: typeSize)
         VStack(spacing: points * 0.25) {
             if let second {
                 line(second, style: style, points: points * scale, drawn: drawn)

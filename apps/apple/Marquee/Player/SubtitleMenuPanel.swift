@@ -78,7 +78,10 @@ struct SubtitleMenuPanel: View {
         .defaultFocus($focus, SubtitleMenuRules.landing(all, subtitle: model.subtitle, fileIndex: model.textTrack).row)
         #endif
         .onChange(of: query) {
-            if let tag = SubtitleMenuRules.searchOpens(shown, query: query) { open = tag }
+            let was = focus ?? current
+            let next = SubtitleMenuRules.afterSearch(shown, query: query, open: open, focus: was)
+            open = next.open
+            if next.focus != was { setRow(next.focus) }
         }
         .onAppear {
             let landing = SubtitleMenuRules.landing(all, subtitle: model.subtitle, fileIndex: model.textTrack)
@@ -86,6 +89,9 @@ struct SubtitleMenuPanel: View {
             setRow(landing.row)
             #if os(macOS)
             panelFocused = true
+            #elseif os(tvOS)
+            // The open language's files are drawn on the next pass, in a lazy stack: the focus lands once they are.
+            Task { @MainActor in focus = landing.row }
             #endif
         }
     }
@@ -125,14 +131,18 @@ struct SubtitleMenuPanel: View {
                 .autocorrectionDisabled()
             #if !os(tvOS)
             if !query.isEmpty {
-                Button { query = "" } label: { Glyph("x", size: 13) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear the search")
+                Button { query = "" } label: {
+                    Glyph("x", size: 13).frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // The shared words have no clear-search word yet (player.menu.clearSearch is asked for).
+                .accessibilityLabel("Clear the search")
             }
             #endif
         }
         .padding(.horizontal, 12)
-        .frame(minHeight: 36)
+        .frame(minHeight: Theme.minTarget)
         .background(.white.opacity(0.1), in: Capsule())
         .id(Row.search)
     }
@@ -279,15 +289,15 @@ struct SubtitleMenuPanel: View {
         #if os(tvOS)
         // A remote: the steps as buttons, as the full picker has them.
         HStack(spacing: Theme.Space.s) {
-            Text("Timing \(PlayerLayout.delayText(model.subtitleDelay))").monospacedDigit()
+            Text("\(bar.names.timing) \(PlayerLayout.delayText(model.subtitleDelay))").monospacedDigit()
             Button { model.setSubtitleDelay(PlayerLayout.nudge(model.subtitleDelay, by: -PlayerLayout.subtitleStep), spoken: true) } label: {
-                Label("\u{2212}0.1 s", glyph: "minus")
+                Label(bar.earlier, glyph: "minus")
             }
             Button { model.setSubtitleDelay(PlayerLayout.nudge(model.subtitleDelay, by: PlayerLayout.subtitleStep), spoken: true) } label: {
-                Label("+0.1 s", glyph: "plus")
+                Label(bar.later, glyph: "plus")
             }
             if line.resetHint != nil {
-                Button { model.resetTiming(second: false) } label: { Label("Reset", glyph: "rotate-ccw") }
+                Button { model.resetTiming(second: false) } label: { Label(bar.reset, glyph: "rotate-ccw") }
             }
         }
         .buttonStyle(PillButtonStyle())

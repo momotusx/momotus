@@ -60,7 +60,7 @@ private let fourKHidden = PanelFixtures.fourKHidden
     #expect(Rules.move(.filter(5), .left, filters: 6, dimmed: [3, 4], rows: 0, show: false, selected: 5) == .filter(2))
     #expect(Rules.move(.filter(2), .right, filters: 4, dimmed: [3], rows: 0, show: false, selected: 2) == .filter(2))
     let panel = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Versions/VersionsPanel.swift"), encoding: .utf8)
-    #expect(panel.contains(".disabled(chip.dimmed)\n                    .opacity(chip.dimmed ? 0.4 : 1)"))
+    #expect(wired(panel, ".disabled(chip.dimmed) .opacity(chip.dimmed ? 0.4 : 1)"))
     #expect(panel.contains("dimmed: Set(chips.indices.filter { chips[$0].dimmed })"))
 }
 
@@ -85,6 +85,56 @@ private let fourKHidden = PanelFixtures.fourKHidden
     #expect(Rules.section(sd, in: s) == "hd")
     let web = try JSONDecoder().decode(VersionRow.self, from: Data(row("r", "WEB-DL").utf8))
     #expect(Rules.section(web, in: s) == "other")
+    let qhd = try JSONDecoder().decode(VersionRow.self, from: Data(row("t", "1440p").utf8))
+    #expect(Rules.section(qhd, in: s) == "fhd")
+}
+
+/// The size filter counts the Archive's and the plugins' versions by quality, so the panel files them the
+/// same way: by the row's own section, else by its quality word as the core splits heights (1440p is 1080p's).
+@Test func archiveAndPluginRowsFileUnderTheirSection() throws {
+    var json = try #require(try JSONSerialization.jsonObject(with: Data(PanelFixtures.versions().utf8)) as? [String: Any])
+    let rows = { (list: [String]) in try JSONSerialization.jsonObject(with: Data("[\(list.joined(separator: ", "))]".utf8)) }
+    json["plugins"] = ["rows": try rows([row("p", "4K")]), "pending": false] as [String: Any]
+    json["archive"] = ["rows": try rows([row("r", "1440p"), row("x", "4K").replacingOccurrences(of: #""key": "x""#, with: #""key": "x", "section": "hd""#)]),
+                       "pending": false] as [String: Any]
+    let s = try JSONDecoder().decode(VersionsSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
+    let all = Rules.rows(s)
+    #expect(all.map(\.key).suffix(3) == ["p", "r", "x"])
+    #expect(Rules.rows(.section("uhd"), all, in: s).map(\.key) == ["d", "p"])
+    #expect(Rules.rows(.section("fhd"), all, in: s).map(\.key) == ["a", "b", "r"])
+    // The row's own section wins over its quality word.
+    #expect(Rules.rows(.section("hd"), all, in: s).map(\.key) == ["c", "x"])
+}
+
+/// one Show them per state, so the keys and the TV's focus have one place to land: the emptied line's
+/// while it shows (the foot keeps its words), else the foot's.
+@Test func thePanelHasOneShowThem() throws {
+    let s = try snapshot(hidden: fourKHidden)
+    let emptied = Rules.emptied(.section("uhd"), shown: 0, s)
+    let foot = Rules.foot(s, cap: 10 * gb)
+    #expect(emptied != nil && foot != nil)
+    #expect(Rules.showAt(emptied: emptied, foot: foot) == .emptied)
+    #expect(Rules.showAt(emptied: nil, foot: foot) == .foot)
+    #expect(Rules.showAt(emptied: nil, foot: .listed("Versions over 10 GB are listed")) == .foot)
+    #expect(Rules.showAt(emptied: nil, foot: nil) == nil)
+    let panel = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Versions/VersionsPanel.swift"), encoding: .utf8)
+    #expect(wired(panel, "if showAt == .foot { largerButton(lists: foot.lists) }"))
+    #expect(wired(panel, "show: showAt != nil, selected: selectedIndex))"))
+}
+
+/// the panel's Show them lasts while the player does. Closing it sends showLarger(false) once larger
+/// versions are listed, so the title page's Versions and Play under it leave them out again.
+@Test func closingThePlayerLeavesTheLargerOutAgain() throws {
+    var sent: [Bool] = []
+    Rules.leave(try snapshot(hidden: nil, showing: true)) { sent.append($0) }
+    #expect(sent == [false])
+    sent = []
+    Rules.leave(try snapshot(hidden: fourKHidden, showing: false)) { sent.append($0) }
+    Rules.leave(try snapshot(hidden: fourKHidden)) { sent.append($0) }
+    Rules.leave(nil) { sent.append($0) }
+    #expect(sent.isEmpty)
+    let model = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player/PlayerModel.swift"), encoding: .utf8)
+    #expect(wired(try body(of: "    func close() {", in: model), "VersionsPanelRules.leave(versions?.snapshot) { versions?.showLarger($0) }"))
 }
 
 @Test func thePanelOpensOnThePlayingQualityElseAll() throws {
@@ -206,7 +256,7 @@ private let fourKHidden = PanelFixtures.fourKHidden
     #expect(panel.contains("FlowRow(spacing: 8, middle: true) { chipButtons }"))
     #expect(panel.contains("if !sheet { Text(words.page.playing).fontWeight(.semibold) }"))
     // A row's badges drop whole from the last, never cut to "..." (seen in the shots).
-    #expect(panel.contains("ForEach(Array(Rules.badgeChoices(badges).enumerated()), id: \\.offset) { _, choice in\n                BadgeRow(badges: choice).fixedSize()"))
+    #expect(wired(panel, "ForEach(Array(Rules.badgeChoices(badges).enumerated()), id: \\.offset) { _, choice in BadgeRow(badges: choice).fixedSize()"))
     let c = Rules.sheetColumns
     #expect(390 - 2 * 18 - 2 * 8 - 4 * 8 - (c.sharedBy + c.starts + c.size + c.playing) >= 70)
 }
@@ -227,7 +277,7 @@ private let fourKHidden = PanelFixtures.fourKHidden
     #expect(!screen.contains("VersionsScreen(model: versions, heading: model.route.target.title"))
     // The page and the panel show the same foot, and Show them is the core's showLarger.
     let page = try String(contentsOf: app.appending(path: "Versions/VersionsScreen.swift"), encoding: .utf8)
-    #expect(page.contains("if let foot = VersionsPanelRules.foot(snapshot, cap: prefs?.snapshot?.streams.hideOverBytes) {\n                LargerFoot(foot: foot) { model.showLarger($0) }"))
+    #expect(wired(page, "if let foot = VersionsPanelRules.foot(snapshot, cap: prefs?.snapshot?.streams.hideOverBytes) { LargerFoot(foot: foot) { model.showLarger($0) }"))
     #expect(page.contains(".onAppear { if prefs == nil { prefs = LiveRecord(\"settings\", core: core) } }"))
     let panel = try String(contentsOf: app.appending(path: "Versions/VersionsPanel.swift"), encoding: .utf8)
     #expect(panel.contains("Button(lists ? words.page.larger.show : words.page.larger.hide) { model.showLarger(lists) }"))

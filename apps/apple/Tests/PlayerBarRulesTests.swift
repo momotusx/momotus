@@ -149,6 +149,19 @@ private final class ManualTime: @unchecked Sendable {
     #expect(BarRules.back(strip: .audio, style: false, versions: false) == .closeStrip)
 }
 
+/// The TV's Back (review W6): with the focus gone down to the bar, an open menu still closes before the controls hide,
+/// or it would come back with them; with nothing open the controls hide, then the player leaves.
+@Test func theTVsBackClosesTheMenuBeforeItHidesTheControls() throws {
+    #expect(BarRules.back(strip: .subtitles, style: false, hidesControls: true) == .closeStrip)
+    #expect(BarRules.back(strip: .subtitles, style: true, hidesControls: true) == .closeStyle)
+    #expect(BarRules.back(strip: nil, style: false, hidesControls: true) == .hideControls)
+    #expect(BarRules.back(strip: nil, style: false, hidesControls: false) == .player)
+    #expect(BarRules.back(strip: nil, style: false, versions: true, hidesControls: true) == .closeVersions)
+    let screen = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appending(path: "../Marquee/Player/PlayerScreen.swift"), encoding: .utf8)
+    #expect(wired(screen, ".onExitCommand { escape(hidesControls: controlsShown) }"))
+}
+
 @Test func aShowStartsOnItsFinalLayout() throws {
     // Review P2-5: the controls are made again on every show; the first pass uses the width kept on the model
     // while the window is the same, else the window's, never 0 (which laid the Mac out on two rows for a frame).
