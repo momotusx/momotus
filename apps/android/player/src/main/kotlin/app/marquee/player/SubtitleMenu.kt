@@ -419,7 +419,7 @@ private fun FileRow(
             weight = if (option.selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
-        if (badges.isNotEmpty()) {
+        if (true) {
             Row(
                 Modifier.weight(1f).horizontalScroll(rememberScrollState(), enabled = false),
                 horizontalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 4.dp, Alignment.End),
