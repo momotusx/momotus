@@ -39,14 +39,22 @@ export function holdOrder(rows: VersionRow[], seen: string[]): VersionRow[] {
 /** How many versions over the cap a filter would show (`largerHidden`). */
 const hiddenIn = (h: LargerHidden | null, f: Filter) => (!h ? 0 : f === "all" ? h.count : f === "direct" ? h.direct : h.byQuality[f]);
 
-/** A filter's rows: All every one, a quality its section's (the core's `sections`, addons' rows), Direct links each
- * row a direct link plays. ponytail: plugin and Archive rows show under All and Direct only (no section from the core). */
+/** A row's quality section: the core's on the row, else its place in the core's `sections`, else read from its
+ * headline as the core's `section()` splits heights (4K; 1440p and 1080p; 720p and SD; anything else Other). Every
+ * source counts, plugins and the Archive too, as the size filter's `byQuality` does. */
+export function rowSection(r: VersionRow & { section?: SectionQuality }, sections: VersionsSnapshot["sections"] = []): SectionQuality {
+  if (r.section) return r.section;
+  const listed = sections.find((x) => x.keys.includes(r.key))?.quality;
+  if (listed) return listed;
+  return r.quality === "4K" ? "uhd" : /^(1440|1080)p$/.test(r.quality) ? "fhd" : r.quality === "720p" || r.quality === "SD" ? "hd" : "other";
+}
+
+/** A filter's rows: All every one, a quality its section's, Direct links each row a direct link plays. */
 export function filterRows(s: Snap, f: Filter): VersionRow[] {
   const all = panelRows(s);
   if (f === "all") return all;
   if (f === "direct") return all.filter((r) => r.kind === "direct");
-  const keys = new Set(s.sections.find((x) => x.quality === f)?.keys ?? []);
-  return all.filter((r) => keys.has(r.key));
+  return all.filter((r) => rowSection(r, s.sections) === f);
 }
 
 /** `dim`: a quality with no version here and none the size filter left out: drawn dimmed, never focused. */
@@ -68,10 +76,10 @@ export function panelFilters(s: Snap): FilterChip[] {
     }));
 }
 
-/** 2.3.3: the playing version's quality section, else All (a section that lists nothing, a row in none). */
+/** 2.3.3: the playing version's quality section, else All (a version the panel does not list). */
 export function openFilter(s: Snap, playing: string | null): Filter {
-  const q = s.sections.find((x) => playing && x.keys.includes(playing))?.quality;
-  return q && filterRows(s, q).length ? q : "all";
+  const row = panelRows(s).find((r) => r.key === playing);
+  return row ? rowSection(row, s.sections) : "all";
 }
 
 const pair = (p: string[], n: number) => (p[n === 1 ? 0 : 1] ?? "").replaceAll("{n}", n.toLocaleString("en-US"));
