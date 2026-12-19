@@ -321,6 +321,20 @@ class PhonePlayerBarTest {
     }
 
     @Test
+    fun `a search's one result opens once, a tap closes it and it stays closed until the search changes`() {
+        playing()
+        openMenu()
+        compose.onNodeWithContentDescription("Search 2 languages").performTextInput("tür")
+        compose.onNodeWithContentDescription("Turkish 1", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Turkish, Türkçe, 1 file").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Turkish 1", substring = true).assertDoesNotExist()
+        // A changed search opens its one result again.
+        compose.onNodeWithContentDescription("Search 2 languages").performTextInput("k")
+        compose.onNodeWithContentDescription("Turkish 1", substring = true).assertExists()
+    }
+
+    @Test
     fun `Back clears the search first, so the one language it opened closes, then Back closes the menu`() {
         playing()
         openMenu()

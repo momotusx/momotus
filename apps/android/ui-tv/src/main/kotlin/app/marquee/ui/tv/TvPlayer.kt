@@ -403,6 +403,7 @@ fun TvPlayer(
 
             strip == Strip.Subtitles && menuQuery.isNotEmpty() -> {
                 menuQuery = ""
+                menuOpen = null
             }
 
             strip == Strip.Subtitles && menuOpen != null -> {

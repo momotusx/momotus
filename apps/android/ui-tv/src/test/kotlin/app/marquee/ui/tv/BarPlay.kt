@@ -99,4 +99,4 @@ private const val SNAPSHOT =
         """"nativeName":"English","name":"CAKES, WEB 1080p","source":"OpenSubtitles v3","forced":false,""" +
         """"hearingImpaired":false},""" +
         """{"url":"http://127.0.0.1:7781/tr.srt","lang":"tur","language":"tr","languageName":"Turkish",""" +
-        """"nativeName":"Türkçe","name":"Turkish 1","source":"SubSense","forced":false,"hearingImpaired":false}]}"""
+        """"nativeName":"Türkçe","name":"Turkish 1 Sintel.2010.1080p.BluRay.x264.DTS-HD.MA.5.1-LONGRELEASEGROUP","source":"SubSense","forced":false,"hearingImpaired":false}]}"""
