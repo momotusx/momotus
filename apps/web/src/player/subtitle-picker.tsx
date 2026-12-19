@@ -213,7 +213,7 @@ export function SubtitlePicker(props: {
               <button
                 class="subp-clear"
                 data-f="sub:clear"
-                aria-label="Clear the search"
+                aria-label={choiceWords.player.menu.clearSearch}
                 onClick={() => {
                   setQuery("");
                   search?.focus();
