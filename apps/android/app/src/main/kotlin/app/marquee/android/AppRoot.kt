@@ -1144,10 +1144,14 @@ private fun AppNav(
                                             null
                                         },
                                     // Its Versions are the ones the player held open since Ready (nextToHold).
-                                    onNext = { next, binge -> replacePlayer(route, nextRoute(route, next, binge)) },
+                                    onNext = { next, binge, auto ->
+                                        replacePlayer(route, nextRoute(route, next, binge, auto))
+                                    },
                                     // The same video and Versions view, the offered version's key.
                                     // Another version mid-play goes on from where it was, never from the start again.
-                                    onOffer = { key -> replacePlayer(route, route.copy(key = key, startOver = false)) },
+                                    onOffer = { key ->
+                                        replacePlayer(route, route.copy(key = key, startOver = false, autoNext = false))
+                                    },
                                     // Where an addon is added (noSource). Accounts are set up in Settings only.
                                     onSettings = if (kids) null else ({ backStack.add(Route.Sources) }),
                                     onReplace = { replacePlayer(route, it) },

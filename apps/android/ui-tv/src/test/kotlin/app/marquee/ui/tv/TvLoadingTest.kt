@@ -15,11 +15,14 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -33,18 +36,24 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.media3.common.text.Cue
 import androidx.media3.ui.SubtitleView
+import app.marquee.core.DeckSamples
 import app.marquee.core.client.CoreClient
 import app.marquee.core.client.CoreJson
+import app.marquee.core.model.DeckCard
+import app.marquee.core.model.Dial
 import app.marquee.core.views.PlaybackView
 import app.marquee.design.Form
 import app.marquee.design.MarqueeTheme
+import app.marquee.player.BACK_CANCELS
 import app.marquee.player.CHOOSE_ANOTHER
+import app.marquee.player.DECK_TAG
 import app.marquee.player.LOADING_TAG
 import app.marquee.player.LoadingLayer
 import app.marquee.player.PlaybackController
 import app.marquee.player.SUBTITLE_PICKER_TAG
 import app.marquee.player.SubtitleDelay
 import app.marquee.player.TitleMark
+import app.marquee.player.ZapControls
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -68,6 +77,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The TV player's loading screen (plans/player-polish.md 1.2: the mark alone, nothing focused, the remote's Back
@@ -382,6 +393,76 @@ class TvLoadingTest {
         compose.waitUntil(10_000) { sent.any { "\"stalled\":false" in it } }
     }
 
+    /** Lets the core's thread and the main looper run until [done]. */
+    private fun runUntil(done: () -> Boolean) =
+        compose.waitUntil(10_000) {
+            Snapshot.sendApplyNotifications()
+            shadowOf(Looper.getMainLooper()).idle()
+            done()
+        }
+
+    @Test
+    fun `a fact card shows under the head at the top left, outside the live region, takes no focus, and Back leaves`() {
+        var left = 0
+        controller.showStatus("Starting 1080p, 1.5 GB")
+        compose.setContent { MarqueeTheme(Form.Tv) { TvPlayer(controller, false, {}, null, { _, _ -> }, { left++ }) } }
+        compose.runOnIdle { controller.attach(readyView(withDeck(DeckSamples.crew))) }
+        runUntil { controller.deck != null }
+        compose.waitForIdle()
+        compose.onNodeWithTag(DECK_TAG).assertExists()
+        compose.onNodeWithText("Ridley Scott").assertExists()
+        compose.onNodeWithText(BACK_CANCELS).assertExists()
+        // The head moved to the safe area's corner; the card starts under it.
+        val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val status = compose.onNodeWithText("Starting 1080p, 1.5 GB").fetchSemanticsNode().boundsInRoot
+        assertTrue(status.left < screen.width / 3 && status.bottom < screen.height / 3, "head at $status")
+        val eyebrow = compose.onNodeWithText("Director").fetchSemanticsNode().boundsInRoot
+        assertTrue(eyebrow.top >= status.bottom, "card at $eyebrow, under the head at $status")
+        // A new card is never announced: none of it sits in a live region.
+        val live = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+        compose.onAllNodes(hasText("Ridley Scott") and hasAnyAncestor(live)).assertCountEquals(0)
+        val focusable = SemanticsMatcher.keyIsDefined(SemanticsProperties.Focused)
+        compose.onAllNodes(hasAnyAncestor(hasTestTag(DECK_TAG)) and focusable).assertCountEquals(0)
+        compose.onAllNodes(isFocused() and hasClickAction()).assertCountEquals(0)
+        compose.onNodeWithTag(LOADING_TAG).performKeyInput { pressKey(Key.Back) }
+        compose.runOnIdle { assertEquals(1, left) }
+    }
+
+    @Test
+    fun `a stall over the picture shows no fact card, even one the core still holds`() {
+        compose.setContent { MarqueeTheme(Form.Tv) { TvPlayer(controller, false, {}, null, { _, _ -> }, {}) } }
+        compose.runOnIdle { controller.attach(readyView(withDeck(DeckSamples.reception))) }
+        runUntil { controller.stage == PlaybackController.Stage.Buffering }
+        compose.waitForIdle()
+        compose.onNodeWithTag(DECK_TAG).assertExists()
+        compose.runOnIdle { player.open() }
+        runUntil { controller.stage == PlaybackController.Stage.Playing }
+        compose.runOnIdle { player.stall() }
+        runUntil { controller.stage == PlaybackController.Stage.Buffering }
+        compose.waitForIdle()
+        compose.onNodeWithTag(LOADING_TAG).assertExists()
+        compose.onNodeWithTag(DECK_TAG).assertDoesNotExist()
+        assertTrue(controller.deck != null, "the app's own rule, not the core's")
+    }
+
+    @Test
+    fun `a zap shows no fact card: its words would name the hidden title`() {
+        val zap = ZapControls("Sintel", null, Dial.Near, {}, {}, {}, {})
+        compose.setContent {
+            MarqueeTheme(Form.Tv) { TvPlayer(controller, false, {}, null, { _, _ -> }, {}, zap = zap) }
+        }
+        compose.runOnIdle { controller.attach(readyView(withDeck(DeckSamples.crew))) }
+        runUntil { controller.stage == PlaybackController.Stage.Buffering }
+        compose.waitForIdle()
+        compose.onNodeWithTag(LOADING_TAG).assertExists()
+        compose.onNodeWithTag(DECK_TAG).assertDoesNotExist()
+        // Until What is this? the controller keeps it back too, as it keeps the backdrop and the logo.
+        compose.runOnIdle {
+            controller.revealed = false
+            assertNull(controller.deck)
+        }
+    }
+
     private val out = System.getenv("MARQUEE_SHOTS")?.let(::File)
 
     @Test
@@ -416,6 +497,9 @@ class TvLoadingTest {
 private const val READY_CHOOSE =
     """{"phase":"ready","url":"http://127.0.0.1:7780/video.mp4","key":"k1","attempt":1,"manifest":false,""" +
         """"subtitlesPending":false,"trakt":"off","subtitles":[],"chooseAnother":true}"""
+
+/** [READY] with the core's fact card on screen, as 8 s into a start. */
+private fun withDeck(card: DeckCard) = READY.dropLast(1) + ""","deck":${DeckSamples.json(DeckSamples.view(card))}}"""
 
 /** A playback snapshot with its stream, for [readyView]. */
 private const val READY =

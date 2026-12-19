@@ -27,9 +27,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import app.marquee.core.DeckSamples
 import app.marquee.design.Form
+import app.marquee.design.Icons
 import app.marquee.design.MarqueeTheme
+import app.marquee.design.RoundButton
 import app.marquee.player.LineTiming
 import app.marquee.player.LoadingLayer
 import app.marquee.player.PhoneSubtitleSheet
@@ -143,6 +147,39 @@ class PlayerShotsTest {
                 { 0.4f },
                 listOf("Finding the best version"),
             )
+        }
+    }
+
+    /**
+     * The loading deck (plans/loading-deck-build.md): each sample card under the head, which sits right of the
+     * player's Back row (drawn here as the player draws it).
+     */
+    @Test
+    fun deck() {
+        val cards =
+            listOf(
+                "crew" to DeckSamples.crew,
+                "reception" to DeckSamples.reception,
+                "where" to DeckSamples.where,
+                "page" to DeckSamples.page,
+                "career" to DeckSamples.career,
+                "episode" to DeckSamples.episode,
+            )
+        cards.forEachIndexed { i, (name, card) ->
+            shot("phone-deck-$name") {
+                Box(Modifier.fillMaxSize()) {
+                    LoadingLayer(
+                        "Blade Runner",
+                        TitleMark.Logo(logo()),
+                        art("backdrop.jpg").path,
+                        { 0.3f },
+                        listOf("Starting 1080p, 1.5 GB", "Finding peers, 3 so far"),
+                        deck = DeckSamples.view(card, i, cards.size),
+                        headAt = DpOffset(76.dp, 16.dp),
+                    )
+                    RoundButton(Icons.ArrowLeft, "Back", {}, Modifier.padding(16.dp))
+                }
+            }
         }
     }
 

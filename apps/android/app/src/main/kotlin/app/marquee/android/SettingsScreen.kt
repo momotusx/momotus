@@ -119,6 +119,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -1070,6 +1071,18 @@ private fun Playback(
                     }
                 }
             }
+            // Fact cards while a title takes long to start (plans/loading-deck-build.md); off asks the relay nothing.
+            SettingSwitch(
+                DECK_SETTING,
+                if (prefs.deckWhileLoading) "On" else "Off",
+                prefs.deckWhileLoading,
+            ) {
+                if (!busy) {
+                    run("Changing the facts while a title starts") {
+                        ops.setPrefs(deckPatch(!prefs.deckWhileLoading))
+                    }
+                }
+            }
             SoundRows()
         }
     }
@@ -1238,6 +1251,12 @@ internal const val SECOND_LINE_HELP =
 internal const val LAYOUT_HELP =
     "Stacked puts the second line above the first, Split at the top of the picture, One box both in one box."
 internal const val PAUSED_HELP = "The second line shows only while the video is paused."
+
+/** Settings > Playback's loading deck row (plans/loading-deck-build.md 5). */
+internal const val DECK_SETTING = "Facts while a title starts"
+
+/** What the row writes: the profile's `deckWhileLoading`, synced to its other devices. */
+internal fun deckPatch(on: Boolean): JsonObject = buildJsonObject { put("deckWhileLoading", JsonPrimitive(on)) }
 
 /**
  * This device: what this device keeps for itself, never synced (plans/appletv-polish.md decision 13). A TV has it where

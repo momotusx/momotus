@@ -25,6 +25,7 @@ import app.marquee.core.VersionsCopy
 import app.marquee.core.ZapCopy
 import app.marquee.core.client.CoreLog
 import app.marquee.core.client.snapshotValues
+import app.marquee.core.model.DeckForm
 import app.marquee.core.model.Dial
 import app.marquee.core.model.DownloadState
 import app.marquee.core.model.EmptyKind
@@ -93,12 +94,17 @@ private const val STARTED_OVER = "startedOver"
 internal fun playKey(route: Route.Player): VersionsKey =
     keyFor(route.kind, route.id, route.videoId, route.title, route.binge)
 
-/** The player route Next and autoplay replace [route] with: the next episode, Play's pick from [binge]'s line. */
+/**
+ * The player route Next and autoplay replace [route] with: the next episode, Play's pick from [binge]'s line; [auto]
+ * when the app's own autoplay opened it.
+ */
 internal fun nextRoute(
     route: Route.Player,
     next: NextEpisode,
     binge: String?,
-): Route.Player = Route.Player(route.kind, route.id, next.videoId, route.title, key = null, binge = binge)
+    auto: Boolean = false,
+): Route.Player =
+    Route.Player(route.kind, route.id, next.videoId, route.title, key = null, binge = binge, autoNext = auto)
 
 /**
  * The next episode's Versions held open while [route] plays (plans/idle-prefetch.md 2.1): from the core's Ready on,
@@ -123,6 +129,8 @@ class PlayerHolder(
     private val route: Route.Player,
     context: Context,
     saved: SavedStateHandle,
+    /** The form the player shows in: the loading deck's trims and reading times are its own. */
+    private val form: Form,
 ) : ViewModel() {
     private val host = PlayerHost(context.applicationContext, DeviceCaps.deviceLanguage(Locale.getDefault()))
     private val deviceWatch = DeviceWatch(context.applicationContext)
@@ -380,6 +388,8 @@ class PlayerHolder(
                     season = ref?.season,
                     episode = ref?.episode,
                     zapAt = route.zapAt,
+                    form = if (form == Form.Tv) DeckForm.Tv else DeckForm.Phone,
+                    autoNext = route.autoNext,
                 )
             controller.attach(playback)
         } catch (e: CancellationException) {
@@ -478,7 +488,7 @@ class PlayerHolder(
  *
  * @param onVersions the Versions screen of this video, over the player, which pauses.
  * @param onTitle the title page of a series, for its episodes; null for a movie.
- * @param onNext the next episode (it replaces the player).
+ * @param onNext the next episode (it replaces the player); true when the app's own autoplay opened it.
  * @param onOffer the version the failure card offers, by its key (it replaces the player).
  */
 @Composable
@@ -491,7 +501,7 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onVersions: () -> Unit,
     onTitle: (() -> Unit)?,
-    onNext: (NextEpisode, String?) -> Unit,
+    onNext: (NextEpisode, String?, Boolean) -> Unit,
     onOffer: (String) -> Unit,
     /** The failure card's Settings: the addons or the accounts, by the core's state; null leaves it out (kids). */
     onSettings: ((EmptyKind) -> Unit)? = null,
@@ -504,7 +514,7 @@ fun PlayerScreen(
             key = "player:$route",
             factory =
                 viewModelFactory {
-                    initializer { PlayerHolder(session, app.versions, route, context, createSavedStateHandle()) }
+                    initializer { PlayerHolder(session, app.versions, route, context, createSavedStateHandle(), form) }
                 },
         )
     val controller = holder.controller
@@ -525,10 +535,14 @@ fun PlayerScreen(
         controller.pause()
         onVersions()
     }
-    val next: (NextEpisode, String?) -> Unit = { episode, binge ->
-        holder.shutdown(next = playKey(nextRoute(route, episode, binge)))
-        onNext(episode, binge)
+    // A press, or the app's own autoplay at the end ([nextRoute]'s auto): the loading deck tells them apart.
+    val nextBy = { auto: Boolean ->
+        { episode: NextEpisode, binge: String? ->
+            holder.shutdown(next = playKey(nextRoute(route, episode, binge)))
+            onNext(episode, binge, auto)
+        }
     }
+    val next = nextBy(false)
     // Another version of this video: the same next episode, so its held Versions go on to that player.
     val offer: (String) -> Unit = { key ->
         holder.shutdown(next = holder.heldNext)
@@ -554,6 +568,7 @@ fun PlayerScreen(
             next,
             leave,
             active = active,
+            onAutoNext = nextBy(true),
             onOffer = offer,
             onSubtitleSize = holder::setSubtitleSize,
             onSubtitleLayout = holder::setSubtitleLayout,
@@ -574,6 +589,7 @@ fun PlayerScreen(
             next,
             window::enterPip,
             leave,
+            onAutoNext = nextBy(true),
             onOffer = offer,
             onSubtitleSize = holder::setSubtitleSize,
             onSubtitleLayout = holder::setSubtitleLayout,

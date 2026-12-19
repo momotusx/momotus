@@ -210,6 +210,8 @@ sealed interface Route : NavKey {
         val zapTries: Int = 0,
         /** Discover's kind the zap was pressed with, for the zaps after it. */
         val zapKind: String? = null,
+        /** The app's own autoplay opened this next episode (not a press): the loading deck shows its card only. */
+        val autoNext: Boolean = false,
     ) : Route
 
     /**
