@@ -24,7 +24,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.media3.common.text.Cue
 import androidx.media3.ui.SubtitleView
+import app.marquee.core.StreamChoiceCopy
 import app.marquee.core.client.saveShot
+import app.marquee.core.model.EmptyKind
 import app.marquee.core.model.NextEpisode
 import app.marquee.core.model.Segment
 import app.marquee.core.model.SegmentKind
@@ -351,7 +353,7 @@ class PhonePlayerBarTest {
 
     @Test
     @Config(qualifiers = "w390dp-h844dp")
-    fun `upright, a film that ends under the menu gives the picture its full height again`() {
+    fun `upright, a start that fails under the menu gives the picture its full height again`() {
         playing()
         openMenu()
         assertTrue(
@@ -360,8 +362,9 @@ class PhonePlayerBarTest {
                 .fetchSemanticsNode()
                 .boundsInWindow.height / 2 + 2,
         )
-        compose.runOnIdle { play.player.finish() }
-        compose.waitUntil(5_000) { controller.stage == PlaybackController.Stage.Ended }
+        // The controls go with the failure, and the menu with them: no sheet is left to make room for.
+        compose.runOnIdle { controller.fail(StreamChoiceCopy.emptyLine(EmptyKind.NoSource), EmptyKind.NoSource) {} }
+        compose.waitUntil(5_000) { controller.stage == PlaybackController.Stage.Failed }
         compose.waitForIdle()
         assertEquals(
             compose
