@@ -32,12 +32,12 @@ test("2.3.3: All and the four qualities always, Direct links only when there are
   expect(f.map((x) => [x.label, x.count, x.dim])).toEqual([
     ["All", 5, false],
     ["4K", 1, false],
-    ["1080p", 2, false],
+    ["1080p", 3, false],
     ["720p and below", 1, false],
     ["Other", 0, true],
     ["Direct links", 1, false],
   ]);
-  expect(f[2]?.a11y).toBe("1080p, 2 versions");
+  expect(f[2]?.a11y).toBe("1080p, 3 versions");
   const noDirect = snap({ rows: [row("a", { quality: "4K" }), row("b")], plugins: { rows: [], pending: false } });
   expect(panelFilters(noDirect).map((x) => x.id)).not.toContain("direct");
   // A quality the size filter emptied is not dimmed: it opens on its emptied line.
@@ -47,12 +47,27 @@ test("2.3.3: All and the four qualities always, Direct links only when there are
 test("2.3.3: opens on the playing quality, else All", () => {
   expect(openFilter(snap(), "c")).toBe("fhd");
   expect(openFilter(snap(), "a")).toBe("uhd");
-  expect(openFilter(snap(), "p")).toBe("all");
+  expect(openFilter(snap(), "p")).toBe("fhd");
+  expect(openFilter(snap(), "nowhere")).toBe("all");
   expect(openFilter(snap(), null)).toBe("all");
   // A section that names the playing version but lists no row of it: All.
   expect(openFilter(snap({ sections: [{ quality: "uhd", keys: ["gone"] }] }), "gone")).toBe("all");
-  expect(filterRows(snap(), "fhd").map((r) => r.key)).toEqual(["b", "c"]);
+  expect(filterRows(snap(), "fhd").map((r) => r.key)).toEqual(["b", "c", "p"]);
   expect(filterRows(snap(), "direct").map((r) => r.key)).toEqual(["d"]);
+});
+
+test("2.3.3: plugin and Archive rows sit under their quality, as the size filter counts them, so Show them fills the filter", () => {
+  // The core's section on the row first; else the headline, split as the core splits heights.
+  const s = snap({
+    plugins: { rows: [row("p4", { quality: "4K" }), row("ps", { quality: "WEB-DL", section: "uhd" } as Partial<VersionRow>)], pending: false },
+    archive: { rows: [row("x4", { quality: "4K" }), row("x1", { quality: "1440p" }), row("x7", { quality: "SD" }), row("xo", { quality: "Blu-ray" })], pending: false },
+  });
+  expect(filterRows(s, "uhd").map((r) => r.key)).toEqual(["a", "p4", "ps", "x4"]);
+  expect(filterRows(s, "fhd").map((r) => r.key)).toEqual(["b", "c", "x1"]);
+  expect(filterRows(s, "hd").map((r) => r.key)).toEqual(["d", "x7"]);
+  expect(filterRows(s, "other").map((r) => r.key)).toEqual(["xo"]);
+  expect(openFilter(s, "x4")).toBe("uhd");
+  expect(panelFilters(s).find((x) => x.id === "uhd")?.count).toBe(4);
 });
 
 test("2.3.6: a quality the size filter emptied keeps its filter and says why", () => {

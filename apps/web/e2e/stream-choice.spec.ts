@@ -17,6 +17,7 @@ import type { Prefs } from "../src/core/generated/Prefs";
 import type { StreamConditions } from "../src/core/generated/StreamConditions";
 import type { VersionsSnapshot } from "../src/core/generated/VersionsSnapshot";
 import { Client, cleanup, DEFAULTS_PORT, GOT, KINDS_PORT, PORTS, SHOTS, startBridge } from "./core";
+import type { Json } from "./patch";
 
 type Form = "tv" | "desktop" | "phone";
 const FORMS = {
@@ -86,25 +87,28 @@ async function device(
   browser: Browser,
   form: Form,
   port: number,
-  opts: { answer?: (m: Msg) => unknown; versions?: (s: VersionsSnapshot) => VersionsSnapshot } = {},
+  opts: { answer?: (m: Msg) => unknown; versions?: (s: VersionsSnapshot) => VersionsSnapshot; settings?: (s: Json) => Json } = {},
 ): Promise<Page> {
   const context: BrowserContext = await browser.newContext({ ...FORMS[form], colorScheme: "dark", reducedMotion: "reduce", baseURL: `http://127.0.0.1:${PORTS.vite}` });
   await context.routeWebSocket(/\/ws$/, (ws) => {
     const upstream = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     const early: string[] = [];
-    const asked = new Set<number>();
-    const subs = new Set<number>();
+    // The views a rewrite applies to, by the subscribe's id, then by its sub.
+    const asked = new Map<number, string>();
+    const subs = new Map<number, string>();
+    const rewriteOf = (view: string | undefined) => (view === "versions" ? opts.versions : view === "settings" ? opts.settings : undefined) as ((s: never) => unknown) | undefined;
     upstream.addEventListener("open", () => {
       for (const m of early.splice(0)) upstream.send(m);
     });
     upstream.addEventListener("message", (e) => {
       const msg = JSON.parse(String(e.data)) as Msg & { ok?: boolean; result?: { sub: number; snapshot: VersionsSnapshot }; updates?: VersionsSnapshot[] };
-      const rewrite = opts.versions;
-      if (rewrite && msg.id !== undefined && asked.has(msg.id) && msg.ok && msg.result) {
-        subs.add(msg.result.sub);
-        return ws.send(JSON.stringify({ ...msg, result: { ...msg.result, snapshot: rewrite(msg.result.snapshot) } }));
+      const first = msg.id !== undefined ? rewriteOf(asked.get(msg.id)) : undefined;
+      if (first && msg.id !== undefined && msg.ok && msg.result) {
+        subs.set(msg.result.sub, asked.get(msg.id)!);
+        return ws.send(JSON.stringify({ ...msg, result: { ...msg.result, snapshot: first(msg.result.snapshot as never) } }));
       }
-      if (rewrite && msg.sub !== undefined && subs.has(msg.sub) && msg.updates) return ws.send(JSON.stringify({ ...msg, updates: msg.updates.map(rewrite) }));
+      const later = msg.sub !== undefined ? rewriteOf(subs.get(msg.sub)) : undefined;
+      if (later && msg.updates) return ws.send(JSON.stringify({ ...msg, updates: msg.updates.map((u) => later(u as never)) }));
       ws.send(String(e.data));
     });
     upstream.addEventListener("close", () => ws.close());
@@ -112,7 +116,7 @@ async function device(
       const msg = JSON.parse(String(m)) as Msg;
       sent.push(msg);
       if (msg.op === "subscribe" && msg.view === "playback") return;
-      if (msg.op === "subscribe" && msg.view === "versions" && msg.id !== undefined) asked.add(msg.id);
+      if (msg.op === "subscribe" && msg.id !== undefined && rewriteOf(msg.view as string)) asked.set(msg.id, msg.view as string);
       const own = opts.answer?.(msg);
       if (own !== undefined) return ws.send(JSON.stringify({ id: msg.id, ok: true, result: own }));
       if (upstream.readyState === WebSocket.OPEN) upstream.send(String(m));
@@ -206,6 +210,24 @@ test.describe("Settings > Stream choice", () => {
     expect(sent.filter((m) => m.op === "setPrefs").length).toBe(writes);
     expect((await streams()).hideLarger).toBe(true);
     await shot(page, "stream-choice-hide-larger", "desktop", false);
+  });
+
+  test("S2 under an older core that sends no hideOverBytes: the switch dims, its line names no size", async ({ browser }) => {
+    const older = (s: Json) => {
+      const { hideOverBytes: _cap, hideLarger: _on, ...streams } = s?.streams ?? {};
+      return s?.streams ? { ...s, streams } : s;
+    };
+    const page = await device(browser, "desktop", DEFAULTS_PORT, { settings: older });
+    await page.goto("/stream-choice?form=desktop");
+    const sw = page.locator('[data-f="choice:hide-larger"]');
+    await expect(sw).toHaveAttribute("aria-disabled", "true");
+    await expect(sw).toHaveAccessibleDescription("Any size: nothing is left out.");
+    await expect(page.locator(".prefs")).not.toContainText("NaN");
+    const writes = sent.filter((m) => m.op === "setPrefs").length;
+    await sw.click({ force: true });
+    await page.waitForTimeout(300);
+    expect(sent.filter((m) => m.op === "setPrefs").length).toBe(writes);
+    await page.context().close();
   });
 
   test("what was learned shows with Undo each, and Forget clears it everywhere", async ({ browser }) => {
@@ -337,6 +359,21 @@ test.describe("Versions", () => {
     await shot(page, "versions-larger-foot", "desktop");
     await foot.locator('[data-f="larger:page"]').click();
     await expect.poll(asked).toEqual([true, false]);
+    await page.context().close();
+  });
+
+  test("2.4.6 under an older core with no showLarger: the foot says what it left out, with no Show them to press", async ({ browser }) => {
+    const hidden = { count: 11, overBytes: 10 * GiB, byQuality: { uhd: 9, fhd: 2, hd: 0, other: 0 }, direct: 0 };
+    const page = await device(browser, "desktop", PORTS.bridge, {
+      versions: (s) => {
+        const { showingLarger: _gone, ...older } = s;
+        return { ...older, largerHidden: hidden } as VersionsSnapshot;
+      },
+    });
+    await page.goto(path("desktop"));
+    await firstRow(page);
+    await expect(page.locator(".vpfoot")).toContainText("11 versions over 10 GB are not listed");
+    await expect(page.locator('[data-f^="larger:"]')).toHaveCount(0);
     await page.context().close();
   });
 
