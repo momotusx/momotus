@@ -136,8 +136,7 @@ struct SubtitleMenuPanel: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                // The shared words have no clear-search word yet (player.menu.clearSearch is asked for).
-                .accessibilityLabel("Clear the search")
+                .accessibilityLabel(w.menu.clearSearch)
             }
             #endif
         }
