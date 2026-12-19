@@ -201,7 +201,8 @@ class PhonePlayerBarTest {
             box.left >= root.left && box.right <= root.right && box.top >= root.top && box.bottom <= root.bottom,
             "$box in $root",
         )
-        assertTrue(box.height >= root.height * 0.8f, "the menu $box does not take the height of $root")
+        // It grows from the screen's foot, over the bar, as tall as its rows need up to the full height.
+        assertTrue(root.bottom - box.bottom <= root.height * 0.1f, "the menu $box does not sit at the foot of $root")
         assertTrue(speed.right <= box.left, "the menu covers the bar's left half: $box, $speed")
         compose.onNodeWithText("All subtitle options").assertExists()
     }
