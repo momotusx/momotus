@@ -1247,8 +1247,8 @@ test.describe("versions panel", () => {
   const list = (s: Json): Json => {
     const first = s?.rows?.[0] ?? s?.recommended;
     if (!first) return s;
-    const uhd = [0, 1].map((i) => ({ ...first, key: `${first.key}#4k${i}`, quality: "4K", pick: false, sizeBytes: 6 * 1024 ** 3 }));
-    const hd = { ...first, key: `${first.key}#hd`, quality: "720p", pick: false };
+    const uhd = [0, 1].map((i) => ({ ...first, key: `${first.key}#4k${i}`, quality: "4K", section: "uhd", pick: false, sizeBytes: 6 * 1024 ** 3 }));
+    const hd = { ...first, key: `${first.key}#hd`, quality: "720p", section: "hd", pick: false };
     return {
       ...s,
       recommended: first,
