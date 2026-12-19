@@ -138,11 +138,27 @@ impl Deck {
             })
     }
 
-    fn store(&self, id: &str, facts: &TitleFacts, json: &str, today: i64) -> rusqlite::Result<()> {
+    /// The row for `id` of this build's version, however old: served when
+    /// the builder is busy, and kept when a refresh came back worse.
+    fn kept(&self, id: &str) -> Option<String> {
+        self.db()
+            .query_row(
+                "SELECT facts_json FROM decks WHERE id = ?1 AND version = ?2",
+                params![id, FACTS_VERSION],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap_or_else(|e| {
+                tracing::error!("deck read: {e}");
+                None
+            })
+    }
+
+    fn store(&self, id: &str, json: &str, today: i64, keep: i64) -> rusqlite::Result<()> {
         self.db().execute(
             "INSERT OR REPLACE INTO decks (id, facts_json, built_day, keep_days, version)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, json, today, keep_days(facts), FACTS_VERSION],
+            params![id, json, today, keep, FACTS_VERSION],
         )?;
         Ok(())
     }
@@ -176,11 +192,25 @@ fn day(now: u64) -> i64 {
 /// How long a build's row stays fresh. The name and year come from the
 /// meta addon, so facts with nothing else are a title nothing was found for.
 fn keep_days(facts: &TitleFacts) -> i64 {
+    // An episode's row always names its season and number, a series' always
+    // has its (maybe empty) block: neither counts as found.
     let bare = TitleFacts {
         version: facts.version,
         complete: facts.complete,
         name: facts.name.clone(),
         year: facts.year,
+        episode: facts
+            .episode
+            .as_ref()
+            .map(|e| mq_deck::facts::EpisodeFacts {
+                season: e.season,
+                number: e.number,
+                ..Default::default()
+            }),
+        series: facts
+            .series
+            .clone()
+            .filter(|s| *s == mq_deck::facts::SeriesFacts::default()),
         ..TitleFacts::default()
     };
     match () {
@@ -226,6 +256,10 @@ pub(crate) async fn answer(
         match &*building {
             Some((title, answer)) if *title == key => answer.clone(),
             Some(_) => {
+                // Old facts beat none while another title is looked up.
+                if let Some(old) = deck.kept(&key) {
+                    return facts(old);
+                }
                 let busy = identity::coded(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "deckBusy",
@@ -246,15 +280,19 @@ pub(crate) async fn answer(
                 }
                 let (done, answer) = watch::channel(None);
                 *building = Some((key.clone(), answer.clone()));
-                tokio::spawn(run(state.clone(), deck.clone(), id, key, done));
+                tokio::spawn(run(state.clone(), deck.clone(), id, key.clone(), done));
                 answer
             }
         }
     };
     match tokio::time::timeout(ANSWER_WAIT, wait.wait_for(Option::is_some)).await {
         Ok(Ok(found)) => facts(found.as_deref().unwrap_or_default()),
-        // Still building (it fills the row when done), or the build died.
+        // Still building (it fills the row when done), or the build died:
+        // an expired row's old facts in the meantime.
         _ => {
+            if let Some(old) = deck.kept(&key) {
+                return facts(old);
+            }
             let later = identity::coded(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "deckBuilding",
@@ -301,7 +339,17 @@ async fn run(
             return;
         }
     };
-    if let Err(e) = deck.store(&key, &facts, &json, day(state.now_ms())) {
+    // A refresh that came back incomplete (rate limits, the cap) keeps the
+    // complete facts it would replace, and tries again after a day.
+    let old_complete = (!facts.complete)
+        .then(|| deck.kept(&key))
+        .flatten()
+        .filter(|old| serde_json::from_str::<TitleFacts>(old).is_ok_and(|f| f.complete));
+    let (json, keep) = match old_complete {
+        Some(old) => (Arc::<str>::from(old), INCOMPLETE_DAYS),
+        None => (json, keep_days(&facts)),
+    };
+    if let Err(e) = deck.store(&key, &json, day(state.now_ms()), keep) {
         tracing::error!("deck store: {e}");
     }
     done.send_replace(Some(json));
@@ -325,5 +373,26 @@ mod tests {
         assert_eq!(keep_days(&found), COMPLETE_DAYS);
         found.complete = false;
         assert_eq!(keep_days(&found), INCOMPLETE_DAYS);
+    }
+
+    #[test]
+    fn an_episode_or_series_nothing_was_found_for_keeps_a_week() {
+        let mut episode = TitleFacts {
+            version: FACTS_VERSION,
+            complete: true,
+            name: "Pilot".into(),
+            episode: Some(mq_deck::facts::EpisodeFacts {
+                season: 1,
+                number: 1,
+                ..Default::default()
+            }),
+            series: Some(mq_deck::facts::SeriesFacts::default()),
+            ..TitleFacts::default()
+        };
+        assert_eq!(keep_days(&episode), EMPTY_DAYS);
+        if let Some(e) = episode.episode.as_mut() {
+            e.title = "Pilot".into();
+        }
+        assert_eq!(keep_days(&episode), COMPLETE_DAYS);
     }
 }

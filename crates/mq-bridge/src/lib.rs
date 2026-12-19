@@ -3799,14 +3799,15 @@ impl Session {
         };
         // A zap's start (plans/zap.md 1.2): it holds progress until it has played.
         let zap_at = params.get("zapAt").and_then(Value::as_u64);
-        let view = PlaybackView::open_zap(core, pick, target, &plays, zap_at);
         // The loading deck (plans/loading-deck-build.md 5): the app's form and
         // whether its own autoplay opened this start. Absent: TV, by hand.
+        // Read before the open, so a bad form starts nothing.
         let form = field::<mq_deck::DeckForm>(params, "form")?.unwrap_or_default();
         let auto_next = params
             .get("autoNext")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let view = PlaybackView::open_zap(core, pick, target, &plays, zap_at);
         view.deck_for(form, auto_next);
         Ok(view)
     }
