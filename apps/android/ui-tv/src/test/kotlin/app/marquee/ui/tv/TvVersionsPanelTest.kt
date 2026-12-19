@@ -2,12 +2,14 @@ package app.marquee.ui.tv
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -158,6 +160,9 @@ class TvVersionsPanelTest {
             largerHidden = LargerHidden(2, 10 * gib, QualityCounts(2, 0, 0, 0), 0),
         )
 
+    /** Out of touch mode, as a TV is, for a test drawn natively. */
+    private var remote = false
+
     /** The player under the panel, whose leaving undoes Show them. */
     private var player by mutableStateOf(true)
 
@@ -180,6 +185,11 @@ class TvVersionsPanelTest {
         val view = VersionsView(client, scope, JsonObject(emptyMap()))
         compose.setContent {
             MarqueeTheme(Form.Tv) {
+                // Native graphics start the window in touch mode, where nothing takes focus; a TV has no touch mode.
+                if (remote) {
+                    val window = LocalView.current
+                    LaunchedEffect(window) { window.rootView.requestFocusFromTouch() }
+                }
                 if (open) VersionsPanel("Sintel", view, playing, onPlay = { played += it }, onClose = { open = false })
                 if (player) LargerUntilLeft(view)
             }
@@ -326,6 +336,7 @@ class TvVersionsPanelTest {
     @Config(qualifiers = "w960dp-h540dp-xhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `the focused row's words and badges draw dark on its white fill`() {
+        remote = true
         show(playing = "f2")
         // Drawn natively the panel's own landing can come after the test looks: the row takes the focus here.
         compose.onNode(shared("800,")).performSemanticsAction(SemanticsActions.RequestFocus)
