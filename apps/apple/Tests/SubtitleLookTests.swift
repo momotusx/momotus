@@ -98,8 +98,41 @@ private func source(_ path: String) throws -> String {
     #expect(block.contains("LookLines(text: text, look: look, points: points, face: style.face, unboxed: oneBox)"))
     // Classic still wraps at its look's limit: none.
     #expect(block.contains("SubtitleLine(text: CueWrap.wrap(text, limit: SubtitleLooks.spec(look).limit), style: style, points: points, boxed: !oneBox)"))
-    #expect(screen.contains("look: model.subtitleLook,\n                    insists: model.captionInsists, pictureHeight: picture, phone: phoneIdiom,"))
+    #expect(wired(screen, "look: model.subtitleLook, insists: model.captionInsists, pictureHeight: picture, phone: phoneIdiom,"))
     #expect(try source("Player/PlayerModel.swift").contains("var subtitleLook: SubtitleLook { prefs.snapshot?.subtitleLook ?? .standard }"))
+}
+
+/// the viewer's caption font keeps the look's weight (Default stays bold in it); Mono keeps its own face.
+@Test func aCaptionFontKeepsTheLooksWeight() {
+    let bold = SubtitleLooks.spec(.standard)
+    #expect(SubtitleLooks.font(bold, points: 20, face: "Helvetica") == Font.custom("Helvetica", fixedSize: 20).weight(.bold))
+    #expect(SubtitleLooks.font(bold, points: 20, face: "Helvetica") != Font.custom("Helvetica", fixedSize: 20))
+    #expect(SubtitleLooks.font(bold, points: 20, face: nil) == Font.custom("Inter", fixedSize: 20).weight(.bold))
+    #expect(SubtitleLooks.font(SubtitleLooks.spec(.mono), points: 20, face: nil) == Font.custom("IBMPlexMono-Medium", fixedSize: 20))
+}
+
+/// each shadow is cast by the glyphs alone, as CSS draws a list: two hard shadows 10 pt down darken 10 pt
+/// under the glyphs, never 20 (one folded over the other casts the first shadow's own shadow).
+@MainActor @Test func shadowsAreCastByTheGlyphsAlone() throws {
+    let hard = LookSpec.Shadow(blur: 0, drop: 1, opacity: 1)
+    let view = Rectangle().fill(.white).frame(width: 10, height: 10)
+        .modifier(LookShadows(shadows: [hard, hard], points: 10))
+        .frame(width: 20, height: 40, alignment: .top)
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = 1
+    let image = try #require(renderer.cgImage)
+    let data = try #require(image.dataProvider?.data)
+    let bytes = Array(UnsafeBufferPointer(start: CFDataGetBytePtr(data), count: CFDataGetLength(data)))
+    let alpha = { (y: Int) in Double(bytes[y * image.bytesPerRow + 5 * image.bitsPerPixel / 8 + 3]) / 255 }
+    #expect(alpha(5) > 0.9 && alpha(15) > 0.9, "the glyphs and their shadow")
+    #expect(alpha(25) < 0.1, "a shadow of a shadow at 20 pt: \(alpha(25))")
+}
+
+/// the cue's Dynamic Type is the view's own, so a size changed in Settings redraws the cue on screen.
+@Test func theCueFollowsTheTextSizeItIsDrawnAt() throws {
+    let block = try body(of: "struct SubtitleBlock: View", in: try source("Player/PlayerScreen.swift"))
+    #expect(block.contains("@Environment(\\.dynamicTypeSize) private var typeSize"))
+    #expect(block.contains("size: typeSize)"))
 }
 
 /// Prefs decode a look, and an older core's settings with none.
@@ -125,19 +158,19 @@ private func source(_ path: String) throws -> String {
     #expect(settings.contains("SubtitleLookChooser(selected: p.subtitleLook ?? .standard) { set([\"subtitleLook\": $0.rawValue]) }"))
     #expect(settings.contains("Text(StreamChoice.words.looks.credit).modifier(Note())"))
     let chooser = try source("Settings/SubtitleLookChooser.swift")
-    #expect(chooser.contains("SubtitleBlock(\n                                        first: words.sample,"))
+    #expect(wired(chooser, "SubtitleBlock( first: words.sample,"))
     // One line in every look (Mono wrapped in the shots): the tile tries smaller sizes before it lets the sample wrap.
-    #expect(chooser.contains("ViewThatFits(in: .horizontal) {\n                                ForEach(SubtitleLooks.previewSteps, id: \\.self) { step in"))
-    #expect(chooser.contains("SubtitleLooks.previewPoints(look, stillHeight: geo.size.height) * step, side: 6)\n                                        .fixedSize(horizontal: true, vertical: false)"))
+    #expect(wired(chooser, "ViewThatFits(in: .horizontal) { ForEach(SubtitleLooks.previewSteps, id: \\.self) { step in"))
+    #expect(wired(chooser, "SubtitleLooks.previewPoints(look, stillHeight: geo.size.height) * step, side: 6) .fixedSize(horizontal: true, vertical: false)"))
     #expect(SubtitleLooks.previewSteps.first == 1 && SubtitleLooks.previewSteps == SubtitleLooks.previewSteps.sorted(by: >))
     // The shared sample is the cue in every tile, the name sits under it, and the one line is said with the name.
     #expect(words.sample == "Just admit it.")
-    #expect(chooser.contains("Text(w.name)\n                        .textFont(Theme.type.callout, weight: .semibold"))
+    #expect(wired(chooser, "Text(w.name) .textFont(Theme.type.callout, weight: .semibold"))
     #expect(chooser.contains(".accessibilityLabel(\"\\(w.name), \\(w.text)\")"))
     #expect(!chooser.contains("Text(w.text)"))
     // The still fills a 16:9 box of the tile's width: laid out alone, a filled image took its own width and the
     // tiles overlapped (seen in the shots).
-    #expect(chooser.contains("Color.clear\n                    .aspectRatio(16 / 9, contentMode: .fit)\n                    .background { LookStill() }"))
+    #expect(wired(chooser, "Color.clear .aspectRatio(16 / 9, contentMode: .fit) .background { LookStill() }"))
     #expect(chooser.contains("forResource: \"subtitle-look-still\", withExtension: \"jpg\""))
     #expect(try String(contentsOf: app.appending(path: "../project.yml"), encoding: .utf8).contains("- path: ../shared/subtitle-look-still.jpg"))
     // Larger than life: the design's 3.6 times the look's share of the still.
