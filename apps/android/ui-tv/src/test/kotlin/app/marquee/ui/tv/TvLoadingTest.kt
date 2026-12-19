@@ -446,7 +446,7 @@ class TvLoadingTest {
     }
 
     @Test
-    fun `a zap shows no fact card: its words would name the hidden title`() {
+    fun `a zap shows no fact card, as its words would name the hidden title`() {
         val zap = ZapControls("Sintel", null, Dial.Near, {}, {}, {}, {})
         compose.setContent {
             MarqueeTheme(Form.Tv) { TvPlayer(controller, false, {}, null, { _, _ -> }, {}, zap = zap) }

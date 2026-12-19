@@ -618,14 +618,13 @@ const quiet = (page: Page) =>
 test("TV: from 8 s the core's card under the head at the top left; nothing takes the focus, the first arrow still reaches Choose another version, Back cancels", async ({ browser }) => {
   const { context, page, errors, opened, show, offer } = await withDeck(browser, "tv");
   // The page tells the core its form; a start by hand is no autoplay of the next episode.
-  expect(opened.find((o) => o.view === "playback")?.params).toMatchObject({ form: "tv", autoNext: false });
+  await expect.poll(() => opened.find((o) => o.view === "playback")?.params).toMatchObject({ form: "tv", autoNext: false });
   await expect(page.locator(".ld.on .ld-logo.ld-solid")).toBeVisible();
   await expect(page.locator(".dk-card, .ld.deck, .ld-keys")).toHaveCount(0);
   const centered = await boxOf(page, ".ld-body");
   expect(centered.left).toBeGreaterThan(400);
 
-  // The core's 8 s: the head moves to the safe area's corner, the shade comes, the card shows under the head.
-  await page.waitForTimeout(8_000);
+  // The core's card (its 8 s are the core's tests'): the head moves to the safe area's corner, the shade comes, the card shows under the head.
   show(view(CREW, 0));
   const card = page.locator(".ld.on.deck .dk-card");
   await expect(card).toHaveCount(1);
@@ -670,7 +669,7 @@ test("desktop and phone: the head starts right of the whole Back row; the card u
     ["phone", view(EPISODE, 0), "player-deck-phone"],
   ] as const) {
     const { context, page, errors, opened, show } = await withDeck(browser, form, { white: true });
-    expect(opened.find((o) => o.view === "playback")?.params).toMatchObject({ form, autoNext: false });
+    await expect.poll(() => opened.find((o) => o.view === "playback")?.params).toMatchObject({ form, autoNext: false });
     await expect(page.locator(".ld-bd.in")).toHaveCount(1);
     show(deck);
     await expect(page.locator(".ld.on.deck .dk-card")).toHaveCount(1);
@@ -688,8 +687,8 @@ test("desktop and phone: the head starts right of the whole Back row; the card u
     // Right of Back and its Choose another version (laid out, hidden, through the wait), at the row's height.
     const row = await boxOf(page, ".pback-row");
     await expect.poll(async () => (await boxOf(page, ".ld-body")).left).toBeGreaterThan(row.right);
-    const head = await boxOf(page, ".ld-body");
-    expect(head.top).toBeLessThan(row.bottom);
+    // The head moves there (--motion-panel): its top once it stands.
+    await expect.poll(async () => (await boxOf(page, ".ld-body")).top).toBeLessThan(row.bottom);
     await expect(page.locator(".ld-keys")).toHaveCount(0);
     expect(await quiet(page)).toEqual({ focusable: 0, live: false });
     await shoot(page, shot);
