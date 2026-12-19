@@ -96,8 +96,12 @@ class SubtitleMenuTest {
                 TrackChoice("t", "t", section = "Turkish", language = "tr", nativeName = "Türkçe"),
             )
         val languages = menuLanguages(rows)
-        assertEquals("tr", openLanguage(filterLanguages(languages, "türk"), null))
-        assertEquals("tr", openLanguage(filterLanguages(languages, "türk"), "en"))
+        assertEquals("tr", searchOpens(filterLanguages(languages, "türk"), "türk"))
+        assertNull(searchOpens(filterLanguages(languages, "xyz"), "xyz"))
+        assertNull(searchOpens(languages.take(1), ""))
+        // Opened, a language stays open only while the search shows it; closed, none is forced open.
+        assertNull(openLanguage(filterLanguages(languages, "türk"), "en"))
+        assertNull(openLanguage(filterLanguages(languages, "türk"), null))
         assertEquals("en", openLanguage(languages, "en"))
         assertNull(openLanguage(languages, null))
         assertNull(openLanguage(filterLanguages(languages, "xyz"), "en"))

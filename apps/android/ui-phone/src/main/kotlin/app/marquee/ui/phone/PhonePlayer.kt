@@ -341,14 +341,38 @@ fun PhonePlayer(
     // Back: the picker's language, the picker, the Style row, the strip, then the player (section 6).
     BackHandler {
         when {
-            panel -> panel = false
-            picker && opened != null -> opened = null
-            picker -> picker = false
-            style -> style = false
-            strip == Strip.Subtitles && menuQuery.isNotEmpty() -> menuQuery = ""
-            strip == Strip.Subtitles && menuOpen != null -> menuOpen = null
-            strip != null -> closeStrip()
-            else -> onBack()
+            panel -> {
+                panel = false
+            }
+
+            picker && opened != null -> {
+                opened = null
+            }
+
+            picker -> {
+                picker = false
+            }
+
+            style -> {
+                style = false
+            }
+
+            strip == Strip.Subtitles && menuQuery.isNotEmpty() -> {
+                menuQuery = ""
+                menuOpen = null
+            }
+
+            strip == Strip.Subtitles && menuOpen != null -> {
+                menuOpen = null
+            }
+
+            strip != null -> {
+                closeStrip()
+            }
+
+            else -> {
+                onBack()
+            }
         }
     }
 
