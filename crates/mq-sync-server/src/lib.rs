@@ -26,11 +26,13 @@
 // ponytail: database calls run on the async workers under one lock; move
 // them to spawn_blocking when one relay serves many busy accounts.
 
+mod deck;
 mod escrow;
 mod identity;
 mod jwt;
 mod reports;
 
+pub use deck::DeckBuild;
 pub use escrow::rekey;
 pub use identity::IdentityFile;
 pub use identity::email::EmailConfig;
@@ -136,6 +138,16 @@ pub struct Config {
     /// database file. `None`, or a file that fails to open, leaves
     /// `/v1/reports` off and sync as it is.
     pub reports: Option<PathBuf>,
+    /// The loading deck's facts (`--deck`, plans/loading-deck-build.md 4):
+    /// the database file. `None`, or a file that fails to open, leaves
+    /// `/v1/deck` off and sync as it is.
+    pub deck: Option<PathBuf>,
+    /// Where deck builds ask (Wikidata, TVmaze, Cinemeta); tests point it
+    /// at a fake.
+    pub deck_sources: mq_deck::build::Sources,
+    /// Tests only: builds in place of `mq_deck::build::build`.
+    #[doc(hidden)]
+    pub deck_build: Option<DeckBuild>,
     /// Escrow mode (`--escrow`, `escrow.rs`): keep one kit secret per account
     /// under the identity file's `escrowKey`. Needs `identity`.
     pub escrow: bool,
@@ -157,6 +169,9 @@ impl Default for Config {
             signup_bytes: 5 * 1024 * 1024 * 1024,
             pairing_ms: PAIRING_MS,
             reports: None,
+            deck: None,
+            deck_sources: mq_deck::build::Sources::default(),
+            deck_build: None,
             escrow: false,
         }
     }
@@ -200,6 +215,8 @@ struct AppState {
     signups_refused: Arc<std::sync::atomic::AtomicU64>,
     /// Error and crash reports, when `--reports` opened.
     reports: Option<Arc<reports::Reports>>,
+    /// The loading deck's facts, when `--deck` opened.
+    deck: Option<Arc<deck::Deck>>,
 }
 
 /// Opens (or creates) the relay database at `db` and its roster journal
@@ -270,8 +287,19 @@ pub fn router(db: &Path, config: Config) -> Result<Router, String> {
                 None
             }
         });
+    // Nor does a deck file.
+    let deck = config.deck.as_deref().and_then(|path| {
+        match deck::Deck::open(path, config.deck_sources.clone(), config.deck_build.clone()) {
+            Ok(deck) => Some(Arc::new(deck)),
+            Err(e) => {
+                tracing::error!("deck database {}: {e}; /v1/deck is off", path.display());
+                None
+            }
+        }
+    });
     let state = AppState {
         reports,
+        deck,
         db: Arc::new(Mutex::new(conn)),
         journal: Arc::new(Mutex::new(journal)),
         journal_path: Arc::new(journal_path),
@@ -312,6 +340,9 @@ pub fn router(db: &Path, config: Config) -> Result<Router, String> {
             "/v1/reports",
             post(reports::receive).layer(DefaultBodyLimit::max(mq_reports::MAX_BATCH_BYTES)),
         );
+    }
+    if state.deck.is_some() {
+        routes = routes.route("/v1/deck/{id}", get(deck::answer));
     }
     if escrow::key(&state).is_some() {
         routes = routes
@@ -444,6 +475,9 @@ fn run_due(state: &AppState) {
     // promises hold even while roster writes are stopped.
     if let Some(reports) = &state.reports {
         reports.housekeeping(now);
+    }
+    if let Some(deck) = &state.deck {
+        deck.housekeeping(now);
     }
     let mut db = lock(state);
     if let Err(e) = identity::expire(&db, now) {
@@ -2423,7 +2457,7 @@ impl ClockWatch {
 #[derive(Default)]
 pub(crate) struct Limits {
     per_client: HashMap<(usize, IpAddr), (u64, u32)>,
-    global: [(u64, u32); 9],
+    global: [(u64, u32); 10],
     /// Codes mailed per client today (IPv6 per /48), in memory only
     /// (plans/accounts-email.md E6): (window start, mails).
     daily: HashMap<IpAddr, (u64, u32)>,
@@ -3024,6 +3058,7 @@ mod tests {
             near_checks: Arc::default(),
             signups_refused: Arc::default(),
             reports: None,
+            deck: None,
         };
         let create = || {
             let (entry, _) =
@@ -3081,6 +3116,7 @@ mod tests {
             near_checks: Arc::default(),
             signups_refused: Arc::default(),
             reports: None,
+            deck: None,
         };
         let member = MemberSecret::generate();
         let genesis = || Roster::genesis_entry(&member, Hex(random()), "a", now_ms()).0;
@@ -3200,6 +3236,7 @@ mod tests {
             near_checks: Arc::default(),
             signups_refused: Arc::default(),
             reports: Some(Arc::new(reports::Reports::open(&reports_path).unwrap())),
+            deck: None,
         };
         let today = (state.now_ms() / (24 * 60 * 60 * 1000)) as i64;
         {
