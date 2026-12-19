@@ -89,6 +89,7 @@ import app.marquee.design.SecondaryButton
 import app.marquee.design.Status
 import app.marquee.design.TextRole
 import app.marquee.design.ToneWord
+import app.marquee.design.badgeRowWidth
 import app.marquee.design.focusClickable
 import app.marquee.design.inverted
 import java.util.Locale
@@ -298,6 +299,17 @@ fun VersionsPanel(
             } else {
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(maxWidth * share)
             }
+        val padStart = if (tv) 28.dp else 18.dp
+        val padEnd =
+            if (tv) {
+                40.dp
+            } else if (sheet) {
+                18.dp
+            } else {
+                Marquee.safe.side
+            }
+        // The rows' width, for the Starts column's share of it.
+        val inner = (if (sheet) maxWidth else maxWidth * share) - padStart - padEnd
         // A tap on the film beside (or above) the panel closes it, and reaches nothing under it.
         Box(film.pointerInput(Unit) { detectTapGestures { onClose() } })
         Column(
@@ -312,15 +324,8 @@ fun VersionsPanel(
                 }.semantics { paneTitle = StreamChoiceCopy.Bar.Names.VERSIONS }
                 .testTag(VERSIONS_PANEL_TAG)
                 .padding(
-                    start = if (tv) 28.dp else 18.dp,
-                    end =
-                        if (tv) {
-                            40.dp
-                        } else if (sheet) {
-                            18.dp
-                        } else {
-                            Marquee.safe.side
-                        },
+                    start = padStart,
+                    end = padEnd,
                     top = if (tv) 28.dp else 12.dp,
                     bottom = if (tv) 28.dp else 12.dp,
                 ),
@@ -344,7 +349,7 @@ fun VersionsPanel(
             Filters(filters, filter, chip) { chosen = it }
             failure?.let { MqText(it, role = TextRole.Callout, color = Marquee.colors.muted, maxLines = 2) }
             // An upright sheet has no room for the header; each row says its columns.
-            val starts = startsWidth(panelRows(snapshot))
+            val starts = startsWidth(panelRows(snapshot), inner)
             if (!sheet) Header(starts)
             val list = rememberLazyListState(rows.indexOfFirst { it.key == playing }.coerceAtLeast(0))
             val foot = StreamChoiceCopy.largerFoot(snapshot, hideCap)
@@ -476,25 +481,46 @@ private fun Header(starts: Dp) {
 }
 
 /**
- * The Starts column: its form's width, or its longest line whole when that is wider (a larger text size, "Should
- * start quickly"), so no row's line is cut short while the release column has room; up to 1.6 times the form's width,
- * so the release column keeps its badges. An upright sheet keeps its width: its release column has no room to give.
+ * The Starts column: its longest line whole ("Plays without storing the whole file", a larger text size) whenever the
+ * row has the room, taken from the Picture column down to its widest badges; never under its form's width.
  */
 @Composable
-private fun startsWidth(rows: List<VersionRow>): Dp {
+private fun startsWidth(
+    rows: List<VersionRow>,
+    inner: Dp,
+): Dp {
     val tv = Marquee.form == Form.Tv
     val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
     val style = TextStyle(fontSize = Marquee.type.callout, fontFamily = MarqueeFonts.text)
     val lines = rows.map { StreamChoiceCopy.rowLine(it).text }.distinct()
-    val longest =
-        remember(lines, style) {
-            lines.maxOfOrNull { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width } ?: 0
+    val badges = rows.map { row -> VersionsCopy.badges(row).map { it.text to badgeLook(it.look) } }.distinct()
+    val (line, picture) =
+        remember(lines, badges, style, tv, density) {
+            val widest =
+                lines.maxOfOrNull { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width } ?: 0
+            with(density) { widest.toDp() } to (badges.maxOfOrNull { badgeRowWidth(it, tv, measurer, density) } ?: 0.dp)
         }
+    return startsColumn(line, picture, inner, tv, uprightPhone())
+}
+
+/**
+ * [startsWidth] from its measures: the longest line's [line] (its words) and the widest badges' [picture], in a row
+ * [inner] wide, on a TV or a phone, upright or not.
+ */
+internal fun startsColumn(
+    line: Dp,
+    picture: Dp,
+    inner: Dp,
+    tv: Boolean,
+    upright: Boolean,
+): Dp {
+    val w = widthsFor(tv, upright)
+    // The row past its inset, its four gaps, the fixed columns and the Picture column's badges.
+    val room = inner - columnInset(tv) * 2 - columnGap(tv) * 4 - w.shared - w.size - w.playing - picture
     // The tone's icon and its gap before the words, as ToneWord draws them.
     val icon = if (tv) 36.dp else 24.dp
-    val base = widths().starts
-    if (uprightPhone()) return base
-    return (with(LocalDensity.current) { longest.toDp() } + icon + 1.dp).coerceIn(base, base * STARTS_GROWTH)
+    return (line + icon + 1.dp).coerceAtMost(room).coerceAtLeast(w.starts)
 }
 
 /** The fixed columns' widths, by form. */
@@ -506,15 +532,23 @@ private class Widths(
 )
 
 @Composable
-private fun widths() =
-    when {
-        Marquee.form == Form.Tv -> Widths(140.dp, 250.dp, 90.dp, 120.dp)
+private fun widths() = widthsFor(Marquee.form == Form.Tv, uprightPhone())
 
-        // An upright sheet leaves the playing row its check alone (its tint and its spoken label say the rest).
-        uprightPhone() -> Widths(68.dp, 120.dp, 56.dp, 18.dp)
+private fun widthsFor(
+    tv: Boolean,
+    upright: Boolean,
+) = when {
+    tv -> Widths(140.dp, 250.dp, 90.dp, 120.dp)
 
-        else -> Widths(68.dp, 128.dp, 60.dp, 72.dp)
-    }
+    // An upright sheet leaves the playing row its check alone (its tint and its spoken label say the rest).
+    upright -> Widths(68.dp, 120.dp, 56.dp, 18.dp)
+
+    else -> Widths(68.dp, 128.dp, 60.dp, 72.dp)
+}
+
+private fun columnInset(tv: Boolean) = if (tv) 12.dp else 8.dp
+
+private fun columnGap(tv: Boolean) = if (tv) 14.dp else 8.dp
 
 @Composable
 private fun Columns(
@@ -524,8 +558,8 @@ private fun Columns(
 ) {
     val tv = Marquee.form == Form.Tv
     Row(
-        modifier.fillMaxWidth().padding(horizontal = if (tv) 12.dp else 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 8.dp),
+        modifier.fillMaxWidth().padding(horizontal = columnInset(tv)),
+        horizontalArrangement = Arrangement.spacedBy(columnGap(tv)),
         verticalAlignment = Alignment.CenterVertically,
     ) { content(if (quiet) Marquee.colors.dim else Marquee.colors.text) }
 }
@@ -669,9 +703,6 @@ private const val PHONE_SHARE = 640f / 844f
 
 /** The panel, for tests. */
 const val VERSIONS_PANEL_TAG = "versions-panel"
-
-/** How far the Starts column may grow past its form's width for its longest line. */
-private const val STARTS_GROWTH = 1.6f
 
 /** The least room for the Playing word beside its check. */
 private val WORD_ROOM = 40.dp

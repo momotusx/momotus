@@ -531,4 +531,23 @@ class TvPlayerBarKeysTest {
             "the name is ${name.boundsInRoot} in ${row.boundsInRoot}",
         )
     }
+
+    /**
+     * The open versions panel takes the bar away (play, the pills, Earlier, the time), which drew through its glass
+     * and met its foot (the Pixel re-walk); closing it brings the bar back. Saved for the eye (android-shots).
+     */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun `the open versions panel takes the bar away, and closing it brings the bar back`() {
+        playing(focus = false)
+        compose.onNode(hasTestTag(TV_BAR_TAG)).assertExists()
+        compose.runOnIdle { panelOpen = true }
+        compose.waitForIdle()
+        compose.onNode(hasTestTag(TV_BAR_TAG)).assertDoesNotExist()
+        saveShot(compose.onRoot().captureToImage().asAndroidBitmap(), "player-tv-panel-open")
+        compose.runOnIdle { panelOpen = false }
+        compose.waitForIdle()
+        compose.onNode(hasTestTag(TV_BAR_TAG)).assertExists()
+    }
 }
