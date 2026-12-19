@@ -261,7 +261,7 @@ fun LoadingLayer(
                     start = safe.side,
                     end = safe.side,
                     top = top,
-                    bottom = if (tv) safe.bottom + 70.dp else 26.dp,
+                    bottom = if (tv) safe.bottom + 80.dp else 26.dp,
                 ),
                 Modifier
                     .windowInsetsPadding(WindowInsets.displayCutout)
