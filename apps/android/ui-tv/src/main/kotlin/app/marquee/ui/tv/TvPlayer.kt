@@ -522,7 +522,7 @@ fun TvPlayer(
                 }
             }
             // The focus never leaves the player, except into the versions panel the screen draws over it (2.3.5).
-            .focusProperties { exit = { if (panelOver) FocusRequester.Default else FocusRequester.Cancel } }
+            .focusProperties { exit = { FocusRequester.Cancel } }
             .focusable(),
     ) {
         // While the controls show, the cues' foot sits 8 dp over their band, or over an open strip, as on the phone.
