@@ -57,7 +57,7 @@ struct StreamChoiceScreen: View {
     @ViewBuilder private func rows(_ p: Prefs) -> some View {
         let s = p.streams
         ChoiceRow(label: w.size.label, items: w.size.choices.map { ($0.value, $0.label) },
-                  isOn: { $0 == s.sizeLimitBytes }, focus: $focus, id: "size") {
+                  isOn: { StreamChoice.sizePicked($0, limit: s.sizeLimitBytes, chosen: s.sizeChosen, cap: s.hideOverBytes) }, focus: $focus, id: "size") {
             patch(["sizeLimitBytes": $0.map { $0 as any Sendable } ?? NSNull(), "sizeChosen": true])
         } more: {
             hideLarger(s)

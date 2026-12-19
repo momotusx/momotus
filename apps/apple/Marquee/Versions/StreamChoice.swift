@@ -630,6 +630,12 @@ enum StreamChoice {
         value == nil ? maxHeight == nil || (maxHeight ?? 0) >= 2160 : maxHeight == value
     }
 
+    /// The File size choice that reads as picked: the profile's own once it chose one (`sizeChosen`); before that the
+    /// cap the size filter uses (`cap`, 10 GB), the size the line under it names, never the soft limit it ranks by.
+    static func sizePicked(_ value: Int64?, limit: Int64?, chosen: Bool?, cap: Int64?) -> Bool {
+        value == (chosen == false ? cap ?? limit : limit)
+    }
+
     /// "Measure again" has something to clear: either speed was measured.
     static func measured(_ c: StreamConditions) -> Bool {
         c.http.samples > 0 || c.p2p.samples > 0

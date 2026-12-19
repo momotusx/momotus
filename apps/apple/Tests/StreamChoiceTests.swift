@@ -191,6 +191,21 @@ private func prefs(uhd: String = learned(), fhd: String = learned(), epoch: Int 
     #expect(!StreamChoice.resolutionPicked(720, maxHeight: 1080))
 }
 
+/// A fresh profile ranks by a 5 GB soft limit but hides over 10 GB: File size shows 10 GB picked, as its line says,
+/// until the viewer picks one; then their pick, Any size included.
+@Test func aFreshProfilesFileSizeShowsTheCapItsLineNames() throws {
+    let gb: Int64 = 1_073_741_824
+    #expect(StreamChoice.sizePicked(10 * gb, limit: 5 * gb, chosen: false, cap: 10 * gb))
+    #expect(!StreamChoice.sizePicked(5 * gb, limit: 5 * gb, chosen: false, cap: 10 * gb))
+    #expect(StreamChoice.sizePicked(5 * gb, limit: 5 * gb, chosen: true, cap: 5 * gb))
+    #expect(StreamChoice.sizePicked(nil, limit: nil, chosen: true, cap: nil))
+    // An older core says nothing of a choice: its limit.
+    #expect(StreamChoice.sizePicked(5 * gb, limit: 5 * gb, chosen: nil, cap: nil))
+    let screen = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appending(path: "../Marquee/Settings/StreamChoiceScreen.swift"), encoding: .utf8)
+    #expect(screen.contains("isOn: { StreamChoice.sizePicked($0, limit: s.sizeLimitBytes, chosen: s.sizeChosen, cap: s.hideOverBytes) }"))
+}
+
 @Test func versionsPinsItsPickAgainAfterTheCoreLetsOneGo() {
     // Open, and the core has not pinned yet (or let a failed pick go): pin.
     #expect(StreamChoice.shouldFreeze(open: true, frozen: nil))
