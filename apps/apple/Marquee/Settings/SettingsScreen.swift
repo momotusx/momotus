@@ -584,6 +584,8 @@ struct SettingsScreen: View {
                 Image(decorative: ScoreMark.tmdb.asset).resizable().aspectRatio(contentMode: .fit).frame(height: 16)
                 Text("This product uses the TMDB API but is not endorsed or certified by TMDB.").modifier(Note())
             }
+            // TVmaze's licence (CC BY-SA) asks for the credit; the loading deck's facts come from it and Wikidata.
+            Text("Facts while a title starts: Wikidata (CC0) and TVmaze (CC BY-SA 4.0).").modifier(Note())
             Text("Icons: Lucide 1.58.0, ISC licence. Fonts: Inter and IBM Plex Mono, SIL Open Font License 1.1; the name is drawn from Unbounded, same licence.")
                 .modifier(Note())
             // The playback libraries' texts ship in the app: Resources/Licences.
