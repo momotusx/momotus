@@ -15,7 +15,7 @@ import type { Prefs } from "../core/generated/Prefs";
 import type { StreamConditions } from "../core/generated/StreamConditions";
 import { form } from "../form";
 import { bytes } from "../lib/format";
-import { anyLearned, choiceWords, conditionsLine, learnedRows, screenClass, speedFor } from "../lib/words";
+import { anyLearned, choiceWords, conditionsLine, learnedRows, screenClass, shownSize, speedFor } from "../lib/words";
 import { Choice } from "./settings";
 import "./browse.css";
 import "./settings.css";
@@ -98,7 +98,7 @@ export default function StreamChoice() {
                 label={w.size.label}
                 group="choice-size"
                 items={labelled(w.size.choices)}
-                isOn={(v) => s().sizeLimitBytes === v}
+                isOn={(v) => shownSize(s()) === v}
                 onPick={(v) => patch({ sizeLimitBytes: v, sizeChosen: true })}
               />
               {/* S2 (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.7): the switch under File size names the cap that
