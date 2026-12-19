@@ -6,6 +6,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -573,17 +575,6 @@ private fun StripLabel(
     }
 }
 
-/** A thin rule between a strip's parts. */
-@Composable
-private fun StripRule() =
-    Box(
-        Modifier
-            .padding(horizontal = 2.dp)
-            .width(1.dp)
-            .height(pillHeight() * 0.6f)
-            .background(Color.White.copy(alpha = 0.24f)),
-    )
-
 /** Between a strip's chips, and between the strip and the bar under it. */
 @Composable
 private fun stripGap(): Dp = if (Marquee.form == Form.Tv) 15.dp else 8.dp
@@ -621,7 +612,8 @@ private fun StripRow(
     }
 }
 
-/** The Style row (section 5): Size and Position, on a glass pill over the strip's row. */
+/** The Style row (section 5): Size and Position, on a glass panel in the subtitle menu's foot. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StyleRow(
     controller: PlaybackController,
@@ -640,37 +632,50 @@ internal fun StyleRow(
             runCatching { first.requestFocus() }
         }
     }
-    Row(
+    // Size and Position wrap to two rows where the menu is too narrow for one, nothing cut at its edge.
+    FlowRow(
         Modifier
-            .horizontalScroll(rememberScrollState())
-            .clip(RoundedCornerShape(Marquee.radius.pill))
+            .clip(RoundedCornerShape(if (tv) 32.dp else 26.dp))
             .background(Marquee.colors.glassStrong)
             .padding(if (tv) 12.dp else 6.dp),
         horizontalArrangement = Arrangement.spacedBy(stripGap()),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(stripGap()),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        StyleLabel(Bar.SIZE)
-        StepButton(
-            Icons.Minus,
-            Names.SMALLER,
-            stepSize(size, -1) != null,
-            { stepSize(size, -1)?.let(onSize) },
-            Modifier.focusRequester(first),
-        )
-        StyleValue(sizeWords(size))
-        StepButton(Icons.Plus, Names.LARGER, stepSize(size, 1) != null, { stepSize(size, 1)?.let(onSize) })
-        StripRule()
-        StyleLabel(Bar.POSITION)
-        StepButton(Icons.ChevronDown, Bar.LOWER, at > 0, { POSITIONS.getOrNull(at - 1)?.let(onPosition) })
-        StyleValue(positionWords(position))
-        StepButton(
-            Icons.ChevronUp,
-            Bar.HIGHER,
-            at < POSITIONS.lastIndex,
-            { POSITIONS.getOrNull(at + 1)?.let(onPosition) },
-        )
+        StyleGroup {
+            StyleLabel(Bar.SIZE)
+            StepButton(
+                Icons.Minus,
+                Names.SMALLER,
+                stepSize(size, -1) != null,
+                { stepSize(size, -1)?.let(onSize) },
+                Modifier.focusRequester(first),
+            )
+            StyleValue(sizeWords(size))
+            StepButton(Icons.Plus, Names.LARGER, stepSize(size, 1) != null, { stepSize(size, 1)?.let(onSize) })
+        }
+        StyleGroup {
+            StyleLabel(Bar.POSITION)
+            StepButton(Icons.ChevronDown, Bar.LOWER, at > 0, { POSITIONS.getOrNull(at - 1)?.let(onPosition) })
+            StyleValue(positionWords(position))
+            StepButton(
+                Icons.ChevronUp,
+                Bar.HIGHER,
+                at < POSITIONS.lastIndex,
+                { POSITIONS.getOrNull(at + 1)?.let(onPosition) },
+            )
+        }
     }
 }
+
+/** A label with its stepper, kept on one row. */
+@Composable
+private fun StyleGroup(content: @Composable RowScope.() -> Unit) =
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(stripGap()),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 
 @Composable
 private fun StyleLabel(text: String) =

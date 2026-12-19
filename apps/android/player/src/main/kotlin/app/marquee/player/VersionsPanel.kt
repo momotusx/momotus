@@ -2,6 +2,7 @@ package app.marquee.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -293,7 +295,8 @@ fun VersionsPanel(
             }
             Filters(filters, filter) { chosen = it }
             failure?.let { MqText(it, role = TextRole.Callout, color = Marquee.colors.muted, maxLines = 2) }
-            Header()
+            // An upright sheet has no room for the header; each row says its columns.
+            if (!sheet) Header()
             val list = rememberLazyListState(rows.indexOfFirst { it.key == playing }.coerceAtLeast(0))
             val foot = StreamChoiceCopy.largerFoot(snapshot, hideCap)
             val emptied = emptiedLine(snapshot, filter)
@@ -334,8 +337,9 @@ private fun Filters(
     onChoose: (PanelFilter) -> Unit,
 ) {
     val tv = Marquee.form == Form.Tv
+    // It scrolls sideways where the chips outgrow the panel, each whole with its count.
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
