@@ -186,7 +186,8 @@ class PlayerHolder(
     val autoplayNext: Boolean get() = prefs.snapshot?.autoplayNext == true
 
     /** The profile's size cap, for the versions panel's foot while it lists the larger versions. */
-    val hideCap: Long? get() = prefs.snapshot?.streams?.hideOverBytes
+    @Composable
+    fun hideCap(): Long? = prefs.current()?.streams?.hideOverBytes
 
     /** The dial as pressed, until the profile's setting says it back; null shows the profile's. */
     private var pressedDial: Dial? by mutableStateOf(null)
@@ -595,7 +596,7 @@ fun PlayerScreen(
                 controller.playingKey,
                 onPlay = offer,
                 onClose = { panel = false },
-                hideCap = holder.hideCap,
+                hideCap = holder.hideCap(),
             )
         }
     }
