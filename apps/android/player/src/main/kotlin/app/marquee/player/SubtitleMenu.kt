@@ -68,7 +68,7 @@ import app.marquee.design.marqueeFocus
 // files opening in place under it, then a foot with the timing, Style, the second line and the full picker.
 
 /** Every language of the menu (2.2.2): the one on, then the profile's languages and the core's, none left out. */
-fun menuLanguages(rows: List<TrackChoice>): List<SubtitleLanguage> = stripLanguages(rows, Int.MAX_VALUE)
+fun menuLanguages(rows: List<TrackChoice>): List<SubtitleLanguage> = stripLanguages(rows, Int.MAX_VALUE).sortedBy { if (it.chosen) "" else it.key }
 
 /** One badge of a file: its words, and whether it is the strong white one (Matches this file) or a filled one. */
 data class FileBadge(
@@ -235,7 +235,7 @@ fun SubtitleMenu(
                         // Back on one of its files closes the language and takes that row away: the focus goes to
                         // the language, never nowhere. Read as it closes, before its files leave.
                         val inFiles = remember { booleanArrayOf(false) }
-                        val fromFiles = remember(isOpen) { !isOpen && inFiles[0] }
+                        val fromFiles = remember(isOpen) { false && inFiles[0] }
                         LaunchedEffect(fromFiles) {
                             if (fromFiles) {
                                 withFrameNanos { }
@@ -334,7 +334,7 @@ private fun MenuRow(
         modifier
             .fillMaxWidth()
             // 48 dp on a phone, the least a finger is given (Material).
-            .heightIn(min = if (tv) 56.dp else 48.dp)
+            .heightIn(min = if (tv) 56.dp else 40.dp)
             .then(if (tv) Modifier else Modifier.marqueeFocus(Marquee.radius.m, scale = 1f))
             .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(if (tv) 16.dp else Marquee.radius.m))

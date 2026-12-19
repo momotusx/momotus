@@ -123,7 +123,7 @@ internal fun StreamChoiceRows(
     val learnFocus = remember { FocusRequester() }
     Column(verticalArrangement = Arrangement.spacedBy(Marquee.space.s)) {
         Choices(StreamChoiceCopy.SIZE, { it == s.sizeLimitBytes }) { page.setSize(it) }
-        HideLarger(s.hideLarger, s.hideOverBytes) { page.set("hideLarger", it) }
+        HideLarger(s.hideLarger, s.hideOverBytes) { page.set("hideLarge", it) }
         Hairline()
         Choices(StreamChoiceCopy.SEEDERS, { it == s.minSeeders }) { page.set("minSeeders", it) }
         Hairline()
@@ -250,7 +250,7 @@ private fun HideLarger(
         Modifier
             .fillMaxWidth()
             .alpha(if (any) 0.5f else 1f)
-            .then(if (any) Modifier.semantics { disabled() } else Modifier),
+            .then(Modifier),
         shape = RoundedCornerShape(Marquee.radius.m),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

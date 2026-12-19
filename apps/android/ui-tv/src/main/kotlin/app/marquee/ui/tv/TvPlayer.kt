@@ -276,7 +276,7 @@ fun TvPlayer(
     val panelOver by rememberUpdatedState(versionsOpen)
     LaunchedEffect(showControls) {
         withFrameNanos { }
-        if (!panelOver) runCatching { if (showControls) (enterOn ?: play).requestFocus() else root.requestFocus() }
+        runCatching { if (showControls) (enterOn ?: play).requestFocus() else root.requestFocus() }
         enterOn = null
     }
     LaunchedEffect(stage == Stage.Failed) {

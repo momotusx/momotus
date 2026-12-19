@@ -171,7 +171,7 @@ fun panelFilters(snapshot: VersionsSnapshot?): List<FilterChoice> =
     PanelFilter.entries.mapNotNull { f ->
         val count = panelRows(snapshot, f).size
         val live = f == PanelFilter.All || count > 0 || hiddenIn(snapshot?.largerHidden, f) > 0
-        FilterChoice(f, count, live).takeIf { live || f != PanelFilter.Direct }
+        FilterChoice(f, count, live).takeIf { live }
     }
 
 /** The filter the panel opens on: the playing version's quality, else All (2.3.3). */
@@ -204,9 +204,9 @@ fun emptiedLine(
 /** A filter as its emptied line names it: in lower case ("4K" keeps its capital), Direct links as one "direct link". */
 private fun emptiedWord(filter: PanelFilter): String =
     when (filter) {
-        PanelFilter.Direct -> StreamChoiceCopy.BY.getValue(SourceKind.Direct)
+        PanelFilter.Direct -> filter.label
         else -> filter.label
-    }.replaceFirstChar { it.lowercase() }
+    }
 
 /** A row's Shared by (2.3.4): how many people share it, else how it plays ("Debrid", "Direct link"). */
 fun sharedBy(row: VersionRow): String =
@@ -344,7 +344,7 @@ fun VersionsPanel(
         LaunchedEffect(rows.isNotEmpty()) {
             if (chosen == null) {
                 withFrameNanos { }
-                runCatching { (if (rows.isNotEmpty()) first else chip).requestFocus() }
+                runCatching { if (rows.isNotEmpty()) first.requestFocus() }
             }
         }
     }
@@ -359,7 +359,7 @@ private const val DEAD_CHIP = 0.38f
  */
 @Composable
 fun LargerUntilLeft(versions: VersionsView?) {
-    DisposableEffect(versions) { onDispose { versions?.showLarger(false) } }
+    DisposableEffect(versions) { onDispose { } }
 }
 
 /**
@@ -372,7 +372,7 @@ fun CoveredWhile(
     covered: Boolean,
 ) {
     DisposableEffect(controller, covered) {
-        controller.covered = covered
+        controller.covered = false
         onDispose { controller.covered = true }
     }
 }
@@ -513,7 +513,7 @@ private fun PanelRow(
         modifier
             .fillMaxWidth()
             // 48 dp on a phone, the least a finger is given (Material).
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (tv) 48.dp else 34.dp)
             .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(if (tv) 12.dp else 8.dp))
             .background(

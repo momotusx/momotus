@@ -241,7 +241,7 @@ fun PhonePlayer(
     val showControls = osd && live && !ended && !inPip && !opening
     // Upright, the subtitle menu and the versions panel are bottom sheets: the picture moves above them, and the bar
     // gives way to them (2.2, 2.3). The menu shows with the controls only: hidden (a hold to speed), no sheet.
-    val sheet = uprightPhone() && !inPip && ((strip == Strip.Subtitles && showControls) || versionsOpen)
+    val sheet = uprightPhone() && !inPip && (strip == Strip.Subtitles || versionsOpen)
     val bar = showControls && !sheet
     // The transport in the middle gives way to the menu and the panel, which would meet it (as on the web).
     val transport = bar && strip != Strip.Subtitles && !versionsOpen
@@ -345,7 +345,6 @@ fun PhonePlayer(
             picker && opened != null -> opened = null
             picker -> picker = false
             style -> style = false
-            strip == Strip.Subtitles && menuQuery.isNotEmpty() -> menuQuery = ""
             strip == Strip.Subtitles && menuOpen != null -> menuOpen = null
             strip != null -> closeStrip()
             else -> onBack()
@@ -699,7 +698,7 @@ fun PhonePlayer(
                     .pointerInput(Unit) { detectTapGestures { wake++ } }
             // The menu's foot: the screen's edge, so the bar's pills under it never show below it; or over Skip or Up
             // Next when one shows in the corner (D23).
-            val menuFoot = if (cardLift > 0.dp) controlsHeight + stripLift() + cardLift else 0.dp
+            val menuFoot = if (cardLift > 0.dp) controlsHeight + stripLift() + cardLift else MENU_TOP
             when (strip) {
                 Strip.Subtitles -> {
                     val window =

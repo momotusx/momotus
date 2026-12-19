@@ -1155,7 +1155,7 @@ private fun SubtitlesAudio(
 internal fun lookPatch(
     now: SubtitleLook,
     picked: SubtitleLook,
-): Pair<String, JsonElement>? = if (now == picked) null else "subtitleLook" to JsonPrimitive(picked.wire)
+): Pair<String, JsonElement>? = if (now == picked) null else "subtitleLook" to JsonPrimitive(picked.name)
 
 /**
  * Subtitle look (2.6): a grid of the looks, each the sample line drawn by the player's own renderer over the still,
