@@ -8,7 +8,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -271,10 +274,13 @@ class TvVersionsPanelTest {
     @Test
     fun `a quality with no version is dimmed and passed over, the four qualities always shown`() {
         show(playing = "f2")
-        for (word in listOf("4K, ", "1080p, ", "720p and below, ", "Other, ")) {
-            compose.onNode(hasContentDescription(word, substring = true)).assertExists()
-        }
-        compose.onNode(hasContentDescription("720p and below, ", substring = true)).assertIsNotEnabled()
+
+        // A chip is a radio button; a row says its quality too.
+        fun chip(word: String) =
+            hasContentDescription("$word, ", substring = true) and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+        for (word in listOf("4K", "1080p", "720p and below", "Other")) compose.onNode(chip(word)).assertExists()
+        compose.onNode(chip("720p and below")).assertIsNotEnabled()
         // Up to the filters, Left to 4K, then Right past 1080p: the two dimmed ones are passed over.
         val chip = hasContentDescription("versions", substring = true)
         var steps = 0
@@ -299,6 +305,13 @@ class TvVersionsPanelTest {
     fun `Show them is undone as the player leaves`() {
         show(playing = "f2")
         compose.runOnIdle { player = false }
-        compose.waitUntil(5_000) { sent.any { "\"showLarger\"" in it && "\"show\":false" in it } }
+        compose.waitForIdle()
+        val hidden = { sent.any { "showLarger" in it && Regex("\"show\"\\s*:\\s*false").containsMatchIn(it) } }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!hidden() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+            compose.waitForIdle()
+        }
+        assertTrue(hidden(), "no showLarger false in ${sent.takeLast(4)}")
     }
 }
