@@ -201,6 +201,9 @@ final class PlayerModel {
 
     @ObservationIgnored private let core: CoreClient
     @ObservationIgnored private let prefs: LiveRecord<Prefs>
+    /// The title's art for the loading layer (its backdrop and logo): the player's own title view, as Android's
+    /// PlayerHolder opens one; it never says the page shows (`titleVisible`), so the core asks no TMDB or Trakt for it.
+    @ObservationIgnored private let titleView: TitleModel
     @ObservationIgnored private var sub: UInt64?
     @ObservationIgnored private var loadedURL: String?
     /// Where a failed source stopped, so the next one continues there.
@@ -282,6 +285,7 @@ final class PlayerModel {
         self.versions = versions
         self.core = core
         prefs = LiveRecord("settings", core: core)
+        titleView = TitleModel(route: TitleRoute(kind: route.target.kind, id: route.target.itemId, name: route.target.title), core: core)
         // A video pauses in the background by default; the sound goes on with the screen locked.
         player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         #if DEBUG
@@ -360,6 +364,14 @@ final class PlayerModel {
     func reveal() { revealed = true }
     /// The one flag every drawn name follows; the route and the playback params keep the real name.
     var nameShown: Bool { ZapRules.nameShown(zapAt: route.target.zapAt, revealed: revealed) }
+
+    /// The loading layer's art: the title view's logo and backdrop, none in a zap until What is this?.
+    var loadingArt: LoadingArt {
+        let details = titleView.header?.details
+        return LoadingRules.art(
+            logo: details?.logo, backdrop: details?.background, known: details != nil || titleView.failure != nil,
+            nameShown: nameShown)
+    }
 
     /// This zap did not play: it counts as one try, and the zap screen zaps again in its place.
     var zapFailed: Bool {
@@ -728,6 +740,8 @@ final class PlayerModel {
             return
         }
         #endif
+        // The loading layer's art; opening it again is free.
+        titleView.start()
         // Play pressed while versions were found: the pick, once it settles, opens the view (the page's
         // task drives the run again for the new key); none, and the card says why.
         if route.waitsForPick {
