@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -197,6 +198,8 @@ fun TvPlayer(
     var adjusting by remember { mutableStateOf(false) }
     // The subtitle menu's open language (2.2.3), and where the menu sits, which the cues keep left of.
     var menuOpen by remember { mutableStateOf<String?>(null) }
+    // The menu's search; Back clears it before it closes the open language (2.2.1).
+    var menuQuery by remember { mutableStateOf("") }
     var menuBox by remember { mutableStateOf<Rect?>(null) }
     val ended = stage == Stage.Ended
     val showControls = osd && live && !ended && !opening
@@ -268,14 +271,16 @@ fun TvPlayer(
         }
     }
     // Focus follows what is on screen: play and pause when the controls appear, the page itself
-    // when they are gone (so keys still arrive), the way on when nothing plays.
+    // when they are gone (so keys still arrive), the way on when nothing plays. Never from the open versions
+    // panel over it: the controls coming up or a start failing under it leave its focus where it is (2.3.5).
+    val panelOver by rememberUpdatedState(versionsOpen)
     LaunchedEffect(showControls) {
         withFrameNanos { }
-        runCatching { if (showControls) (enterOn ?: play).requestFocus() else root.requestFocus() }
+        if (!panelOver) runCatching { if (showControls) (enterOn ?: play).requestFocus() else root.requestFocus() }
         enterOn = null
     }
     LaunchedEffect(stage == Stage.Failed) {
-        if (stage == Stage.Failed) {
+        if (stage == Stage.Failed && !panelOver) {
             withFrameNanos { }
             runCatching { failFocus.requestFocus() }
         }
@@ -346,7 +351,10 @@ fun TvPlayer(
         style = false
         adjusting = false
         strip = opening
-        if (opening == Strip.Subtitles) menuOpen = menuOpensOn(controller.text)
+        if (opening == Strip.Subtitles) {
+            menuOpen = menuOpensOn(controller.text)
+            menuQuery = ""
+        }
         wake++
     }
     // The versions panel closed (2.3.5): the controls show, the focus on Versions.
@@ -389,6 +397,10 @@ fun TvPlayer(
 
             style -> {
                 style = false
+            }
+
+            strip == Strip.Subtitles && menuQuery.isNotEmpty() -> {
+                menuQuery = ""
             }
 
             strip == Strip.Subtitles && menuOpen != null -> {
@@ -663,6 +675,11 @@ fun TvPlayer(
                         opened = menuOpen,
                         onOpen = {
                             menuOpen = it
+                            wake++
+                        },
+                        query = menuQuery,
+                        onQuery = {
+                            menuQuery = it
                             wake++
                         },
                         style = style,

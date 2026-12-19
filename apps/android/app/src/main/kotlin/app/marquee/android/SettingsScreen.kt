@@ -1107,8 +1107,10 @@ private fun SubtitlesAudio(
             SubtitleLanguage(prefs.subtitleLanguages, load) {
                 set("Changing the subtitle languages", "subtitleLanguages", json(it))
             }
-            LookChooser(prefs.subtitleLook) {
-                if (prefs.subtitleLook != it) set("Changing the subtitle look", "subtitleLook", JsonPrimitive(it.wire))
+            LookChooser(prefs.subtitleLook) { picked ->
+                lookPatch(prefs.subtitleLook, picked)?.let { (field, value) ->
+                    set("Changing the subtitle look", field, value)
+                }
             }
             MqText("Subtitle size", role = TextRole.Headline, weight = FontWeight.Bold)
             FlowRow(
@@ -1148,6 +1150,12 @@ private fun SubtitlesAudio(
         )
     }
 }
+
+/** What a pick in Subtitle look writes to the profile (2.6): its `subtitleLook`; nothing for the look already on. */
+internal fun lookPatch(
+    now: SubtitleLook,
+    picked: SubtitleLook,
+): Pair<String, JsonElement>? = if (now == picked) null else "subtitleLook" to JsonPrimitive(picked.wire)
 
 /**
  * Subtitle look (2.6): a grid of the looks, each the sample line drawn by the player's own renderer over the still,

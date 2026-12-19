@@ -77,6 +77,17 @@ class SubtitleMenuTest {
     }
 
     @Test
+    fun `after the one on, the profile's languages come first as the core lists them, then the core's others`() {
+        // The core lists the profile's languages (Turkish, then German) before the rest, in no A to Z order.
+        val rows =
+            listOf(TrackChoice(TRACK_OFF, "Off")) +
+                listOf("tr", "de", "nl", "es", "en").map { TrackChoice(it, it, section = it, language = it) }
+        val on = rows.map { it.copy(selected = it.id == "es") }
+        assertEquals(listOf("es", "tr", "de", "nl", "en"), menuLanguages(on).map { it.key })
+        assertEquals(listOf("tr", "de", "nl", "es", "en"), menuLanguages(rows).map { it.key })
+    }
+
+    @Test
     fun `a search with one result opens it, an open language closes when the search hides it`() {
         val rows =
             listOf(

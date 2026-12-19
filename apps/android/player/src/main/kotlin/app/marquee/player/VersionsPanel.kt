@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,8 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -49,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -110,10 +114,14 @@ enum class PanelFilter(
             }
 }
 
-/** A filter's chip: its filter and how many versions it lists. */
+/**
+ * A filter's chip: its filter and how many versions it lists. A [live] one takes focus and a press; one that lists
+ * none, and had none left out by the size filter, shows dimmed.
+ */
 data class FilterChoice(
     val filter: PanelFilter,
     val count: Int,
+    val live: Boolean = true,
 )
 
 /** Every version the panel lists, in the list's order (the core's sections, then the groups and plugins). */
@@ -155,13 +163,15 @@ fun hiddenIn(
 }
 
 /**
- * The filters (2.3.3): All, then each quality and Direct links that lists a version or had one left out by the size
- * filter (its chip then says why it is empty), in that order.
+ * The filters (2.3.3): All and the four qualities always, the same chips on every title; Direct links when it lists
+ * a version or had one left out. A quality with no version is dimmed, unless the size filter left one out (its chip
+ * then opens on the line that says why it is empty).
  */
 fun panelFilters(snapshot: VersionsSnapshot?): List<FilterChoice> =
     PanelFilter.entries.mapNotNull { f ->
         val count = panelRows(snapshot, f).size
-        FilterChoice(f, count).takeIf { f == PanelFilter.All || count > 0 || hiddenIn(snapshot?.largerHidden, f) > 0 }
+        val live = f == PanelFilter.All || count > 0 || hiddenIn(snapshot?.largerHidden, f) > 0
+        FilterChoice(f, count, live).takeIf { live || f != PanelFilter.Direct }
     }
 
 /** The filter the panel opens on: the playing version's quality, else All (2.3.3). */
@@ -187,9 +197,16 @@ fun emptiedLine(
     return if (filter == PanelFilter.All) {
         StreamChoiceCopy.largerFoot(n, larger.overBytes)
     } else {
-        StreamChoiceCopy.largerEmptied(n, filter.label, larger.overBytes)
+        StreamChoiceCopy.largerEmptied(n, emptiedWord(filter), larger.overBytes)
     }
 }
+
+/** A filter as its emptied line names it: in lower case ("4K" keeps its capital), Direct links as one "direct link". */
+private fun emptiedWord(filter: PanelFilter): String =
+    when (filter) {
+        PanelFilter.Direct -> StreamChoiceCopy.BY.getValue(SourceKind.Direct)
+        else -> filter.label
+    }.replaceFirstChar { it.lowercase() }
 
 /** A row's Shared by (2.3.4): how many people share it, else how it plays ("Debrid", "Direct link"). */
 fun sharedBy(row: VersionRow): String =
@@ -234,6 +251,8 @@ fun VersionsPanel(
     val rows = panelRows(snapshot, filter)
     val failure = (versions?.status as? ViewStatus.Failed)?.reason
     val first = remember { FocusRequester() }
+    // With no row to land on (offline, failed, nothing found) a remote lands on the chosen filter's chip.
+    val chip = remember { FocusRequester() }
     val play: (String) -> Unit = {
         onClose()
         onPlay(it)
@@ -295,7 +314,7 @@ fun VersionsPanel(
                 )
                 if (!tv) RoundButton(Icons.X, StreamChoiceCopy.DONE, onClose)
             }
-            Filters(filters, filter) { chosen = it }
+            Filters(filters, filter, chip) { chosen = it }
             failure?.let { MqText(it, role = TextRole.Callout, color = Marquee.colors.muted, maxLines = 2) }
             // An upright sheet has no room for the header; each row says its columns.
             if (!sheet) Header()
@@ -323,11 +342,38 @@ fun VersionsPanel(
     // A remote lands on the playing row, else the first (2.3.5); a filter switch keeps the focus on its chip.
     if (tv) {
         LaunchedEffect(rows.isNotEmpty()) {
-            if (rows.isNotEmpty() && chosen == null) {
+            if (chosen == null) {
                 withFrameNanos { }
-                runCatching { first.requestFocus() }
+                runCatching { (if (rows.isNotEmpty()) first else chip).requestFocus() }
             }
         }
+    }
+}
+
+/** How a chip with no version shows. */
+private const val DEAD_CHIP = 0.38f
+
+/**
+ * Show them lasts while the player does: the panel, the player and the title page share one view, so leaving the
+ * player leaves the larger versions out again (2.4.5). The player screen calls it for its video's view.
+ */
+@Composable
+fun LargerUntilLeft(versions: VersionsView?) {
+    DisposableEffect(versions) { onDispose { versions?.showLarger(false) } }
+}
+
+/**
+ * The player screen's page over the film: while [covered] (the versions panel open) nothing plays it, not the media
+ * session's Play, and picture in picture never starts; as the player leaves it is covered for good.
+ */
+@Composable
+fun CoveredWhile(
+    controller: PlaybackController,
+    covered: Boolean,
+) {
+    DisposableEffect(controller, covered) {
+        controller.covered = covered
+        onDispose { controller.covered = true }
     }
 }
 
@@ -337,6 +383,7 @@ fun VersionsPanel(
 private fun Filters(
     filters: List<FilterChoice>,
     on: PanelFilter,
+    chosen: FocusRequester,
     onChoose: (PanelFilter) -> Unit,
 ) {
     val tv = Marquee.form == Form.Tv
@@ -358,7 +405,17 @@ private fun Filters(
             Chip(
                 choice.filter.label,
                 choice.filter == on,
-                { onChoose(choice.filter) },
+                { if (choice.live) onChoose(choice.filter) },
+                if (choice.live) {
+                    Modifier
+                } else {
+                    // Dimmed, passed over by a remote and said as unavailable: it lists no version.
+                    Modifier
+                        .alpha(DEAD_CHIP)
+                        .focusProperties { canFocus = false }
+                        .semantics { disabled() }
+                },
+                focusRequester = chosen.takeIf { choice.filter == on },
                 detail = String.format(Locale.US, "%,d", choice.count),
                 spoken =
                     StreamChoiceCopy.KIND_SPOKEN
@@ -455,7 +512,8 @@ private fun PanelRow(
     Box(
         modifier
             .fillMaxWidth()
-            .heightIn(min = if (tv) 48.dp else 34.dp)
+            // 48 dp on a phone, the least a finger is given (Material).
+            .heightIn(min = 48.dp)
             .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(if (tv) 12.dp else 8.dp))
             .background(
