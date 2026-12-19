@@ -69,6 +69,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import android.graphics.Color as AndroidColor
 
 /** The versions panel on a TV remote (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3.5). */
 @OptIn(ExperimentalTestApi::class)
@@ -313,5 +314,31 @@ class TvVersionsPanelTest {
             compose.waitForIdle()
         }
         assertTrue(hidden(), "no showLarger false in ${sent.takeLast(4)}")
+    }
+
+    /**
+     * The focused row turns white, and every word on it goes dark with it: its Starts line and its icon, as its badges,
+     * never white on white (the Pixel walk). Saved for the eye (android-shots).
+     */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the focused row's words and badges draw dark on its white fill`() {
+        show(playing = "f2")
+        compose.waitUntil(
+            5_000,
+        ) { compose.onAllNodes(isFocused() and shared("800,")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val row = compose.onNode(isFocused()).captureToImage().asAndroidBitmap()
+        val dp = compose.density.density
+        // The Starts column: left of the size (90 dp), the Playing column (120 dp), their gaps and the row's inset.
+        val end = (row.width - (12 + 120 + 14 + 90 + 14) * dp).toInt()
+        val start = (end - 250 * dp).toInt().coerceAtLeast(0)
+        var dark = 0
+        for (x in start until end) {
+            for (y in 0 until row.height) if (AndroidColor.luminance(row.getPixel(x, y)) < 0.35f) dark++
+        }
+        assertTrue(dark > 100, "the Starts line on the focused row has $dark dark pixels")
+        saveShot(compose.onRoot().captureToImage().asAndroidBitmap(), "panel-tv-focus-1920x1080")
     }
 }

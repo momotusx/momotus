@@ -2,11 +2,16 @@ package app.marquee.ui.phone
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -62,6 +67,7 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import android.graphics.Color as AndroidColor
 
 /**
  * The versions panel on a phone (plans/2026-12-18-subtitle-menu-versions-panel.md 2.3): sideways at the right, its X
@@ -103,6 +109,7 @@ class PhoneVersionsPanelTest {
         key: String,
         quality: String,
         seeds: Int,
+        line: ReasonLine = ReasonLine.Quick(seeds, 2 * gib),
     ) = VersionRow(
         key = key,
         quality = quality,
@@ -112,7 +119,7 @@ class PhoneVersionsPanelTest {
         releaseName = "$key.mkv",
         group = Group.Best,
         failoverCount = 0,
-        line = ReasonLine.Quick(seeds, 2 * gib),
+        line = line,
         sourceClass = SourceClass.Swarm,
         score = RankKey(true, true, true, true, true, true, 3, 0, Playability.Native, true, 2, false, 1080, 3, 0),
     )
@@ -135,7 +142,8 @@ class PhoneVersionsPanelTest {
                     row("u1", "4K", 10),
                     row("f1", "1080p", 900),
                     row("f2", "1080p", 800),
-                    row("f3", "1080p", 700),
+                    // The longest line a row says, whole sideways.
+                    row("f3", "1080p", 700, ReasonLine.Should(700, 2 * gib)),
                 ),
             hidden = HiddenSummary(0),
             done = true,
@@ -148,6 +156,9 @@ class PhoneVersionsPanelTest {
                 ),
             largerHidden = LargerHidden(2, 10 * gib, QualityCounts(2, 0, 0, 0), 0),
         )
+
+    /** A red screen under the panel, for its opacity. */
+    private var under = false
 
     private fun show() {
         client.attach { text ->
@@ -164,6 +175,8 @@ class PhoneVersionsPanelTest {
         val view = VersionsView(client, scope, JsonObject(emptyMap()))
         compose.setContent {
             MarqueeTheme(Form.Phone) {
+                // The player's bar and lines under the panel, in a colour no part of the panel draws.
+                if (under) Box(Modifier.fillMaxSize().background(Color.Red))
                 if (open) VersionsPanel("Sintel", view, "f2", onPlay = { played += it }, onClose = { open = false })
             }
         }
@@ -239,5 +252,27 @@ class PhoneVersionsPanelTest {
         compose.waitForIdle()
         assertTrue(!open, "a tap above the sheet left it open")
         assertEquals(emptyList(), played)
+    }
+
+    /**
+     * Sideways the panel is opaque: nothing under it (the bar, the time, a line) shows through or meets its foot.
+     * Saved for the eye (android-shots).
+     */
+    @Test
+    @Config(qualifiers = "w844dp-h390dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `sideways nothing under the panel shows through it`() {
+        under = true
+        show()
+        val shot = compose.onNode(hasTestTag(VERSIONS_PANEL_TAG)).captureToImage().asAndroidBitmap()
+        var red = 0
+        for (x in 0 until shot.width step 3) {
+            for (y in 0 until shot.height step 3) {
+                val p = shot.getPixel(x, y)
+                if (AndroidColor.red(p) - AndroidColor.green(p) > 40) red++
+            }
+        }
+        assertEquals(0, red, "the red under the panel shows through it")
+        saveShot(compose.onRoot().captureToImage().asAndroidBitmap(), "panel-phone-844x390")
     }
 }
