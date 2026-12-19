@@ -325,6 +325,7 @@ class StreamChoiceCopyTest {
                             "menu",
                             buildJsonObject {
                                 put("search", Menu.SEARCH)
+                                put("clearSearch", Menu.CLEAR_SEARCH)
                                 put("noMatch", Menu.NO_MATCH)
                                 put("stillLooking", Menu.STILL_LOOKING)
                                 put("none", Menu.NONE)

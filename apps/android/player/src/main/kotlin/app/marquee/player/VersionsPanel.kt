@@ -140,29 +140,20 @@ fun panelRows(
     filter: PanelFilter,
 ): List<VersionRow> {
     val rows = panelRows(snapshot)
-    val core =
-        snapshot
-            ?.sections
-            .orEmpty()
-            .flatMap { s -> s.keys.map { it to s.quality } }
-            .toMap()
     return when (filter) {
         PanelFilter.All -> rows
         PanelFilter.Direct -> rows.filter { it.kind == SourceKind.Direct }
-        else -> rows.filter { rowQuality(it, core) == filter.quality }
+        else -> rows.filter { rowQuality(it) == filter.quality }
     }
 }
 
 /**
- * A row's quality section (2.3.3): the core's section holding it, else its quality word split as the core splits it
- * (4K; 1440p and 1080p; 720p and SD; the rest), so plugin and Archive rows count where the size filter counts them.
- * ponytail: the core is to carry `section` on every row; read that here once the DTO has it.
+ * A row's quality section (2.3.3): the core's `section`, which every list's rows carry (addons', Archive, plugins), so
+ * each counts where the size filter counts it. An older core sends none (read as Other), a newer one may send a value
+ * this app does not know: then its quality word, split as the core splits it.
  */
-fun rowQuality(
-    row: VersionRow,
-    core: Map<String, SectionQuality> = emptyMap(),
-): SectionQuality =
-    core[row.key]?.takeIf { it in PanelFilter.entries.mapNotNull { f -> f.quality } } ?: qualityOf(row.quality)
+fun rowQuality(row: VersionRow): SectionQuality =
+    row.section.takeIf { it != SectionQuality.Other && it != SectionQuality.Unknown } ?: qualityOf(row.quality)
 
 /** The core's split of a quality word. */
 fun qualityOf(quality: String): SectionQuality {

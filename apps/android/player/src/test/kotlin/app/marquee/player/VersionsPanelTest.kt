@@ -123,6 +123,17 @@ class VersionsPanelTest {
     }
 
     @Test
+    fun `a row files under the section the core gives it, its quality word only when the core gives none`() {
+        // A plugin's row the core files under 4K counts under 4K, whatever its quality word says.
+        val filed = row("p1").copy(section = SectionQuality.Uhd)
+        assertEquals(SectionQuality.Uhd, rowQuality(filed))
+        assertEquals(SectionQuality.Fhd, rowQuality(row("p2")))
+        assertEquals(SectionQuality.Hd, rowQuality(row("p3", "720p").copy(section = SectionQuality.Unknown)))
+        val s = snapshot().copy(plugins = SourceRows(listOf(filed), pending = false))
+        assertEquals(listOf("u1", "p1"), panelRows(s, PanelFilter.Uhd).map { it.key })
+    }
+
+    @Test
     fun `it opens on the playing version's quality, else All`() {
         val s = snapshot()
         assertEquals(PanelFilter.Fhd, panelOpensOn(s, "f2"))
