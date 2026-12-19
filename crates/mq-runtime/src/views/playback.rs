@@ -773,6 +773,9 @@ struct State {
     /// task that lost the race to it never shows a card again.
     deck_task: Option<JoinHandle<()>>,
     deck_run: u64,
+    /// A frame played on in this view: no later source starts a deck, even
+    /// before `progressed` (a failover is a mid-play wait, not a start).
+    deck_done: bool,
     /// A zap play (plans/zap.md 1.2): where it started, and whether it is
     /// still held (no progress, Trakt or stream memory) until it has played
     /// `zap::HOLD_MS`, counted across sources (`adopt` never resets it).
@@ -1050,6 +1053,7 @@ impl State {
             auto_next: false,
             deck_task: None,
             deck_run: 0,
+            deck_done: false,
             zap_at: None,
             zap_held: false,
             zap_played_ms: 0,
@@ -2168,8 +2172,11 @@ impl PlaybackView {
                 }
             }
             // The first frame plays on: the deck fades with the loading layer.
-            if s.snapshot.phase == PlaybackPhase::Ready && s.advancing && end_deck(&mut s) {
-                self.snapshot.set(s.snapshot.clone());
+            if s.snapshot.phase == PlaybackPhase::Ready && s.advancing {
+                s.deck_done = true;
+                if end_deck(&mut s) {
+                    self.snapshot.set(s.snapshot.clone());
+                }
             }
             if s.snapshot.phase == PlaybackPhase::Ready && s.advancing {
                 let played = s.played_ms;
@@ -3025,12 +3032,18 @@ async fn deck(
     let mut local = core.deck_local(&target).await;
     let ids = crate::deck::deck_ids(&target);
     let (got, mut facts_in) = tokio::sync::mpsc::unbounded_channel();
-    let fetch = async {
-        for (slot, id) in ids.iter().enumerate() {
+    // Both rows at once: an episode's own row is often a cold build while
+    // the series' is cached, and the series' must not wait behind it.
+    let fetch = futures_util::future::join_all(ids.iter().enumerate().map(|(slot, id)| {
+        let (core, got) = (&core, &got);
+        async move {
             if let Some(facts) = core.deck_facts(id).await {
                 let _ = got.send((slot, facts));
             }
         }
+    }));
+    let fetch = async {
+        fetch.await;
     };
     let mut fetch = std::pin::pin!(fetch);
     let mut fetching = true;
@@ -4039,6 +4052,7 @@ async fn resolve_next(
                 && s.recover.is_none()
                 && s.zap_at.is_none()
                 && !s.progressed
+                && !s.deck_done
                 && s.deck_task.is_none()
             {
                 let task = deck(
