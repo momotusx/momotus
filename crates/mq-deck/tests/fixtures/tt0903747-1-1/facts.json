@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "complete": true,
+  "name": "Breaking Bad",
+  "year": 2008,
+  "ratio": null,
+  "genres": [],
+  "crew": [],
+  "music": null,
+  "place": null,
+  "page": null,
+  "career": null,
+  "follows": null,
+  "reception": {
+    "scores": [
+      {
+        "source": "TVmaze",
+        "value": "8.3/10",
+        "count": null,
+        "date": null,
+        "of": "episode"
+      }
+    ],
+    "wins": [],
+    "academy_nominations": 0,
+    "budget_usd": null
+  },
+  "series": null,
+  "episode": {
+    "season": 1,
+    "number": 1,
+    "title": "Pilot",
+    "aired": "2008-01-20",
+    "network": "AMC",
+    "directors": [
+      "Vince Gilligan"
+    ],
+    "writers": [
+      "Vince Gilligan"
+    ],
+    "cinematographers": [
+      "John Toll"
+    ]
+  }
+}

@@ -1,0 +1,313 @@
+{
+  "version": 1,
+  "complete": true,
+  "name": "Blade Runner 2049",
+  "year": 2017,
+  "ratio": "2.39:1",
+  "genres": [
+    "science fiction film",
+    "mystery film",
+    "cyberpunk",
+    "dystopian film",
+    "neo-noir",
+    "thriller film",
+    "drama film",
+    "action film"
+  ],
+  "crew": [
+    {
+      "role": "director",
+      "names": [
+        "Denis Villeneuve"
+      ],
+      "other": [
+        {
+          "title": "Dune",
+          "year": 2021,
+          "sitelinks": 71
+        },
+        {
+          "title": "Arrival",
+          "year": 2016,
+          "sitelinks": 66
+        },
+        {
+          "title": "Dune: Part Two",
+          "year": 2024,
+          "sitelinks": 58
+        }
+      ],
+      "won": [],
+      "nominated": [],
+      "filmography": [
+        "tt0118889",
+        "tt0156248",
+        "tt0220627",
+        "tt5165110",
+        "tt1194238",
+        "tt1255953",
+        "tt2316411",
+        "tt1392214",
+        "tt3397884",
+        "tt2543164",
+        "tt1856101",
+        "tt1160419",
+        "tt15239678",
+        "tt31378509"
+      ]
+    },
+    {
+      "role": "screenplay",
+      "names": [
+        "Hampton Fancher",
+        "Michael Green"
+      ],
+      "other": [],
+      "won": [],
+      "nominated": [],
+      "filmography": []
+    },
+    {
+      "role": "cinematography",
+      "names": [
+        "Roger Deakins"
+      ],
+      "other": [
+        {
+          "title": "The Shawshank Redemption",
+          "year": 1994,
+          "sitelinks": 107
+        },
+        {
+          "title": "A Beautiful Mind",
+          "year": 2001,
+          "sitelinks": 87
+        },
+        {
+          "title": "Skyfall",
+          "year": 2012,
+          "sitelinks": 79
+        }
+      ],
+      "won": [
+        {
+          "award": "Academy Award for Best Cinematography",
+          "year": 2018,
+          "who": [
+            "Roger Deakins"
+          ]
+        }
+      ],
+      "nominated": [
+        {
+          "award": "Academy Award for Best Cinematography",
+          "year": 2018,
+          "who": [
+            "Roger Deakins"
+          ]
+        }
+      ],
+      "filmography": []
+    },
+    {
+      "role": "editor",
+      "names": [
+        "Joe Walker"
+      ],
+      "other": [
+        {
+          "title": "12 Years a Slave",
+          "year": 2013,
+          "sitelinks": 78
+        },
+        {
+          "title": "Dune",
+          "year": 2021,
+          "sitelinks": 71
+        },
+        {
+          "title": "Arrival",
+          "year": 2016,
+          "sitelinks": 66
+        }
+      ],
+      "won": [],
+      "nominated": [],
+      "filmography": []
+    },
+    {
+      "role": "productionDesign",
+      "names": [
+        "Dennis Gassner"
+      ],
+      "other": [
+        {
+          "title": "Skyfall",
+          "year": 2012,
+          "sitelinks": 79
+        },
+        {
+          "title": "The Truman Show",
+          "year": 1998,
+          "sitelinks": 73
+        },
+        {
+          "title": "Spectre",
+          "year": 2015,
+          "sitelinks": 71
+        }
+      ],
+      "won": [],
+      "nominated": [
+        {
+          "award": "Academy Award for Best Production Design",
+          "year": 2018,
+          "who": [
+            "Dennis Gassner"
+          ]
+        }
+      ],
+      "filmography": []
+    }
+  ],
+  "music": {
+    "name": "Hans Zimmer",
+    "other": [
+      {
+        "title": "Madagascar",
+        "year": 2005,
+        "sitelinks": 170
+      },
+      {
+        "title": "The Lion King",
+        "year": 1994,
+        "sitelinks": 133
+      },
+      {
+        "title": "Gladiator",
+        "year": 2000,
+        "sitelinks": 108
+      }
+    ],
+    "won": [],
+    "nominated": [],
+    "top": {
+      "award": "Academy Award for Best Original Score",
+      "year": 1995,
+      "work": "The Lion King"
+    }
+  },
+  "place": {
+    "filming": [],
+    "countries": [
+      "United States",
+      "United Kingdom",
+      "Canada",
+      "Hungary"
+    ],
+    "releases": [
+      {
+        "date": "2017-10-04",
+        "country": "France",
+        "lat": 47.0,
+        "lon": 2.0
+      },
+      {
+        "date": "2017-10-05",
+        "country": "Germany",
+        "lat": 51.0,
+        "lon": 10.0
+      },
+      {
+        "date": "2017-10-06",
+        "country": "United States",
+        "lat": 39.828175,
+        "lon": -98.5795
+      },
+      {
+        "date": "2017-10-27",
+        "country": "People's Republic of China",
+        "lat": 35.844722222222224,
+        "lon": 103.45194444444444
+      }
+    ]
+  },
+  "page": null,
+  "career": {
+    "director": {
+      "name": "Denis Villeneuve",
+      "before": [
+        {
+          "title": "Sicario",
+          "year": 2015,
+          "sitelinks": 52
+        },
+        {
+          "title": "Arrival",
+          "year": 2016,
+          "sitelinks": 66
+        }
+      ]
+    },
+    "lead": {
+      "name": "Harrison Ford",
+      "age": 75,
+      "prev": {
+        "title": "Star Wars: Episode VII – The Force Awakens",
+        "year": 2015,
+        "sitelinks": 75
+      }
+    }
+  },
+  "follows": {
+    "title": "Blade Runner",
+    "year": 1982,
+    "more_before": false
+  },
+  "reception": {
+    "scores": [
+      {
+        "source": "Rotten Tomatoes",
+        "value": "88%",
+        "count": 440,
+        "date": "2024-10-30",
+        "of": null
+      },
+      {
+        "source": "Metacritic",
+        "value": "81/100",
+        "count": 54,
+        "date": "2026-11-08",
+        "of": null
+      }
+    ],
+    "wins": [
+      {
+        "award": "Academy Award for Best Cinematography",
+        "year": 2018,
+        "who": [
+          "Roger Deakins"
+        ]
+      },
+      {
+        "award": "Academy Award for Best Visual Effects",
+        "year": 2018,
+        "who": [
+          "John Nelson",
+          "Gerd Nefzer",
+          "Paul Lambert",
+          "Richard R. Hoover"
+        ]
+      },
+      {
+        "award": "Saturn Award for Best Science Fiction Film",
+        "year": 2018,
+        "who": []
+      }
+    ],
+    "academy_nominations": 5,
+    "budget_usd": 150000000
+  },
+  "series": null,
+  "episode": null
+}
