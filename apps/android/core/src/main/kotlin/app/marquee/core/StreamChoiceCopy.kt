@@ -484,6 +484,7 @@ object StreamChoiceCopy {
     /** The subtitle menu the Subtitles pill opens (plans/2026-12-18-subtitle-menu-versions-panel.md 2.2). */
     object Menu {
         const val SEARCH = "Search {languages}"
+        const val CLEAR_SEARCH = "Clear the search"
         const val NO_MATCH = "No language matches"
         const val STILL_LOOKING = "Still looking for subtitles"
         const val NONE = "No subtitles for this title"
