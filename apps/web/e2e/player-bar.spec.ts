@@ -369,6 +369,9 @@ test.describe("desktop", () => {
       await page.keyboard.press("Escape");
       await expect(menu.locator('[data-f="menu:lang:en"]')).toHaveAttribute("aria-expanded", "false");
       await expect.poll(focused).toBe("menu:lang:en");
+      // Closed, English's row still says it is the language on; no other row does.
+      await expect(menu.locator('[data-f="menu:lang:en"]')).toHaveAttribute("aria-current", "true");
+      await expect(menu.locator('[data-f^="menu:lang:"][aria-current]')).toHaveCount(1);
       await page.keyboard.press("Escape");
       await expect(menu).toHaveCount(0);
       await expect.poll(focused).toBe("player:subs");
@@ -412,8 +415,16 @@ test.describe("desktop", () => {
     }
   });
 
-  test("the menu's search: a few letters leave the languages that match, one opens itself, none says so", async ({ browser }) => {
-    const { page, close } = await open(browser, S1E1, "desktop", { viewport: { width: 1440, height: 900 } });
+  test("the menu's search: a few letters leave the languages that match, one opens itself once, none says so; Back never closes a language out of sight", async ({ browser }) => {
+    // `late`: German gets a second file, as a track the core finds while the menu is open.
+    let late = false;
+    const patch = (s: Json) => {
+      const last = s?.subtitles?.filter((t: Json) => t.language === "de").at(-1);
+      if (!late || !last) return s;
+      const at = s.subtitles.indexOf(last);
+      return { ...s, subtitles: [...s.subtitles.slice(0, at + 1), { ...last, url: `${last.url}#late`, name: "LATE, WEB 720p" }, ...s.subtitles.slice(at + 1)] };
+    };
+    const { page, repush, close } = await open(browser, S1E1, "desktop", { viewport: { width: 1440, height: 900 } }, patch);
     try {
       await page.locator('[data-f="player:subs"]').click();
       const menu = page.locator(".smenu");
@@ -421,6 +432,20 @@ test.describe("desktop", () => {
       await search.fill("ger");
       await expect(menu.locator('[data-f^="menu:lang:"]')).toHaveCount(1);
       await expect(menu.locator('[data-f="menu:lang:de"]')).toHaveAttribute("aria-expanded", "true");
+      await expect(menu.locator(".smrow.file")).toHaveCount(1);
+      // Closed, it stays closed when a track arrives and when it goes again: once per search.
+      const de = menu.locator('[data-f="menu:lang:de"]');
+      await de.click();
+      await expect(de).toHaveAttribute("aria-expanded", "false");
+      late = true;
+      repush("playback");
+      await expect(de).toHaveAccessibleName(/, 2 files$/);
+      await expect(de).toHaveAttribute("aria-expanded", "false");
+      late = false;
+      repush("playback");
+      await expect(de).toHaveAccessibleName(/, 1 file$/);
+      await expect(de).toHaveAttribute("aria-expanded", "false");
+      await de.click();
       await expect(menu.locator(".smrow.file")).toHaveCount(1);
       // Down from the field: Off, German, then its file; one press turns it on and the menu stays.
       await search.press("ArrowDown");
@@ -437,8 +462,22 @@ test.describe("desktop", () => {
       await expect(menu.locator(".smstate")).toHaveText("No language matches");
       await search.fill("");
       await expect(menu.locator('[data-f^="menu:lang:"]')).toHaveCount(8);
-      // English again for the tests after.
+      // English open, then a search that hides it: it closes with it, so Back closes the menu, not English.
       await menu.locator('[data-f="menu:lang:en"]').click();
+      await expect(menu.locator('[data-f="menu:lang:en"]')).toHaveAttribute("aria-expanded", "true");
+      // A letter that leaves two or more languages, English not among them (none opens itself).
+      for (const q of "abcdfghijklmnopqrstuvwxyz") {
+        await search.fill(q);
+        if ((await menu.locator('[data-f^="menu:lang:"]').count()) > 1 && !(await menu.locator('[data-f="menu:lang:en"]').count())) break;
+      }
+      await expect(menu.locator('[data-f="menu:lang:en"]')).toHaveCount(0);
+      expect(await menu.locator('[data-f^="menu:lang:"]').count()).toBeGreaterThan(1);
+      await menu.locator('[data-f^="menu:lang:"]').first().focus();
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      // English again for the tests after.
+      await page.locator('[data-f="player:subs"]').click();
+      if ((await menu.locator('[data-f="menu:lang:en"]').getAttribute("aria-expanded")) !== "true") await menu.locator('[data-f="menu:lang:en"]').click();
       await menu.locator(".smrow.file").first().click();
       await expect(page.locator('[data-f="player:subs"] small')).toHaveText("English");
     } finally {
@@ -510,6 +549,15 @@ test.describe("desktop", () => {
       await c.req("setPrefs", { patch: { subtitleLook: "softBox" } });
       await expect(page.locator(".cues .cue-blk")).toHaveCSS("background-color", "rgba(0, 0, 0, 0.72)");
       await shot(page, "desktop-look-softbox");
+      // Large's soft floor sits under the lines, never over them.
+      await c.req("setPrefs", { patch: { subtitleLook: "large" } });
+      await expect(page.locator(".cue-floor")).toHaveCount(1);
+      const over = await page.evaluate(() => {
+        const [floor, lines] = [document.querySelector(".cue-floor")!, document.querySelector(".cues")!];
+        const z = (el: Element) => Number.parseInt(getComputedStyle(el).zIndex, 10) || 0;
+        return z(lines) > z(floor) || (z(lines) === z(floor) && !!(floor.compareDocumentPosition(lines) & Node.DOCUMENT_POSITION_FOLLOWING));
+      });
+      expect(over).toBe(true);
     } finally {
       await c.req("setPrefs", { patch: { subtitleLook: "standard" } }).catch(() => undefined);
       c.close();
@@ -964,6 +1012,59 @@ test.describe("TV", () => {
     }
   });
 
+  test("the menu's field and Style on a remote: OK on the field types, leaving it ends typing; Style's row sits between the list and the foot; a matching file's white badge stays white, outlined", async ({ browser }) => {
+    const match = (s: Json) => {
+      const t = s?.subtitles?.find((x: Json) => x.language === "en");
+      if (t) t.hashMatch = true;
+      return s;
+    };
+    const { page, close } = await open(browser, S1E3, "tv", tv, match);
+    const press = async (...keys: string[]) => {
+      for (const k of keys) await page.keyboard.press(k);
+    };
+    try {
+      await page.locator('[data-f="player:subs"]').focus();
+      await press("Enter");
+      const menu = page.locator(".smenu");
+      await expect(menu).toBeVisible();
+      // 2.2.8: in the white focus fill the white badge keeps white, outlined inside.
+      const row = menu.locator(".smrow.file:has(.smb.match)");
+      await row.focus();
+      const badge = await row.locator(".smb.match").evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow]);
+      expect(badge[0]).toBe("rgb(255, 255, 255)");
+      expect(badge[1]).toContain("inset");
+      // 2.2.6: the field takes the focus without the keyboard; OK makes it editable, and leaving it ends that.
+      const field = menu.locator('[data-f="menu:search"]');
+      await field.focus();
+      await expect(field).toHaveJSProperty("readOnly", true);
+      await press("Enter");
+      await expect(field).toHaveJSProperty("readOnly", false);
+      await page.keyboard.type("ger");
+      await expect(menu.locator('[data-f^="menu:lang:"]')).toHaveCount(1);
+      await press("ArrowDown");
+      expect(await focused(page)).toBe("menu:off");
+      await press("ArrowUp");
+      expect(await focused(page)).toBe("menu:search");
+      await expect(field).toHaveJSProperty("readOnly", true);
+      // Style's row between the list and the foot: Up to the last row, Down to the foot, Up from the foot back to it.
+      await page.locator('[data-f="strip:style"]').focus();
+      await press("Enter");
+      await expect.poll(() => focused(page)).toBe("strip:smaller");
+      const last = await menu.locator(".smlist [data-f]").last().getAttribute("data-f");
+      const foot = await menu.locator(".smfoot [data-f]").first().getAttribute("data-f");
+      await press("ArrowUp");
+      expect(await focused(page)).toBe(last);
+      await press("ArrowDown");
+      expect(await focused(page)).toBe("strip:smaller");
+      await press("ArrowDown");
+      expect(await focused(page)).toBe(foot);
+      await press("ArrowUp");
+      expect(await focused(page)).toBe("strip:smaller");
+    } finally {
+      await close();
+    }
+  });
+
   test("the quick swap: Up and Down turn on the next and previous file with a toast for 3 s; a held key swaps once; the ends change nothing; Up elsewhere unchanged", async ({ browser }) => {
     const { page, commands, close } = await open(browser, S1E3, "tv", tv);
     const sent = () => commands.filter((c) => c.command?.type === "subtitleChosen");
@@ -1179,7 +1280,9 @@ test.describe("versions panel", () => {
       const chip = (id: string) => panel.locator(`[data-f="vpf:${id}"]`);
       // The playing row's own section is chosen, and the row says the same quality: SD under "720p and below".
       await expect(chip("hd")).toHaveAttribute("aria-pressed", "true");
-      await expect(chip("fhd")).toHaveCount(0);
+      // 1080p lists nothing here and the size filter left none out: in its place, dimmed.
+      await expect(chip("fhd")).toBeDisabled();
+      await expect(chip("fhd")).toContainText("0");
       await expect(chip("all")).toContainText("4");
       await expect(chip("uhd")).toContainText("2");
       await expect(chip("hd")).toContainText("2");
@@ -1196,7 +1299,7 @@ test.describe("versions panel", () => {
       // Other: every one of its versions is over the cap, so it lists none and says so, with Show them.
       await chip("other").click();
       await expect(panel.locator(".vprow")).toHaveCount(0);
-      await expect(panel.locator(".vpempty")).toContainText("All 2 Other versions are over 10 GB");
+      await expect(panel.locator(".vpempty")).toContainText("All 2 other versions are over 10 GB");
       await expect(panel.locator(".vpfoot")).toContainText("5 versions over 10 GB are not listed");
       // One line per version, never wrapped: every row one height.
       await chip("all").click();
@@ -1250,6 +1353,7 @@ test.describe("versions panel", () => {
       expect(await focused(page)).toBe("vpf:hd");
       await expect(page.locator('[data-f="vpf:hd"]')).toHaveAttribute("aria-pressed", "true");
       await expect(panel.locator(".vprow.playing")).toContainText("SD");
+      // Left past 1080p, dimmed with nothing to list.
       await press("ArrowLeft");
       expect(await focused(page)).toBe("vpf:uhd");
       await press("Enter");

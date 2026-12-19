@@ -7,12 +7,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseAst } from "vite";
 
-type CssRule = { selector: string; body: string };
+/** `guarded`: inside an `@supports` that tests container query units, so Chromium 79 never reads it. */
+type CssRule = { selector: string; body: string; guarded: boolean };
 
 /** The style rules of a minified sheet, at any depth of @media or @supports; keyframes and font faces are skipped. */
 export function cssRules(css: string): CssRule[] {
   const out: CssRule[] = [];
-  const walk = (text: string) => {
+  const walk = (text: string, guarded: boolean) => {
     let i = 0;
     while (i < text.length) {
       const open = text.indexOf("{", i);
@@ -31,12 +32,13 @@ export function cssRules(css: string): CssRule[] {
         else if (ch === "}") depth--;
       }
       const body = text.slice(open + 1, j - 1);
-      if (prelude.startsWith("@media") || prelude.startsWith("@supports")) walk(body);
-      else if (!prelude.startsWith("@")) out.push({ selector: prelude, body });
+      if (prelude.startsWith("@media")) walk(body, guarded);
+      else if (prelude.startsWith("@supports")) walk(body, guarded || /\dcq/.test(prelude));
+      else if (!prelude.startsWith("@")) out.push({ selector: prelude, body, guarded });
       i = j;
     }
   };
-  walk(css.replace(/\/\*[\s\S]*?\*\//g, ""));
+  walk(css.replace(/\/\*[\s\S]*?\*\//g, ""), false);
   return out;
 }
 
@@ -79,6 +81,7 @@ const BODY_BANS: [RegExp, string][] = [
   [/(^|;)aspect-ratio:/, "aspect-ratio:"],
 ];
 
+const CQ_UNIT = /\d(cq[whib]|cqmin|cqmax)\b/;
 const flexRule = (body: string) => /(^|;)display:(inline-)?flex(;|$)/.test(body);
 const gapSet = (body: string) => [...body.matchAll(/(?:^|;)(?:row-|column-)?gap:([^;]*)/g)].some((m) => !/^(0|0px|normal)( (0|0px|normal))?$/.test(m[1]!.trim()));
 /** A `.no-flex-gap` rule's selector as the rule it stands in for. */
@@ -99,6 +102,9 @@ export function checkCss(css: string): string[] {
     for (const [re, name] of SELECTOR_BANS) if (re.test(r.selector)) problems.push(`${name} in ${r.selector}`);
     if (list.some(complexNot)) problems.push(`complex :not( in ${r.selector}`);
     for (const [re, name] of BODY_BANS) if (re.test(r.body)) problems.push(`${name} in ${r.selector}{${r.body}}`);
+    // Container query units only under an @supports that tests them (title.css): Chromium 79 has none, and a value
+    // using them would win over theme/webos.css's stand-in from a later sheet.
+    if (!r.guarded && CQ_UNIT.test(r.body)) problems.push(`container query units outside @supports in ${r.selector}{${r.body}}`);
     if (flexRule(r.body) && gapSet(r.body) && !r.selector.includes("no-flex-gap")) {
       for (const s of list) if (!otherForm(s) && !/::?(before|after)\b/.test(s) && !paired.has(s)) problems.push(`flex gap with no .no-flex-gap margins: ${s}`);
     }
@@ -175,6 +181,8 @@ const CSS_MUTATIONS: { name: string; add: string; fails: boolean }[] = [
   { name: "padding-inline:", add: ".mq-a{padding-inline:4px}", fails: true },
   { name: "margin-inline:", add: ".mq-a{margin-inline:4px}", fails: true },
   { name: "aspect-ratio:", add: ".mq-a{width:100%;aspect-ratio:2/3}", fails: true },
+  { name: "a container query unit", add: ".mq-a{--h:100cqh}", fails: true },
+  { name: "a container query unit under its @supports", add: "@supports (height:1cqh){.mq-a{--h:100cqh}}", fails: false },
 ];
 const plant = (code: string) => (f: Record<string, string>) => ({ ...f, "planted.js": code });
 const JS_MUTATIONS: { name: string; change: (f: Record<string, string>) => Record<string, string>; fails: boolean }[] = [
