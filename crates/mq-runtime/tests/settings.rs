@@ -178,16 +178,12 @@ async fn the_subtitle_look_is_a_preference() {
     assert_eq!(core.prefs().subtitle_look, SubtitleLook::SoftBox);
 }
 
-/// 2.1.2: a Background the viewer picked in the Style row reads as a look
-/// until a look is set: Box the classic one, Outline the clean edge, Shadow
-/// the default; a stored look wins.
+/// 2.1.2: every profile starts on the default look (owner, 2026-12-19): a
+/// Background picked before the looks reads as `Standard`, never as a look
+/// of its own, and a stored look wins.
 #[tokio::test]
-async fn an_earlier_background_reads_as_a_look() {
-    for (background, look) in [
-        ("box", SubtitleLook::Classic),
-        ("outline", SubtitleLook::CleanEdge),
-        ("shadow", SubtitleLook::Standard),
-    ] {
+async fn an_earlier_background_still_reads_as_the_default_look() {
+    for background in ["box", "outline", "shadow"] {
         let core = Core::temporary("p").unwrap();
         core.library()
             .set_setting(
@@ -197,7 +193,11 @@ async fn an_earlier_background_reads_as_a_look() {
                 &core.hlc(),
             )
             .unwrap();
-        assert_eq!(core.prefs().subtitle_look, look, "{background}");
+        assert_eq!(
+            core.prefs().subtitle_look,
+            SubtitleLook::Standard,
+            "{background}"
+        );
         let prefs = core.set_prefs(&json!({"subtitleLook": "bars"})).unwrap();
         assert_eq!(
             prefs.subtitle_look,
@@ -205,13 +205,6 @@ async fn an_earlier_background_reads_as_a_look() {
             "a stored look wins"
         );
     }
-    // The mapping is read, never stored: no look row until one is set.
-    let core = Core::temporary("q").unwrap();
-    core.set_prefs(&json!({"subtitleBackground": "box"}))
-        .unwrap();
-    assert_eq!(core.prefs().subtitle_look, SubtitleLook::Classic);
-    let stored = core.library().settings("q").unwrap();
-    assert!(!stored.iter().any(|(key, _)| key == "subtitleLook"));
 }
 
 /// 2.4.2: the size filter's cap, as Settings reads it: the File size when
