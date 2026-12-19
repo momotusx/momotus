@@ -9,6 +9,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import app.marquee.core.client.CoreClient
 import app.marquee.core.client.CoreJson
@@ -325,6 +327,8 @@ class TvVersionsPanelTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `the focused row's words and badges draw dark on its white fill`() {
         show(playing = "f2")
+        // Drawn natively the panel's own landing can come after the test looks: the row takes the focus here.
+        compose.onNode(shared("800,")).performSemanticsAction(SemanticsActions.RequestFocus)
         compose.waitUntil(
             5_000,
         ) { compose.onAllNodes(isFocused() and shared("800,")).fetchSemanticsNodes().isNotEmpty() }

@@ -269,7 +269,7 @@ class PhoneVersionsPanelTest {
         for (x in 0 until shot.width step 3) {
             for (y in 0 until shot.height step 3) {
                 val p = shot.getPixel(x, y)
-                if (AndroidColor.red(p) - AndroidColor.green(p) > 40) red++
+                if (AndroidColor.red(p) - AndroidColor.green(p) > 12) red++
             }
         }
         assertEquals(0, red, "the red under the panel shows through it")
