@@ -197,50 +197,67 @@ fun SubtitleMenu(
                 placeholder = Menu.search(languages.size),
             )
         }
-        Column(
-            Modifier
-                // Two rows at least stay in sight above Timing, however tall the foot grows (Style open).
-                .heightIn(min = if (tv) 112.dp else 96.dp)
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            MenuRow(
-                off,
-                { if (!off) controller.selectText(TRACK_OFF) },
-                Bar.OFF,
-                if (!onFile && first != null) Modifier.focusRequester(first) else Modifier,
-                role = Role.RadioButton,
-            ) { ink, _ ->
-                MqText(Bar.OFF, Modifier.weight(1f), role = TextRole.Callout, color = ink.text, maxLines = 1)
-                if (off) MqIcon(Icons.Check, tint = ink.text, size = checkSize())
-            }
-            when (state) {
-                MenuState.StillLooking -> Quiet(Menu.STILL_LOOKING, spinner = true)
-                MenuState.None -> Quiet(Menu.NONE)
-                MenuState.Languages -> Unit
-            }
-            if (state == MenuState.Languages && shown.isEmpty()) Quiet(Menu.NO_MATCH)
-            for (lang in shown) {
-                key(lang.key) {
-                    val isOpen = lang.key == open
-                    LanguageRow(lang, isOpen) { onOpen(if (isOpen) null else lang.key) }
-                    if (isOpen) {
-                        for (option in lang.options) {
-                            key(option.id) {
-                                FileRow(
-                                    option,
-                                    timing,
-                                    { if (!option.selected) controller.selectText(option.id) },
-                                    if (option.selected && first != null) Modifier.focusRequester(first) else Modifier,
-                                )
+        // A short menu (a sideways phone, an upright sheet) scrolls as one, the list and the foot together, so Style's
+        // rows never squeeze the languages out of sight; a tall one keeps its foot pinned under the scrolling list.
+        val compact = !tv && maxHeight != Dp.Unspecified && maxHeight < COMPACT_UNDER
+        val whole = rememberScrollState()
+        if (compact) LaunchedEffect(style) { if (style) whole.animateScrollTo(whole.maxValue) }
+        Column(Modifier.weight(1f, fill = false).then(if (compact) Modifier.verticalScroll(whole) else Modifier)) {
+            Column(
+                if (compact) {
+                    Modifier
+                } else {
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                },
+            ) {
+                MenuRow(
+                    off,
+                    { if (!off) controller.selectText(TRACK_OFF) },
+                    Bar.OFF,
+                    if (!onFile && first != null) Modifier.focusRequester(first) else Modifier,
+                    role = Role.RadioButton,
+                ) { ink, _ ->
+                    MqText(Bar.OFF, Modifier.weight(1f), role = TextRole.Callout, color = ink.text, maxLines = 1)
+                    if (off) MqIcon(Icons.Check, tint = ink.text, size = checkSize())
+                }
+                when (state) {
+                    MenuState.StillLooking -> Quiet(Menu.STILL_LOOKING, spinner = true)
+                    MenuState.None -> Quiet(Menu.NONE)
+                    MenuState.Languages -> Unit
+                }
+                if (state == MenuState.Languages && shown.isEmpty()) Quiet(Menu.NO_MATCH)
+                for (lang in shown) {
+                    key(lang.key) {
+                        val isOpen = lang.key == open
+                        LanguageRow(lang, isOpen) { onOpen(if (isOpen) null else lang.key) }
+                        if (isOpen) {
+                            for (option in lang.options) {
+                                key(option.id) {
+                                    FileRow(
+                                        option,
+                                        timing,
+                                        { if (!option.selected) controller.selectText(option.id) },
+                                        if (option.selected &&
+                                            first != null
+                                        ) {
+                                            Modifier.focusRequester(first)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                if (state == MenuState.Languages &&
+                    controller.subtitlesPending
+                ) {
+                    Quiet(Menu.STILL_LOOKING, spinner = true)
+                }
             }
-            if (state == MenuState.Languages && controller.subtitlesPending) Quiet(Menu.STILL_LOOKING, spinner = true)
+            MenuFoot(controller, timing, style, onStyle, onSize, onPosition, onAllOptions, onSecondLine)
         }
-        MenuFoot(controller, timing, style, onStyle, onSize, onPosition, onAllOptions, onSecondLine)
     }
 }
 
@@ -522,6 +539,9 @@ fun menuOpensOn(rows: List<TrackChoice>): String? = subtitleLanguages(rows).firs
 @Composable
 fun uprightPhone(): Boolean =
     Marquee.form == Form.Phone && LocalWindowInfo.current.containerSize.let { it.height > it.width }
+
+/** A phone menu allowed less height than this scrolls as one (Style's rows would leave the list no room). */
+private val COMPACT_UNDER = 480.dp
 
 /** How far the TV foot's chips move left: the room between Timing's text and the menu's edge. */
 private val CHIP_INSET = 17.dp
