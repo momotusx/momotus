@@ -8,7 +8,7 @@
  * core may send a fact card (plans/loading-deck-build.md): the head moves to
  * the top left, a shade comes over the backdrop and the card shows under it. */
 
-import { createMemo, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { useTrimmedLogo } from "../components/art";
 import type { DeckView } from "../core/generated/DeckView";
 import { Deck } from "./deck";
@@ -49,6 +49,10 @@ export function Loading(props: {
   const asName = () => !props.logo || logo() === null;
   // The card stays while the layer fades out at the first frame; a stall or a new start drops it.
   const deck = createMemo<DeckView | null>((prev) => (props.wait ? deckFor(props.wait, props.deck) : prev), null);
+  // The head's height (canvas pixels), so the card starts under it whatever the name's length.
+  const [headH, setHeadH] = createSignal(0);
+  const sized = new ResizeObserver(([e]) => e && setHeadH((e.target as HTMLElement).offsetHeight));
+  onCleanup(() => sized.disconnect());
 
   return (
     <>
@@ -57,14 +61,14 @@ export function Loading(props: {
       <div
         class="ld"
         classList={{ on: !!props.wait, stall: props.wait === "stall", deck: !!deck() }}
-        style={{ "--ld-x": props.headAt == null ? undefined : `${props.headAt}px` }}
+        style={{ "--ld-x": props.headAt == null ? undefined : `${props.headAt}px`, "--ld-h": `${headH()}px` }}
         data-focus-wait={props.wait ? "" : undefined}
       >
         <Show when={props.background}>
           {(src) => <img class="ld-bd" src={src()} alt="" aria-hidden="true" decoding="async" onLoad={(e) => e.currentTarget.classList.add("in")} />}
         </Show>
         <div class="ld-shade" aria-hidden="true" />
-        <div class="ld-body">
+        <div class="ld-body" ref={(el) => sized.observe(el)}>
           <Show when={wait().n} keyed>
             {(n) => (
               // The logo's shape sizes it (a wide logo by the width, a stacked one by its height), known with its source.

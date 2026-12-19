@@ -8,7 +8,7 @@ import type { DeckCard } from "../core/generated/DeckCard";
 import type { DeckMap } from "../core/generated/DeckMap";
 import type { DeckView } from "../core/generated/DeckView";
 import { form } from "../form";
-import { barShown, cardKey, leadLines, mapSizes, ringPath, routePath, type Section, sections } from "./deck-rules";
+import { barShown, cardKey, leadLines, labelLeft, mapSizes, ringPath, routePath, type Section, sections } from "./deck-rules";
 
 // The crossfade's length, as --motion-panel: the card going out is dropped after it.
 const FADE_MS = 260;
@@ -164,7 +164,12 @@ function MapSvg(props: { map: DeckMap }) {
               <circle class="dk-pin" classList={{ main: p.main }} cx={p.x} cy={p.y} r={p.main ? size().main : size().dot} />
               <Show when={p.label}>
                 {(label) => (
-                  <text x={p.x + size().dx} y={p.y - size().dy} font-size={String(size().font)}>
+                  <text
+                    x={labelLeft(m(), p.x, label(), size()) ? p.x - size().dx : p.x + size().dx}
+                    y={p.y - size().dy}
+                    text-anchor={labelLeft(m(), p.x, label(), size()) ? "end" : undefined}
+                    font-size={String(size().font)}
+                  >
                     {label()}
                   </text>
                 )}
