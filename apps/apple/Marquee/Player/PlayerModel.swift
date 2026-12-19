@@ -365,12 +365,18 @@ final class PlayerModel {
     /// The one flag every drawn name follows; the route and the playback params keep the real name.
     var nameShown: Bool { ZapRules.nameShown(zapAt: route.target.zapAt, revealed: revealed) }
 
+    /// The title view has answered (details, a settled header, or a failure): nothing more is read from it.
+    private var titleKnown: Bool {
+        LoadingRules.known(
+            header: titleView.header?.state, details: titleView.header?.details != nil, failed: titleView.failure != nil)
+    }
+
     /// The loading layer's art: the title view's logo and backdrop, none in a zap until What is this?.
     var loadingArt: LoadingArt {
         let details = titleView.header?.details
         return LoadingRules.art(
             logo: details?.logo, backdrop: details?.background,
-            known: LoadingRules.known(header: titleView.header?.state, details: details != nil, failed: titleView.failure != nil),
+            known: titleKnown,
             nameShown: nameShown)
     }
 
@@ -1019,6 +1025,9 @@ final class PlayerModel {
         rendered = true
         let ms = Int((ContinuousClock.now - route.tapped) / .milliseconds(1))
         firstFrameMs = ms
+        // The layer reads the title view only while a start runs: its header stays, its subscription goes. One still
+        // waiting stays open for the next start.
+        if titleKnown { titleView.stop() }
         // The key's kind only ("url", "bt", "rel"): a "url:" key is the stream link, which can carry an addon's key.
         let kind = String(route.key.prefix { $0 != ":" })
         coreLog.notice("metric first_frame_ms=\(ms, privacy: .public) key=\(kind, privacy: .public) backend=\(self.backend.rawValue, privacy: .public)")

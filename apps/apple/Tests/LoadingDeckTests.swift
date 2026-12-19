@@ -176,14 +176,36 @@ private var map: [String: Any] { [
     #expect(settings.contains("panel {\n                            upNext(p)\n                            deckWhileLoading(p)\n                        }"))
     let row = try body(of: "private func deckWhileLoading(_ p: Prefs) -> ChipRow<Bool>", in: settings)
     #expect(row.contains(#"label: "Facts while a title starts""#))
-    #expect(row.contains("p.deckWhileLoading ?? true"), "an older core's missing value reads as off")
+    #expect(row.contains("p.deckWhileLoading ?? true"), "an older core's missing value reads as on")
     #expect(row.contains(#"set(["deckWhileLoading": value])"#))
 }
 
 /// A snapshot from an older core has no deck, and one from this core decodes its card.
 @Test func theDeckDecodesAndAnOlderCoreSendsNone() throws {
-    let prefs = #"{"streams": {"languages": []}, "subtitleLanguages": [], "subtitleSize": "medium", "autoplayNext": true, "defaultsSeen": 1}"#
-    if let decoded = try? JSONDecoder().decode(Prefs.self, from: Data(prefs.utf8)) { #expect(decoded.deckWhileLoading == nil) }
+    // The settings fixture is a full snapshot from a core that has no such setting.
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/settings.json")
+    var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    #expect(try JSONDecoder().decode(Prefs.self, from: JSONSerialization.data(withJSONObject: json)).deckWhileLoading == nil)
+    json["deckWhileLoading"] = false
+    #expect(try JSONDecoder().decode(Prefs.self, from: JSONSerialization.data(withJSONObject: json)).deckWhileLoading == false)
     let deck = try view(crew, index: 2, count: 6)
     #expect(deck.index == 2 && deck.count == 6 && deck.card.list?.rows.count == 2 && deck.card.dwellMs == 8100)
+}
+
+/// A small window or an iPad held upright scales the TV canvas down; text never falls under the caption size.
+@Test func deckTextNeverFallsUnderTheCaptionSize() throws {
+    let small = DeckSizes(phone: false, k: 0.36)
+    #expect(small.px(Theme.typeTV.callout, 13) < Theme.type.caption, "the scaled size alone is too small")
+    #expect(small.text(Theme.typeTV.callout, 13) == Theme.type.caption)
+    #expect(DeckSizes(phone: false, k: 1).text(Theme.typeTV.body, 15) == Theme.typeTV.body, "a large canvas keeps its size")
+    #expect(DeckSizes(phone: true, k: 1).text(Theme.typeTV.body, 15) == 15)
+    let deck = try source("Player/LoadingDeck.swift")
+    #expect(deck.components(separatedBy: ".textFont(s.px(").count == 3 && !deck.contains("? s.px(Theme.typeTV"), "only the cover's drawn text skips the floor")
+}
+
+/// The player's title view is read only while a start runs: it closes at the first frame once it has answered.
+@Test func theTitleViewClosesAtTheFirstFrameOnceItAnswered() throws {
+    let model = try source("Player/PlayerModel.swift")
+    #expect(try body(of: "func firstFrame()", in: model).contains("if titleKnown { titleView.stop() }"))
+    #expect(try body(of: "func stop()", in: try source("Title/TitleModel.swift")).contains("task?.cancel()"))
 }

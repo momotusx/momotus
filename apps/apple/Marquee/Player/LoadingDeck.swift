@@ -8,6 +8,9 @@ struct DeckSizes {
     let k: CGFloat
 
     func px(_ tv: CGFloat, _ phone: CGFloat) -> CGFloat { self.phone ? phone : tv * k }
+
+    /// A text size: `px`, never under the caption size, so a small window or an iPad held upright stays readable.
+    func text(_ tv: CGFloat, _ phone: CGFloat) -> CGFloat { max(px(tv, phone), Theme.type.caption) }
 }
 
 /// The core's card on screen (plans/loading-deck-build.md 2, design/loading-ideas/deck.html): one renderer for every
@@ -120,7 +123,7 @@ private struct DeckCardView: View {
             eyebrow(card.eyebrow)
         case .title:
             Text(card.title ?? "")
-                .textFont(card.big ? s.px(Theme.typeTV.hero, 30) : s.px(Theme.typeTV.title2, 22), weight: .bold, relativeTo: .title)
+                .textFont(card.big ? s.text(Theme.typeTV.hero, 30) : s.text(Theme.typeTV.title2, 22), weight: .bold, relativeTo: .title)
                 .frame(maxWidth: s.px(1100, .infinity), alignment: .leading)
         case .strip:
             if let strip = card.strip {
@@ -136,20 +139,20 @@ private struct DeckCardView: View {
             }
         case .body:
             Text(card.body ?? "")
-                .textFont(s.px(Theme.typeTV.body, 15))
+                .textFont(s.text(Theme.typeTV.body, 15))
                 .foregroundStyle(Theme.Palette.muted)
                 .frame(maxWidth: s.px(1100, 520), alignment: .leading)
         case .scores:
             FlowRow(spacing: s.px(64, 22)) {
                 ForEach(Array(card.scores.enumerated()), id: \.offset) { _, score in
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(score.value).textFont(s.px(64, 24), weight: .bold, relativeTo: .title)
+                        Text(score.value).textFont(s.text(64, 24), weight: .bold, relativeTo: .title)
                         Text(score.source)
-                            .textFont(s.px(Theme.typeTV.callout, 13), weight: .semibold)
+                            .textFont(s.text(Theme.typeTV.callout, 13), weight: .semibold)
                             .padding(.top, s.px(10, 4))
                         if let note = score.note {
                             Text(note)
-                                .textFont(s.px(Theme.typeTV.caption, Theme.typePhone.caption))
+                                .textFont(s.text(Theme.typeTV.caption, Theme.typePhone.caption))
                                 .foregroundStyle(Theme.Palette.dim)
                                 .padding(.top, 2)
                         }
@@ -162,7 +165,7 @@ private struct DeckCardView: View {
             VStack(alignment: .leading, spacing: lead ? s.px(18, 4) : s.px(10, 4)) {
                 ForEach(Array(card.lines.enumerated()), id: \.offset) { _, spans in
                     line(spans, lead: lead)
-                        .textFont(lead ? s.px(Theme.typeTV.title3, 20) : s.px(Theme.typeTV.body, 15), weight: lead ? .bold : .regular)
+                        .textFont(lead ? s.text(Theme.typeTV.title3, 20) : s.text(Theme.typeTV.body, 15), weight: lead ? .bold : .regular)
                         .foregroundStyle(lead ? Theme.Palette.text : Theme.Palette.muted)
                         .frame(maxWidth: s.px(1100, .infinity), alignment: .leading)
                 }
@@ -171,7 +174,7 @@ private struct DeckCardView: View {
             FlowRow(spacing: s.px(14, 8)) {
                 ForEach(Array(card.chips.enumerated()), id: \.offset) { _, chip in
                     Text(chip)
-                        .textFont(s.px(Theme.typeTV.callout, 13))
+                        .textFont(s.text(Theme.typeTV.callout, 13))
                         .padding(.horizontal, s.px(22, 10))
                         .padding(.vertical, s.px(10, 4))
                         .background(Capsule().fill(.white.opacity(0.16)))
@@ -189,7 +192,7 @@ private struct DeckCardView: View {
                                 Spacer(minLength: 16)
                                 Text(row.value).foregroundStyle(Theme.Palette.dim).lineLimit(1).fixedSize()
                             }
-                            .textFont(s.px(Theme.typeTV.body, 15))
+                            .textFont(s.text(Theme.typeTV.body, 15))
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -206,7 +209,7 @@ private struct DeckCardView: View {
 
     private func eyebrow(_ words: String) -> some View {
         Text(words)
-            .textFont(s.px(Theme.typeTV.callout, 13))
+            .textFont(s.text(Theme.typeTV.callout, 13))
             .foregroundStyle(Theme.Palette.dim)
     }
 
@@ -227,9 +230,9 @@ private struct DeckCardView: View {
                     ForEach(Array(rows[row].enumerated()), id: \.offset) { _, fact in
                         VStack(alignment: .leading, spacing: s.px(4, 2)) {
                             Text(fact.label)
-                                .textFont(s.px(Theme.typeTV.caption, Theme.typePhone.caption))
+                                .textFont(s.text(Theme.typeTV.caption, Theme.typePhone.caption))
                                 .foregroundStyle(Theme.Palette.dim)
-                            Text(fact.value).textFont(s.px(Theme.typeTV.headline, 15), weight: .semibold)
+                            Text(fact.value).textFont(s.text(Theme.typeTV.headline, 15), weight: .semibold)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -248,7 +251,7 @@ private struct DeckCardView: View {
                         .frame(width: s.px(380, 150), alignment: .leading)
                     Text(fact.value).foregroundStyle(Theme.Palette.muted)
                 }
-                .textFont(s.px(Theme.typeTV.body, 15))
+                .textFont(s.text(Theme.typeTV.body, 15))
                 .accessibilityElement(children: .combine)
             }
         }
@@ -305,13 +308,13 @@ private struct DeckMapView: View {
                 if point.main { context.fill(dot(s.px(14, 8)), with: .color(.white.opacity(0.18))) }
                 context.fill(dot(point.main ? s.px(7, 4) : s.px(5, 3)), with: .color(point.main ? .white : .white.opacity(0.7)))
                 if let label = point.label {
-                    // At least the caption size on every form.
-                    let text = Text(verbatim: label).font(.system(size: max(s.px(25, 13), Theme.type.caption), weight: .semibold)).foregroundStyle(Theme.Palette.text)
+                    // `text` keeps it at the caption size at least.
+                    let text = Text(verbatim: label).font(.system(size: s.text(25, 13), weight: .semibold)).foregroundStyle(Theme.Palette.text)
                     context.draw(text, at: CGPoint(x: c.x + s.px(14, 8), y: c.y - s.px(12, 7)), anchor: .bottomLeading)
                 }
             }
         }
-        .aspectRatio(CGFloat(map.w) / CGFloat(max(map.h, 1)), contentMode: .fit)
+        .aspectRatio(CGFloat(max(map.w, 1)) / CGFloat(max(map.h, 1)), contentMode: .fit)
         .background(.black.opacity(0.35))
         .clipShape(RoundedRectangle(cornerRadius: s.px(Theme.Radius.card, 10), style: .continuous))
         .accessibilityHidden(true)

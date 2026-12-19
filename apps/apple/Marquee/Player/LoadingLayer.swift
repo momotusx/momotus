@@ -65,7 +65,7 @@ struct LoadingLayer<Action: View>: View {
                     .allowsHitTesting(false)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: carded)
                 ZStack(alignment: .topLeading) {
-                    head(full, carded: carded, room: full.width - place.head.x - place.area.minX)
+                    head(full, carded: carded, room: place.area.maxX - place.head.x)
                         .padding(.leading, carded ? place.head.x : 0)
                         .padding(.top, carded ? place.head.y : 0)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: carded ? .topLeading : .center)
