@@ -580,7 +580,7 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="phone"] .ld.deck .ld-logo { width: min(150px, calc(48px * var(--r, 2))); }
 [data-form="phone"] .ld.deck .ld-name { max-width: 240px; font-size: 24px; }
 /* Under the head as it stands (--ld-h, measured): a long name or Choose another version pushes the card down. */
-.dk { position: absolute; left: var(--safe-side); right: var(--safe-side); top: max(calc(var(--safe-top) + 190px), calc(var(--safe-top) + var(--ld-h, 0px) + 32px)); bottom: calc(var(--safe-bottom) + 70px); color: var(--text); }
+.dk { position: absolute; left: var(--safe-side); right: var(--safe-side); top: max(calc(var(--safe-top) + 190px), calc(var(--safe-top) + var(--ld-h, 0px) + 32px)); bottom: calc(var(--safe-bottom) + 80px); color: var(--text); }
 [data-form="phone"] .dk { left: calc(var(--safe-side) + env(safe-area-inset-left)); right: calc(var(--safe-side) + env(safe-area-inset-right)); top: max(70px, calc(var(--safe-top) + env(safe-area-inset-top) + var(--ld-h, 0px) + 12px)); bottom: 26px; }
 .dk-card { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; animation: dk-in var(--motion-panel) var(--ease) both; }
 .dk-card.out { animation: dk-out var(--motion-panel) var(--ease) both; }
