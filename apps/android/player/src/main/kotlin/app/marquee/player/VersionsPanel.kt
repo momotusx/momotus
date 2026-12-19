@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -330,6 +332,7 @@ fun VersionsPanel(
 }
 
 /** The filter chips (2.3.3): a divider before Direct links, each with its count; OK switches. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Filters(
     filters: List<FilterChoice>,
@@ -337,14 +340,18 @@ private fun Filters(
     onChoose: (PanelFilter) -> Unit,
 ) {
     val tv = Marquee.form == Form.Tv
-    // It scrolls sideways where the chips outgrow the panel, each whole with its count.
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    // An upright sheet wraps the chips to a second row, every one whole at rest; elsewhere the row scrolls sideways
+    // where they outgrow the panel.
+    val wrap = uprightPhone()
+    FlowRow(
+        if (wrap) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         for (choice in filters) {
-            if (choice.filter == PanelFilter.Direct) {
+            // The rule between kinds and sources would end or start a wrapped row, so a wrapped one has none.
+            if (choice.filter == PanelFilter.Direct && !wrap) {
                 Box(Modifier.width(1.dp).height(if (tv) 32.dp else 22.dp).background(Marquee.colors.line))
             }
             val versions = StreamChoiceCopy.counted("versions", choice.count)
