@@ -7,6 +7,10 @@ import SwiftUI
 /// filled the same way; under it the player's words and the core's stage line, then `action` (Choose another
 /// version). Back at the top left off the TV; on the TV nothing takes focus by itself and the remote's Back cancels.
 /// A gentle pulse, none under reduced motion. A mid-play stall keeps the spinner instead.
+///
+/// From 8 s into a start the core may send a fact card (plans/loading-deck-build.md): the head moves to the top left in
+/// the house ease, a shade comes over the backdrop, and the card shows under the head (`DeckPanel`); the TV shows the
+/// remote's "Back Cancel" under it. Under reduced motion the head moves and the cards change without motion.
 struct LoadingLayer<Action: View>: View {
     /// The title's name, or "Zap" while a zap hides it.
     let name: String
@@ -15,6 +19,8 @@ struct LoadingLayer<Action: View>: View {
     let progress: Double?
     let ready: Bool
     let lines: [String]
+    /// The core's card on screen (`PlaybackSnapshot.deck`), already kept to a start out of a zap.
+    let deck: DeckView?
     /// Leaves the player; nil on the TV, whose remote has Back.
     let back: (() -> Void)?
     @ViewBuilder let action: Action
@@ -32,12 +38,41 @@ struct LoadingLayer<Action: View>: View {
             let safe = geo.safeAreaInsets
             // The whole window, safe areas included: the mark sizes from it.
             let full = CGSize(width: geo.size.width + safe.leading + safe.trailing, height: geo.size.height + safe.top + safe.bottom)
+            let phone = LoadingRules.phone
+            let place = DeckRules.placement(full: full, safe: safe, phone: phone, backRight: backRight(safe))
+            let carded = deck != nil
             ZStack {
                 Theme.Palette.bg.ignoresSafeArea().allowsHitTesting(false)
                 backdrop
-                head(full)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // With a card, a shade keeps its words at contrast over the backdrop.
+                LinearGradient(colors: [.black.opacity(0.3), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                    .opacity(carded ? 1 : 0)
                     .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: carded)
+                ZStack(alignment: .topLeading) {
+                    head(full, carded: carded, room: full.width - place.head.x - place.area.minX)
+                        .padding(.leading, carded ? place.head.x : 0)
+                        .padding(.top, carded ? place.head.y : 0)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: carded ? .topLeading : .center)
+                    if let deck {
+                        DeckPanel(
+                            view: deck, sizes: DeckSizes(phone: phone, k: LoadingRules.scale(full)), width: place.area.width,
+                            stacked: phone && full.height > full.width)
+                            .frame(width: place.area.width, height: place.area.height)
+                            .padding(.leading, place.area.minX)
+                            .padding(.top, place.area.minY)
+                            .transition(.opacity)
+                        #if os(tvOS)
+                        keys
+                            .padding(.leading, place.area.minX)
+                            .padding(.bottom, Theme.safeArea.bottom)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        #endif
+                    }
+                }
+                .ignoresSafeArea()
+                .animation(reduceMotion ? nil : Theme.Motion.panel, value: carded)
                 #if !os(tvOS)
                 if let back { backButton(back, safe: safe) }
                 #endif
@@ -78,48 +113,83 @@ struct LoadingLayer<Action: View>: View {
             .accessibilityHidden(true)
     }
 
-    /// The mark, the words under it and the action, centered.
-    private func head(_ full: CGSize) -> some View {
+    /// The mark, the words under it and the action: centered, or with a card a row at the top left, the words and the
+    /// action beside the mark (`room` wide at most).
+    private func head(_ full: CGSize, carded: Bool, room: CGFloat) -> some View {
         let phone = LoadingRules.phone
-        return VStack(spacing: phone ? 16 : LoadingRules.tv ? 40 : 24) {
-            mark(phone: phone, full: full)
+        let gap: CGFloat = phone ? 16 : LoadingRules.tv ? 40 : 24
+        let s = DeckSizes(phone: phone, k: LoadingRules.scale(full))
+        let layout = carded
+            ? AnyLayout(HStackLayout(alignment: .center, spacing: s.px(28, 14)))
+            : AnyLayout(VStackLayout(alignment: .center, spacing: gap))
+        return layout {
+            mark(phone: phone, full: full, carded: carded)
                 .modifier(Pulse(on: !reduceMotion))
-            VStack(spacing: 4) {
-                ForEach(lines, id: \.self) { Text($0) }
+            VStack(alignment: carded ? .leading : .center, spacing: carded ? s.px(12, 2) : gap) {
+                VStack(alignment: carded ? .leading : .center, spacing: 4) {
+                    ForEach(lines, id: \.self) { Text($0) }
+                }
+                .textFont(Theme.type.callout, relativeTo: .callout)
+                .foregroundStyle(.white.opacity(0.8))
+                .multilineTextAlignment(carded ? .leading : .center)
+                .allowsHitTesting(false)
+                action
             }
-            .textFont(Theme.type.callout, relativeTo: .callout)
-            .foregroundStyle(.white.opacity(0.8))
-            .multilineTextAlignment(.center)
-            .allowsHitTesting(false)
-            action
         }
-        .padding(.horizontal, Theme.Space.l)
+        .frame(maxWidth: carded ? max(room, 0) : nil, alignment: .leading)
+        .padding(.horizontal, carded ? 0 : Theme.Space.l)
     }
 
+    /// The Back button's right edge in the whole window, which the head keeps right of with a card; 0 on the TV.
+    private func backRight(_ safe: EdgeInsets) -> CGFloat {
+        guard back != nil else { return 0 }
+        return LoadingRules.phone
+            ? safe.leading + PhoneFrame.side(safe: safe.leading) + Theme.minTarget
+            : safe.leading + metrics.gutter + Theme.minTarget
+    }
+
+    #if os(tvOS)
+    /// The remote's Back under the card: it cancels the start.
+    private var keys: some View {
+        HStack(spacing: 12) {
+            Text("Back")
+                .textFont(Theme.type.caption, weight: .semibold)
+                .foregroundStyle(Theme.Palette.muted)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.Palette.lineStrong, lineWidth: 2))
+            Text("Cancel")
+                .textFont(Theme.type.caption)
+                .foregroundStyle(Theme.Palette.dim)
+        }
+        .accessibilityElement(children: .combine)
+    }
+    #endif
+
     /// The logo or the name, filled to the core's progress; one element that says what loads.
-    private func mark(phone: Bool, full: CGSize) -> some View {
+    private func mark(phone: Bool, full: CGSize, carded: Bool) -> some View {
         Group {
             switch LoadingRules.mark(known: art.known, logo: art.logo, loaded: logoArt != nil, done: logoDone) {
             case .logo:
                 if let image = logoArt?.image {
                     let ratio = CGFloat(image.width) / CGFloat(max(image.height, 1))
-                    let width = LoadingRules.markWidth(ratio: ratio, in: full, phone: phone, deck: false)
+                    let width = LoadingRules.markWidth(ratio: ratio, in: full, phone: phone, deck: carded)
                     Filled(fill: fill) {
                         Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
                     }
                     .frame(width: width, height: width / ratio)
                 }
             case .name:
-                let type = LoadingRules.name(in: full, phone: phone, deck: false)
+                let type = LoadingRules.name(in: full, phone: phone, deck: carded)
                 Filled(fill: fill) {
                     Text(name)
                         .display(type.points)
                         .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
+                        .multilineTextAlignment(carded ? .leading : .center)
                         .lineLimit(3)
                         .minimumScaleFactor(0.5)
                 }
-                .frame(maxWidth: type.width)
+                .frame(maxWidth: type.width, alignment: carded ? .leading : .center)
             case .waiting:
                 Color.clear.frame(width: 1, height: 1)
             }

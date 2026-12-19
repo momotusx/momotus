@@ -478,7 +478,10 @@ struct SettingsScreen: View {
                             detail: prefs.snapshot.map { StreamChoice.summary($0.streams) } ?? "Loading") { StreamChoiceScreen(core: core) }
                     }
                     if let p = prefs.snapshot {
-                        panel { upNext(p) }
+                        panel {
+                            upNext(p)
+                            deckWhileLoading(p)
+                        }
                     }
                     if LevelingTap.supported { panel { sound } }
                 }
@@ -725,6 +728,15 @@ struct SettingsScreen: View {
         let chips = [Chip(id: true, title: "Starts on its own"), Chip(id: false, title: "Wait for me")]
         return ChipRow(label: "Up next", chips: chips, isSelected: { $0 == p.autoplayNext }) { value in
             set(["autoplayNext": value])
+        }
+    }
+
+    /// Fact cards while a title takes long to start (plans/loading-deck-build.md), on every device of the profile; off
+    /// asks nothing of the relay. An older core sends no value: on.
+    private func deckWhileLoading(_ p: Prefs) -> ChipRow<Bool> {
+        let chips = [Chip(id: true, title: "On"), Chip(id: false, title: "Off")]
+        return ChipRow(label: "Facts while a title starts", chips: chips, isSelected: { $0 == (p.deckWhileLoading ?? true) }) { value in
+            set(["deckWhileLoading": value])
         }
     }
 

@@ -643,7 +643,7 @@ final class PlayerModel {
 
     /// Plays the pick of the next episode's Versions, with this stream's binge group: the ones held since Ready
     /// (`holdNext`), which have settled by now, else opened here; if there is none, says so.
-    func playNext() async {
+    func playNext(auto: Bool = false) async {
         guard let next, !startingNext else { return }
         startingNext = true
         defer { startingNext = false }
@@ -664,8 +664,10 @@ final class PlayerModel {
         }
         // The new view must exist before the old one goes: the core copies candidates at subscribe.
         versions = model
-        // The next episode gets its own start subtitle.
-        route = choices.nextEpisode(pick)
+        // The next episode gets its own start subtitle; the loading deck hears whether autoplay opened it.
+        var started = pick
+        started.autoNext = auto
+        route = choices.nextEpisode(started)
         (loadedURL, rendered, firstFrameMs, playback, ended, nextCancelled, nextFailure, nextVersions) = (nil, false, nil, nil, false, false, nil, nil)
         (loadedAttempt, stoppedAt, pendingStart, sourceReady) = (nil, nil, nil, false)
         (position, duration, skippedAt) = (0, 0, nil)
@@ -786,6 +788,10 @@ final class PlayerModel {
         if let episode = target.episode { params["episode"] = episode }
         // A zap holds progress, Trakt and stream memory until it has played (plans/zap.md 1.2).
         if let zapAt = target.zapAt { params["zapAt"] = zapAt }
+        // The loading deck's trims and reading times are the form's; the app's own autoplay of the next episode shows
+        // that episode's card only (plans/loading-deck-build.md 5).
+        params["form"] = DeckRules.form
+        if route.autoNext { params["autoNext"] = true }
         do {
             let view = try await core.open("playback", params: params, as: (PlaybackSnapshot.self, PlaybackSnapshot.self))
             sub = view.sub
@@ -1723,7 +1729,7 @@ final class PlayerModel {
         (ended, playing, waiting) = (true, false, false)
         report()
         if next != nil, autoplayNext, !nextCancelled {
-            Task { await playNext() }
+            Task { await playNext(auto: true) }
         }
     }
 
@@ -1840,7 +1846,7 @@ final class PlayerModel {
                     self.ended = true
                     self.report()
                     if self.next != nil, self.autoplayNext, !self.nextCancelled {
-                        Task { await self.playNext() }
+                        Task { await self.playNext(auto: true) }
                     }
                 }
             }
