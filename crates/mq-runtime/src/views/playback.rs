@@ -895,6 +895,10 @@ struct State {
     stutter: Vec<(u64, Duration)>,
     /// The steady stall on: its progress and the instant it began.
     stall_from: Option<(u64, Instant)>,
+    /// The button's report went for the steady stall on (`watch_stall`):
+    /// its end or a close at its frame is not a second one
+    /// (plans/player-reports-picker.md R7, once per stall).
+    stall_told: bool,
     /// The release a Resume plays (the title's remembered one, with a
     /// resume point): a stall never moves it.
     resume_key: Option<String>,
@@ -1081,6 +1085,7 @@ impl State {
             stall_at: 0,
             stutter: Vec::new(),
             stall_from: None,
+            stall_told: false,
             resume_key: None,
             recover: None,
             reopens: 0,
@@ -1097,6 +1102,7 @@ impl State {
     /// about half its wall time stalled, so a wall-clock window never fills.
     fn stall_begins(&mut self, now: Instant) -> Duration {
         self.stall_from = Some((self.played_ms, now));
+        self.stall_told = false;
         STALL_MOVE.saturating_sub(self.held())
     }
 
@@ -1107,8 +1113,7 @@ impl State {
     fn stall_ends(&mut self, now: Instant) -> bool {
         if let Some((at, began)) = self.stall_from.take() {
             let raw = now.saturating_duration_since(began);
-            // A pause inside a stall is wall time, not loading: not reported.
-            if stall_is_reportable(raw, self.paused) {
+            if self.stall_report_due(raw) {
                 report_drop(
                     captured(self),
                     Some("stall"),
@@ -1123,6 +1128,13 @@ impl State {
             self.stutter.push((at, lasted));
         }
         self.held() >= STALL_MOVE && self.stutter.len() > 1
+    }
+
+    /// Whether the steady stall on, `raw` long, is a report when it ends or
+    /// the view closes: long enough, not a pause's wall time, and not
+    /// already reported at the button.
+    fn stall_report_due(&self, raw: Duration) -> bool {
+        stall_is_reportable(raw, self.paused) && !self.stall_told
     }
 
     /// What a stall that has lasted `own` reports: the whole episode, the
@@ -2267,6 +2279,8 @@ impl PlaybackView {
             });
         s.stall_on = Some(s.stall);
         s.stall_at = position_ms;
+        // A new stall: nothing of it is reported yet (a non-steady one too).
+        s.stall_told = false;
         // A stall after a seek or a pause is not part of a stutter either.
         let wait = if steady {
             s.stall_begins(Instant::now())
@@ -2617,6 +2631,7 @@ async fn watch_stall(m: Mover, stall: Stalled) {
                     s.snapshot.choose_another = true;
                     // The viewer sits at a frozen frame with a button: one
                     // report for this stall (plans/player-reports-picker.md R7).
+                    s.stall_told = true;
                     let lasted = s.episode(stall.wait);
                     report_drop(
                         captured(&mut s),
@@ -2648,6 +2663,7 @@ async fn watch_stall(m: Mover, stall: Stalled) {
             let mut s = lock(&state);
             if s.stall == stall.generation && !s.snapshot.choose_another {
                 s.snapshot.choose_another = true;
+                s.stall_told = true;
                 let lasted = s.episode(stall.wait);
                 report_drop(
                     captured(&mut s),
@@ -2759,7 +2775,7 @@ fn reopen_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) -> bool 
     if stall.wait != STALL_MOVE {
         return false;
     }
-    let (stream, played_ms, lasted, torrent, link, session) = {
+    let (stream, played_ms, lasted, torrent, link, session, told) = {
         let mut s = lock(state);
         if s.stall != stall.generation || s.closed || s.snapshot.phase != PlaybackPhase::Ready {
             return false;
@@ -2784,20 +2800,31 @@ fn reopen_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) -> bool 
         s.snapshot.resume_ms = Some(stall.at);
         m.snapshot.set(s.snapshot.clone());
         let session = captured(&mut s);
-        (stream, played_ms, lasted, torrent, link, session)
+        (
+            stream,
+            played_ms,
+            lasted,
+            torrent,
+            link,
+            session,
+            s.stall_told,
+        )
     };
     // The link that stalled is not given again from the cache (review r5).
     if let (Some(link), Some(resolver)) = (link, m.core.debrid()) {
         resolver.forget(&link);
     }
-    report_swarm_drop(
-        &m.core,
-        torrent,
-        (Some("stall"), stream, None, played_ms),
-        session,
-        Some(lasted),
-        "",
-    );
+    // Not when the lost network's button reported this stall already.
+    if !told {
+        report_swarm_drop(
+            &m.core,
+            torrent,
+            (Some("stall"), stream, None, played_ms),
+            session,
+            Some(lasted),
+            "",
+        );
+    }
     spawn_resolve(&m.core, &m.target, &m.plays, state, &m.snapshot, &m.task);
     true
 }
@@ -2819,15 +2846,18 @@ fn move_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) {
             .take()
             .map_or(stall.wait, |(_, began)| began.elapsed());
         let lasted = s.episode(own);
-        report_drop(
-            captured(&mut s),
-            Some("stall"),
-            s.playing(),
-            None,
-            s.played_ms,
-            Some(lasted),
-            "",
-        );
+        // Not when the lost network's button reported it already.
+        if !s.stall_told {
+            report_drop(
+                captured(&mut s),
+                Some("stall"),
+                s.playing(),
+                None,
+                s.played_ms,
+                Some(lasted),
+                "",
+            );
+        }
         // A reopened source that stalls again leaves its version: its
         // reopens end here (review r1 1).
         end_reopen(&mut s, false);
@@ -2901,7 +2931,7 @@ impl Drop for PlaybackView {
             let sample = take_http_sample(&mut s);
             // Left at a frozen frame: the stall they sat through is a report.
             if let Some((_, began)) = s.stall_from.take()
-                && stall_is_reportable(began.elapsed(), s.paused)
+                && s.stall_report_due(began.elapsed())
                 && !s.closed
             {
                 report_drop(
@@ -3019,8 +3049,10 @@ fn admit_speech(s: &mut State, op: &mq_server::speech::Op) -> bool {
 /// Under the view's lock, which the lease's drop follows with the server's:
 /// never the reverse.
 fn release_all(s: &mut State) {
-    // Any stall was the released source's: its watcher stands down.
+    // Any stall was the released source's: its watcher stands down, and
+    // its drop, move or failure is its report, never a later end or close.
     s.stall += 1;
+    s.stall_from = None;
     s.snapshot.url = None;
     s.snapshot.manifest = false;
     s.snapshot.container = None;
@@ -8596,6 +8628,34 @@ mod tests {
         assert_eq!(steady.episode(wait), STALL_MOVE);
         // Never under the least a stall reports.
         assert_eq!(steady.episode(Duration::ZERO), STALL_REPORT);
+    }
+
+    /// R7, once per stall (nightly 2026-12-19): a steady stall the button
+    /// already reported is not reported again when it ends or the view
+    /// closes at its frozen frame, and a source left during a stall takes
+    /// that stall with it (a close after the next version failed reported
+    /// the first one's stall, 30 s or more, beside the failure).
+    #[test]
+    fn a_stall_is_one_report() {
+        let now = Instant::now();
+        let long = STALL_MOVE;
+        let mut s = State::new(Vec::new(), None);
+        s.stall_begins(now);
+        assert!(s.stall_report_due(long), "a stall nobody reported");
+        // What `watch_stall` does with the button's report.
+        s.stall_told = true;
+        assert!(!s.stall_report_due(long), "reported at the button");
+        s.stall_ends(now + long);
+        // The next stall is a stall of its own.
+        s.stall_begins(now + long);
+        assert!(s.stall_report_due(long));
+        // A paused stall is wall time, never a report.
+        s.paused = true;
+        assert!(!s.stall_report_due(long));
+        s.paused = false;
+        // The source is left mid-stall (a failover, a move, a reopen).
+        release_all(&mut s);
+        assert_eq!(s.stall_from, None, "the left source's stall");
     }
 
     /// A play record keeps the addon's poster for Continue Watching, never
