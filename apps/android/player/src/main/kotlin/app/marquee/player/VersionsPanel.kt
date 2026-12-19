@@ -303,7 +303,7 @@ fun VersionsPanel(
         Column(
             place
                 // On a phone the panel is opaque: the bar and the lines under it would show through and meet its foot.
-                .background(if (tv) Marquee.colors.glassStrong else Marquee.colors.bg)
+                .background(Marquee.colors.glassStrong)
                 // A remote's Back while the focus is in the panel: it closes, the player never sees it.
                 .onPreviewKeyEvent { e ->
                     if (e.key != Key.Back) return@onPreviewKeyEvent false
@@ -586,7 +586,7 @@ private fun PanelRow(
         contentAlignment = Alignment.CenterStart,
     ) {
         // A lit row's words, badges and status draw in its dark ink, never white on its white fill.
-        FocusInk(colors) { RowCells(row, playing, line, starts) }
+        RowCells(row, playing, line, starts)
     }
 }
 
