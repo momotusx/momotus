@@ -3,6 +3,9 @@ package app.marquee.ui.phone
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -62,6 +65,9 @@ class PhonePlayerBarTest {
     private val positions = mutableListOf<Int>()
     private val nexts = mutableListOf<String>()
 
+    /** The app's versions panel open over the player. */
+    private var versionsOpen by mutableStateOf(false)
+
     @After
     fun stop() = play.close()
 
@@ -86,6 +92,7 @@ class PhonePlayerBarTest {
                     {},
                     onSubtitleSize = { sizes += it },
                     onSubtitlePosition = { positions += it },
+                    versionsOpen = versionsOpen,
                 )
             }
         }
@@ -106,6 +113,18 @@ class PhonePlayerBarTest {
     private fun back() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
     private fun shift() = compose.onAllNodes(hasTestTag(SHIFT_TAG)).fetchSemanticsNodes().size
+
+    @Test
+    fun `sideways the open versions panel takes the bar away, so nothing of it meets the panel's foot`() {
+        playing()
+        compose.onNode(hasTestTag(BAR_TAG)).assertExists()
+        compose.runOnIdle { versionsOpen = true }
+        compose.waitForIdle()
+        compose.onNode(hasTestTag(BAR_TAG)).assertDoesNotExist()
+        compose.runOnIdle { versionsOpen = false }
+        compose.waitForIdle()
+        compose.onNode(hasTestTag(BAR_TAG)).assertExists()
+    }
 
     @Test
     fun `no Trakt mark or pill, no volume and no More stay in the player`() {

@@ -39,6 +39,7 @@ import app.marquee.core.client.DeviceCapsParams
 import app.marquee.core.model.Network
 import app.marquee.core.model.Prefs
 import app.marquee.core.model.Speed
+import app.marquee.core.model.StreamPrefs
 import app.marquee.core.session.CoreSession
 import app.marquee.core.views.SettingsView
 import app.marquee.design.Chip
@@ -110,6 +111,12 @@ fun StreamChoiceScreen(session: CoreSession) {
     }
 }
 
+/**
+ * The File size chip shown as chosen: the soft limit once File size wrote it; until then the cap the list hides over
+ * (the owner's 10 GB), which the line under it names, never the first run's soft limit it does not say.
+ */
+internal fun sizeShown(s: StreamPrefs): Long? = if (s.sizeChosen) s.sizeLimitBytes else s.hideOverBytes
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StreamChoiceRows(
@@ -122,7 +129,7 @@ internal fun StreamChoiceRows(
     // press there would clear the rest).
     val learnFocus = remember { FocusRequester() }
     Column(verticalArrangement = Arrangement.spacedBy(Marquee.space.s)) {
-        Choices(StreamChoiceCopy.SIZE, { it == s.sizeLimitBytes }) { page.setSize(it) }
+        Choices(StreamChoiceCopy.SIZE, { it == sizeShown(s) }) { page.setSize(it) }
         HideLarger(s.hideLarger, s.hideOverBytes) { page.set("hideLarger", it) }
         Hairline()
         Choices(StreamChoiceCopy.SEEDERS, { it == s.minSeeders }) { page.set("minSeeders", it) }
