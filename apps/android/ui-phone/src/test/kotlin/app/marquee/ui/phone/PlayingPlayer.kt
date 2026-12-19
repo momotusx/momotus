@@ -91,7 +91,13 @@ internal class PlayingPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
         line: Float = -1f,
     ) {
         val cue = Cue.Builder().setText(text)
-        if (line != Cue.DIMEN_UNSET) cue.setLine(line, Cue.LINE_TYPE_NUMBER).setPosition(0.5f).setSize(1f)
+        if (line != Cue.DIMEN_UNSET) {
+            cue
+                .setLine(line, Cue.LINE_TYPE_NUMBER)
+                .setPosition(0.5f)
+                .setPositionAnchor(Cue.ANCHOR_TYPE_MIDDLE)
+                .setSize(1f)
+        }
         cues = listOf(cue.build())
         invalidateState()
     }

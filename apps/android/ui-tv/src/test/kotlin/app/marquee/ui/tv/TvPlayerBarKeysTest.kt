@@ -4,7 +4,10 @@ import android.os.SystemClock
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -327,12 +331,18 @@ class TvPlayerBarKeysTest {
     @Config(qualifiers = "w960dp-h540dp-xhdpi")
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun `the menu sits at the right over the bar, the line left of it`() {
-        // Drawn natively the first focus can land late: the remote starts once it is on Play.
+        // Drawn natively the first focus never lands on Play here: the pill is pressed instead of reached by remote.
         playing(focus = false)
-        compose.waitUntil(10_000) {
-            runCatching { hasContentDescription("Play").matches(focused().fetchSemanticsNode()) }.getOrDefault(false)
-        }
-        openMenu()
+        val pill =
+            SemanticsMatcher("the Subtitles pill") { node ->
+                node.config
+                    .getOrNull(SemanticsProperties.ContentDescription)
+                    ?.firstOrNull()
+                    ?.startsWith("Subtitles, ") == true
+            }
+        compose.onAllNodes(pill and hasClickAction()).onFirst().performClick()
+        compose.waitUntil(5_000) { menu() }
+        compose.waitForIdle()
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
         val box = compose.onNode(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNode().boundsInRoot
         assertTrue(
