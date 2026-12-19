@@ -1521,6 +1521,8 @@ private fun About() {
                 Image(Marks.Tmdb, contentDescription = null, modifier = Modifier.height(16.dp))
                 MqText(TMDB_CREDIT, role = TextRole.Caption, color = Marquee.colors.muted)
             }
+            // TVmaze's licence (CC BY-SA) asks for the credit; the loading deck's facts come from it and Wikidata.
+            MqText(DECK_CREDIT, role = TextRole.Caption, color = Marquee.colors.muted)
             if (CoreBuild.missing) MqText(CoreBuild.ABOUT_LINE, role = TextRole.Caption, color = Marquee.colors.muted)
             PrivacyLine()
         }
@@ -1529,6 +1531,9 @@ private fun About() {
 
 /** TMDB's attribution line (its terms ask for it with the logo). */
 internal const val TMDB_CREDIT = "This product uses the TMDB API but is not endorsed or certified by TMDB."
+
+/** The loading deck's sources. */
+internal const val DECK_CREDIT = "Facts while a title starts: Wikidata (CC0) and TVmaze (CC BY-SA 4.0)."
 
 /**
  * Settings > Subtitles and audio's Position, beside Subtitle size (the owner's 2026-10-31 note; plans/player-bar.md

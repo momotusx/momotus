@@ -49,7 +49,7 @@ import { defaultsWords } from "../lib/defaults";
 import { audioTrackList, isWebOS, wasmCore } from "../lib/webos";
 import reportWords from "../../../shared/report-words.json";
 import { UpdateRow } from "../components/update-row";
-import { addonsSummary, choiceSummary, choiceWords, findAddons, languageName, syncSummary, syncWords, tmdbCredit } from "../lib/words";
+import { addonsSummary, choiceSummary, choiceWords, findAddons, languageName, syncSummary, syncWords, deckCredit, tmdbCredit } from "../lib/words";
 import * as sync from "../core/sync";
 import { traktLink, traktLockedHere, traktStatus, traktStorage } from "../core/trakt";
 import { rowLine, traktWords } from "../lib/trakt";
@@ -890,6 +890,7 @@ export default function SettingsScreen() {
                   <img class="credit-mark" src={markSrc("tmdb")} alt="" />
                   {tmdbCredit}
                 </p>
+                <p class="note">{deckCredit}</p>
                 <Show when={privacyUrl()}>{(url) => <PrivacyLink url={url()} />}</Show>
               </div>
               {/* webOS only: the app's updates (plans/auto-update.md 5); nothing elsewhere. */}

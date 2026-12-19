@@ -177,6 +177,9 @@ export function addonsSummary(addons: { enabled: boolean; provides: string[] }[]
 /** TMDB's required credit, beside its logo (themoviedb.org/about/logos-attribution). */
 export const tmdbCredit = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 
+/** The loading deck's sources: TVmaze's licence asks for the credit (plans/loading-deck-build.md). */
+export const deckCredit = "Facts while a title starts: Wikidata (CC0) and TVmaze (CC BY-SA 4.0).";
+
 /** When a version fails for a reason of its own (no picture here, a dead
  * swarm, the wrong file), the core moves on or offers the next one
  * (`PlaybackSnapshot.trying`, `offer`). */
