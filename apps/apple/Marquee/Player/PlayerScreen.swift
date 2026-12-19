@@ -1158,6 +1158,7 @@ private struct StatusOverlay: View {
                     name: model.nameShown ? model.route.target.title : "Zap", art: model.loadingArt,
                     progress: model.playback?.start?.progress, ready: model.playback?.phase == "ready",
                     lines: words ? LoadingRules.lines(waitingText, caption: model.playback?.start?.caption) : [],
+                    deck: DeckRules.shown(model.playback?.deck, starting: true, zapping: zapping),
                     back: LoadingRules.tv ? nil : back
                 ) { another(status) }
                 // Each start fills from empty.

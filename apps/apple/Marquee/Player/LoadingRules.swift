@@ -104,3 +104,124 @@ struct LoadingArt: Equatable {
     let backdrop: String?
     let known: Bool
 }
+
+/// The loading deck's render rules (plans/loading-deck-build.md 1, 2, 6; design/loading-ideas/deck.html), the web's
+/// deck-rules.ts: which card shows and when, which of its sections draw and where, the time bar, and the map.
+enum DeckRules {
+    /// The sections in the order every card draws them, as the approved mock draws each kind: the season strip under
+    /// the episode's name, the scores above the lines that name the awards.
+    enum Section: CaseIterable, Hashable { case eyebrow, title, strip, body, scores, lines, chips, list, facts, cover, map }
+
+    /// The deck only over a start, never in a zap (its cards would name the title).
+    static func shown(_ deck: DeckView?, starting: Bool, zapping: Bool) -> DeckView? {
+        starting && !zapping ? deck : nil
+    }
+
+    static func present(_ card: DeckCard, _ section: Section) -> Bool {
+        switch section {
+        case .eyebrow: !card.eyebrow.isEmpty
+        case .title: card.title?.isEmpty == false
+        case .strip: (card.strip?.count ?? 0) > 0
+        case .body: card.body?.isEmpty == false
+        case .scores: !card.scores.isEmpty
+        case .lines: !card.lines.isEmpty
+        case .chips: !card.chips.isEmpty
+        case .list: card.list?.rows.isEmpty == false
+        case .facts: !card.facts.isEmpty
+        case .cover: card.cover != nil
+        case .map: card.map != nil
+        }
+    }
+
+    /// A card's sections in the drawing order, split into the text column and the right one: `split` puts its map
+    /// there (or, with no map, its list and facts), `cover` its book cover; `stack` has one column.
+    static func sections(_ card: DeckCard) -> (main: [Section], side: [Section]) {
+        let all = Section.allCases.filter { present(card, $0) }
+        let right: [Section] =
+            switch card.layout {
+            case "cover": [.cover]
+            case "split": all.contains(.map) ? [.map] : [.list, .facts]
+            default: []
+            }
+        return (all.filter { !right.contains($0) }, all.filter { right.contains($0) })
+    }
+
+    /// Lines that are the card's whole message (a career moment: no name, no body, no scores) read at title size.
+    static func leadLines(_ card: DeckCard) -> Bool {
+        card.layout == "stack" && card.title == nil && card.body == nil && card.scores.isEmpty
+    }
+
+    /// A new card on screen: what restarts the bar and crossfades. A push of the same card (every second) is not.
+    static func cardKey(_ view: DeckView) -> String {
+        "\(view.index):\(view.card.kind):\(view.card.eyebrow):\(view.card.title ?? "")"
+    }
+
+    /// The thin time bar: hidden once every card has been shown (the last stays) and for a deck of one card.
+    static func barShown(_ view: DeckView) -> Bool { !view.hold && view.count > 1 }
+
+    /// The two columns' widths for a card with a right column: the map gets the larger share, a list or facts the
+    /// smaller, the cover its own width.
+    static func columns(width: CGFloat, gap: CGFloat, side: [Section], cover: CGFloat) -> (main: CGFloat, side: CGFloat) {
+        let room = max(width - gap, 0)
+        if side == [.cover] { return (max(room - cover, 0), cover) }
+        let main = side == [.map] ? room / 2.3 : room * 1.15 / 2.15
+        return (main, room - main)
+    }
+
+    /// The form the core trims and times the cards for (the `playback` op's `form`).
+    static func form(tv: Bool, phone: Bool) -> String { tv ? "tv" : phone ? "phone" : "desktop" }
+
+    /// This device's form: tvOS "tv", the iPhone "phone", the iPad and the Mac "desktop" (the TV layout scaled).
+    @MainActor static var form: String { form(tv: LoadingRules.tv, phone: LoadingRules.phone) }
+
+    /// Where the head sits once a card shows, and the card's area, in the whole window (safe areas counted in it).
+    /// TV, the Mac and the iPad: the safe area of the TV canvas (80 by 60) scaled, the head right of Back off the TV
+    /// (`backRight`, the Back button's right edge; 0 on the TV), the card 190 under the head's top and 70 over the
+    /// foot. The phone across: the head right of Back, the card between 70 from the top and the foot, clear of the
+    /// cutout; upright, the head under the Back row and the card under it.
+    static func placement(full: CGSize, safe: EdgeInsets, phone: Bool, backRight: CGFloat) -> (head: CGPoint, area: CGRect) {
+        func area(_ left: CGFloat, _ top: CGFloat, _ right: CGFloat, _ bottom: CGFloat) -> CGRect {
+            CGRect(x: left, y: top, width: max(full.width - left - right, 0), height: max(full.height - top - bottom, 0))
+        }
+        if phone {
+            let backTop = safe.top + PhoneFrame.topGap
+            if full.height > full.width {
+                let side = safe.leading + 20
+                let head = CGPoint(x: side, y: backTop + Theme.minTarget + 8)
+                return (head, area(side, head.y + 90, safe.trailing + 20, safe.bottom + 30))
+            }
+            let head = CGPoint(x: backRight + 8, y: backTop)
+            return (head, area(max(52, safe.leading + 20), max(70, backTop + 58), max(52, safe.trailing + 20), max(26, safe.bottom + 10)))
+        }
+        let k = LoadingRules.scale(full)
+        let left = max(80 * k, safe.leading)
+        let head = CGPoint(x: max(left, backRight + 16), y: max(60 * k, safe.top))
+        return (head, area(left, head.y + 190 * k, max(80 * k, safe.trailing), max(60 * k, safe.bottom) + 70 * k))
+    }
+
+    /// One land ring (`x, y, x, y, ...` in the map's units) as points in a view `width` wide.
+    static func points(_ flat: [Int], map: DeckMap, width: CGFloat) -> [CGPoint] {
+        let k = map.w > 0 ? width / CGFloat(map.w) : 0
+        return stride(from: 0, to: flat.count - 1, by: 2).map {
+            CGPoint(x: CGFloat(flat[$0] - map.x) * k, y: CGFloat(flat[$0 + 1] - map.y) * k)
+        }
+    }
+
+    /// The land as one path: every ring of three points or more, closed.
+    static func land(_ map: DeckMap, width: CGFloat) -> Path {
+        var path = Path()
+        for ring in map.land {
+            let ring = points(ring, map: map, width: width)
+            guard ring.count > 2 else { continue }
+            path.addLines(ring)
+            path.closeSubpath()
+        }
+        return path
+    }
+
+    /// The dashed route through the points that are not the filming place, in their order; none for fewer than two.
+    static func route(_ map: DeckMap) -> [DeckPoint] {
+        let trail = map.points.filter { !$0.main }
+        return map.route && trail.count > 1 ? trail : []
+    }
+}

@@ -933,6 +933,9 @@ struct PlayRoute: Hashable, Identifiable {
     let tapped: ContinuousClock.Instant
     /// Start over: the first source starts at the beginning, not the saved position.
     var fromStart = false
+    /// The app's own autoplay of the next episode opened it (never a press): the loading deck shows that episode's
+    /// card only.
+    var autoNext = false
 
     var id: String { "\(versionsSub):\(key)" }
 
