@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1165,7 +1166,6 @@ private fun SubtitlesAudio(
  * Subtitle look (2.6): a grid of the looks, each the sample line drawn by the player's own renderer over the still,
  * its name under it; its one line is said with the name, and the one on is outlined, checked and said as selected.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LookChooser(
     on: SubtitleLook,
@@ -1176,45 +1176,58 @@ internal fun LookChooser(
     // A look from a newer core is shown as the default, which is how the player draws it.
     val chosen = on.takeIf { it in words.ALL } ?: SubtitleLook.Standard
     MqText(words.TITLE, role = TextRole.Headline, weight = FontWeight.Bold)
-    FlowRow(
-        Modifier.fillMaxWidth().selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(Marquee.space.s),
-        verticalArrangement = Arrangement.spacedBy(Marquee.space.s),
-        maxItemsInEachRow = if (tv) 4 else 2,
-    ) {
-        for ((look, named) in words.ALL) {
-            val (name, line) = named
-            val selected = look == chosen
-            val shape = RoundedCornerShape(Marquee.radius.m)
-            Column(
-                Modifier
-                    .weight(1f)
-                    .marqueeFocus(Marquee.radius.m)
-                    .clip(shape)
-                    .then(if (selected) Modifier.border(2.dp, Marquee.colors.text, shape) else Modifier)
-                    .focusClickable({ onPick(look) }, Role.RadioButton)
-                    .clearAndSetSemantics {
-                        contentDescription = "$name, $line"
-                        this.selected = selected
-                    }.padding(bottom = Marquee.space.xs),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                LookPreview(look, words.SAMPLE)
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = Marquee.space.xs),
-                    horizontalArrangement = Arrangement.spacedBy(Marquee.space.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MqText(
-                        name,
+    // Rows of equal tiles: the still's own size never widens one (a flow row measures that first).
+    val perRow = if (tv) 4 else 2
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(Marquee.space.s)) {
+        for (row in words.ALL.entries.chunked(perRow)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Marquee.space.s)) {
+                for ((look, named) in row) {
+                    LookTile(
+                        look,
+                        named,
+                        look == chosen,
+                        tv,
                         Modifier.weight(1f),
-                        role = TextRole.Callout,
-                        weight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                    if (selected) MqIcon(Icons.Check, tint = Marquee.colors.text, size = if (tv) 22.dp else 16.dp)
+                    ) { onPick(look) }
                 }
+                repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
             }
+        }
+    }
+}
+
+/** One look: the sample line over the still, its name and a check under it; said as its name and its one line. */
+@Composable
+private fun LookTile(
+    look: SubtitleLook,
+    named: Pair<String, String>,
+    selected: Boolean,
+    tv: Boolean,
+    modifier: Modifier,
+    onPick: () -> Unit,
+) {
+    val (name, line) = named
+    val shape = RoundedCornerShape(Marquee.radius.m)
+    Column(
+        modifier
+            .marqueeFocus(Marquee.radius.m)
+            .clip(shape)
+            .then(if (selected) Modifier.border(2.dp, Marquee.colors.text, shape) else Modifier)
+            .focusClickable(onPick, Role.RadioButton)
+            .clearAndSetSemantics {
+                contentDescription = "$name, $line"
+                this.selected = selected
+            }.padding(bottom = Marquee.space.xs),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        LookPreview(look, StreamChoiceCopy.Looks.SAMPLE)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Marquee.space.xs),
+            horizontalArrangement = Arrangement.spacedBy(Marquee.space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MqText(name, Modifier.weight(1f), role = TextRole.Callout, weight = FontWeight.SemiBold, maxLines = 1)
+            if (selected) MqIcon(Icons.Check, tint = Marquee.colors.text, size = if (tv) 22.dp else 16.dp)
         }
     }
 }
