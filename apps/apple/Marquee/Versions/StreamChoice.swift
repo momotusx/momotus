@@ -140,6 +140,8 @@ struct StreamChoiceWords: Decodable, Sendable {
             let stillLooking: String
             let none: String
             let allOptions: String
+            /// The search field's clear button, as screen readers say it.
+            let clearSearch: String
             let badges: Badges
             /// A source family id ("web", "disc", ...) to its word ("WEB", "BluRay", ...).
             let families: [String: String]

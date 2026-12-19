@@ -183,7 +183,9 @@ private let all = TrackPicker.languages([en1, en2, tr1, de1, fr1], file: [])
     let player = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player")
     let menu = try String(contentsOf: player.appending(path: "SubtitleMenuPanel.swift"), encoding: .utf8)
     // The steps keep their signed value, as the full picker's (theFullPickersTimingIsASignedValue).
-    for said in ["\"Timing", "\"Reset\""] { #expect(!menu.contains(said), "\(said) written in code") }
+    for said in ["\"Timing", "\"Reset\"", "\"Clear the search\""] { #expect(!menu.contains(said), "\(said) written in code") }
+    #expect(menu.contains(".accessibilityLabel(w.menu.clearSearch)"))
+    #expect(StreamChoice.words.player.menu.clearSearch == "Clear the search")
     #expect(menu.contains("Text(\"\\(bar.names.timing) \\(PlayerLayout.delayText(model.subtitleDelay))\")"))
     #expect(menu.contains("Label(bar.reset, glyph: \"rotate-ccw\")"))
     let field = try body(of: "private var searchField: some View", in: menu)
