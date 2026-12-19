@@ -451,6 +451,8 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
  * lines its file placed move into the top half, so the line stays in sight while the viewer tunes it. */
 [data-form="phone"] .player-scr.sheet .video { height: 50%; }
 [data-form="phone"] .player-scr.sheet .cues-at { bottom: 50%; }
+/* A phone's center controls go while the menu or a sheet is open, never half under it. */
+[data-form="phone"] .player-scr:is(.subs, .sheet) .transport { visibility: hidden; }
 [data-form="phone"] .osd-top { height: 120px; }
 /* Only a little taller than the controls at the foot, so a line lifted above
  * them stays bright. */

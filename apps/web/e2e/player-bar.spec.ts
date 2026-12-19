@@ -133,6 +133,12 @@ const boxes = (page: Page, sel: string) =>
     const r = e.getBoundingClientRect();
     return { key: (e as HTMLElement).dataset.f ?? e.className, x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom };
   }));
+/** The subtitle lines clear of what covers the picture's right (the menu, the versions panel) and centered in the part
+ * left in sight: the lines' block in the middle of their box, the box's right edge at the cover. */
+const centredBeside = async (page: Page, cover: string) => {
+  const [cues, block, c] = await Promise.all([".cues", ".cues > :first-child", cover].map(async (s) => (await boxes(page, s))[0]));
+  return !!cues && !!block && !!c && cues.right <= c.x && block.right <= c.x && Math.abs(block.x + block.right - cues.x - cues.right) < 4;
+};
 const meets = (a: { x: number; y: number; right: number; bottom: number }, b: { x: number; y: number; right: number; bottom: number }) =>
   a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom;
 
@@ -461,6 +467,7 @@ test.describe("desktop", () => {
       // The lines keep to the menu's left.
       const [lines, menu] = [(await boxes(page, ".cues"))[0]!, (await boxes(page, ".smenu"))[0]!];
       expect(lines.right).toBeLessThanOrEqual(menu.x);
+      await expect.poll(() => centredBeside(page, ".smenu")).toBe(true);
       await shot(page, "desktop-style");
       const c = new Client(`ws://127.0.0.1:${BAR_PORT}/ws`);
       try {
@@ -682,10 +689,13 @@ test.describe("phone", () => {
         }
         // The foot (timing, Style, Second line, All subtitle options, Close) stays whole on screen; the list scrolls.
         for (const t of await boxes(page, '.smfoot [data-f]')) expect([t.key, t.x >= 0 && t.right <= width && t.bottom <= height]).toEqual([t.key, true]);
+        // The center controls go while it is open, never half under it.
+        await expect(page.locator(".transport")).toBeHidden();
         await shot(page, `phone-${width}-menu`);
         await page.touchscreen.tap(rows === "upright" ? 5 : width / 5, height * 0.4);
         await expect(menu).toHaveCount(0);
         await expect(page.locator(".osd")).toBeVisible();
+        await expect(page.locator(".transport")).toBeVisible();
         if (BENCH) writeFileSync(`${BENCH}/phone-${width}.json`, JSON.stringify(b));
       } finally {
         await close();
@@ -1164,6 +1174,8 @@ test.describe("versions panel", () => {
       const box = (await boxes(page, ".vpanel"))[0]!;
       expect(box.right).toBeCloseTo(1440, -1);
       expect(box.x).toBeGreaterThan(300);
+      // The line centers in the picture left in sight, never cut by the panel.
+      await expect.poll(() => centredBeside(page, ".vpanel")).toBe(true);
       const chip = (id: string) => panel.locator(`[data-f="vpf:${id}"]`);
       // The playing row's own section is chosen, and the row says the same quality: SD under "720p and below".
       await expect(chip("hd")).toHaveAttribute("aria-pressed", "true");
@@ -1232,6 +1244,7 @@ test.describe("versions panel", () => {
       // 1260 of 1920 at the right.
       const box = (await boxes(page, ".vpanel"))[0]!;
       expect(box.w).toBeCloseTo(1260, -1);
+      await expect.poll(() => centredBeside(page, ".vpanel")).toBe(true);
       await shot(page, "panel-tv");
       await press("ArrowUp");
       expect(await focused(page)).toBe("vpf:hd");
@@ -1273,6 +1286,9 @@ test.describe("versions panel", () => {
           expect(b.h).toBeLessThanOrEqual(height / 2 + 1);
           expect((await boxes(page, "video"))[0]!.bottom).toBeLessThanOrEqual(b.y + 1);
         }
+        // Its center controls go (sideways the panel covers them whole), and sideways the line centers beside it.
+        if (height > width) await expect(page.locator(".transport")).toBeHidden();
+        else await expect.poll(() => centredBeside(page, ".vpanel")).toBe(true);
         await shot(page, `panel-${name}`);
         await panel.locator('[data-f="vpanel:close"]').tap();
         await expect(panel).toHaveCount(0);
