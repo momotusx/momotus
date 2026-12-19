@@ -6,6 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -417,8 +419,9 @@ private fun BadgeChip(
 
 /**
  * The menu's foot (2.2.4): the 0.1 s timing stepper while a subtitle can be timed, then Style (its Size and Position
- * row over it when open), Second line and All subtitle options, Left and Right across them on a TV.
+ * row over it when open), Second line and All subtitle options, the arrows across them on a TV.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MenuFoot(
     controller: PlaybackController,
@@ -464,10 +467,11 @@ private fun MenuFoot(
         ) {
             StyleRow(controller, onSize, onPosition, remember { FocusRequester() })
         }
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
+        // The chips wrap rather than scroll, so All subtitle options is never cut off at the menu's edge.
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             if (!controller.subtitlePicture) {
                 StripChip(
