@@ -243,9 +243,19 @@ jobs:
           restore-keys: spm-
       - name: macOS tests
         working-directory: apps/apple
+        # The shots (Shots/ShotTests.swift) land in apple-shots; xcodebuild hands TEST_RUNNER_ variables to the tests.
+        env:
+          TEST_RUNNER_MARQUEE_SHOTS_DIR: ${{ runner.temp }}/apple-shots
         run: >
+          mkdir -p "$TEST_RUNNER_MARQUEE_SHOTS_DIR" &&
           xcodebuild test -project Marquee.xcodeproj -scheme Marquee-macOS
           -destination 'platform=macOS,arch=arm64' -clonedSourcePackagesDirPath "$HOME/spm-packages"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: apple-shots
+          path: ${{ runner.temp }}/apple-shots/*.png
+          if-no-files-found: warn
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         with:
