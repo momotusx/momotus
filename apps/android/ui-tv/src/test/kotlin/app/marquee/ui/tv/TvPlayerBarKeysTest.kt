@@ -1,7 +1,6 @@
 package app.marquee.ui.tv
 
 import android.os.SystemClock
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -10,16 +9,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -30,7 +29,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -79,6 +77,7 @@ class TvPlayerBarKeysTest {
     /** The screen's versions panel over the player, a focusable stand-in. */
     private var panelOpen by mutableStateOf(false)
     private val panelFocus = FocusRequester()
+    private var panelFocused = false
     private val controller get() = play.controller
 
     @After
@@ -99,8 +98,8 @@ class TvPlayerBarKeysTest {
                         Modifier
                             .size(40.dp)
                             .focusRequester(panelFocus)
-                            .focusable()
-                            .testTag("panel"),
+                            .onFocusChanged { panelFocused = it.isFocused }
+                            .focusTarget(),
                     )
                 }
                 if (covering) CoveredWhile(controller, panelOpen)
@@ -464,12 +463,13 @@ class TvPlayerBarKeysTest {
         compose.runOnIdle { panelOpen = true }
         compose.waitForIdle()
         compose.runOnIdle { panelFocus.requestFocus() }
-        compose.onNodeWithTag("panel").assertIsFocused()
+        compose.waitForIdle()
+        assertTrue(panelFocused, "the panel never took the focus")
         // The failure card's way on would take the focus from under the panel.
         compose.runOnIdle { controller.fail(StreamChoiceCopy.emptyLine(EmptyKind.NoSource), EmptyKind.NoSource) {} }
         compose.waitUntil(5_000) { controller.stage == PlaybackController.Stage.Failed }
         compose.waitForIdle()
-        compose.onNodeWithTag("panel").assertIsFocused()
+        assertTrue(panelFocused, "the failure took the focus from the panel")
     }
 
     @Test
