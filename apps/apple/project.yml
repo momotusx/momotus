@@ -394,13 +394,13 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.momotus.dev.tests
         GENERATE_INFOPLIST_FILE: YES
-  # The app's own views drawn into PNGs for a look in CI (Shots/ShotTests.swift), hosted by the Mac app so its fonts,
+  # The app's own views drawn into PNGs for a look in CI (ShotTests/ShotTests.swift), hosted by the Mac app so its fonts,
   # words and still are there. Writes only with MARQUEE_SHOTS_DIR set (apple-test uploads them).
   MarqueeShots:
     type: bundle.unit-test
     platform: macOS
     sources:
-      - path: Shots
+      - path: ShotTests
       - path: Tests/PanelFixtures.swift
     dependencies:
       - target: Marquee-macOS

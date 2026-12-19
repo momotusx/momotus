@@ -1,7 +1,7 @@
 import Foundation
 
 // The versions and subtitles the panel and menu tests read, as the core's JSON: shared by the rule tests
-// (Tests/VersionsPanelTests.swift) and the shots drawn from the real views (Shots/ShotTests.swift).
+// (Tests/VersionsPanelTests.swift) and the shots drawn from the real views (ShotTests/ShotTests.swift).
 
 enum PanelFixtures {
     /// A row: `quality`, a torrent with `seeds` (nil: a direct link), and its size in GB.
