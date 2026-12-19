@@ -207,6 +207,8 @@ struct VersionRow: Decodable, Hashable, Sendable, Identifiable {
     var sourceName: String?
     /// The row holds the core's pick: the list marks it as the same entry as the card (nil from an older core).
     var pick: Bool?
+    /// The quality section it files under, in every list: "uhd", "fhd", "hd" or "other" (nil from an older core).
+    var section: String?
 
     var id: String { key }
 }
