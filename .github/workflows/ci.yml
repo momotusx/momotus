@@ -243,7 +243,7 @@ jobs:
           restore-keys: spm-
       - name: macOS tests
         working-directory: apps/apple
-        # The shots (Shots/ShotTests.swift) land in apple-shots; xcodebuild hands TEST_RUNNER_ variables to the tests.
+        # The shots (ShotTests/ShotTests.swift) land in apple-shots; xcodebuild hands TEST_RUNNER_ variables to the tests.
         env:
           TEST_RUNNER_MARQUEE_SHOTS_DIR: ${{ runner.temp }}/apple-shots
         run: >
