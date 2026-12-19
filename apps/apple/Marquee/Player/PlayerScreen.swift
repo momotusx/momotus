@@ -125,7 +125,7 @@ struct PlayerScreen: View {
                 // A remote has no picture to tap: with the controls hidden this
                 // invisible target holds focus, and a click or any move brings
                 // them back (Play/Pause is on the whole screen, below).
-                if !controls, model.playback?.phase != "failed", !model.showEndCard {
+                if !controls, !starting, model.playback?.phase != "failed", !model.showEndCard {
                     Button { touched(toggle: false) } label: {
                         Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                     }
@@ -159,7 +159,7 @@ struct PlayerScreen: View {
                     .accessibilityLabel("Show controls")
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { touched(toggle: false) }
-                    .accessibilityHidden(controls)
+                    .accessibilityHidden(controls || starting)
                 #endif
                 #if os(iOS)
                 if levels.shown {
@@ -468,7 +468,7 @@ struct PlayerScreen: View {
         .navigationBarBackButtonHidden()
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar, .tabBar)
-        .statusBarHidden(!controls)
+        .statusBarHidden(!controls || starting)
         .persistentSystemOverlays(.hidden)
         // A hardware keyboard on iPad: the Mac's player keys, listed when Command is held.
         .background {
@@ -718,7 +718,16 @@ struct PlayerScreen: View {
 
     /// The OSD is on screen: not hidden, and no failure or end card in its place.
     private var controlsShown: Bool {
-        controls && model.playback?.phase != "failed" && !model.showEndCard
+        controls && model.playback?.phase != "failed" && !model.showEndCard && !starting
+    }
+
+    /// A start under way, before its first frame: the loading layer stands alone with its own Back, and the controls
+    /// wait for the picture (design/DECISION.md "Loading").
+    private var starting: Bool {
+        let status = PlayerLayout.status(
+            phase: model.playback?.phase, cannotOpen: model.openError != nil,
+            firstFrameShown: model.firstFrameMs != nil, waiting: model.waiting, noPick: model.noPick)
+        return LoadingRules.starting(status, firstFrame: model.firstFrameMs != nil)
     }
 
     /// Where the drawn subtitle's box ends and how large it draws: on the
@@ -1087,10 +1096,14 @@ private struct StatusOverlay: View {
         return .waiting(words: false)
     }
 
-    private var waitingWords: some View {
-        Text(PlayerLayout.waitingWords(
+    private var waitingText: String {
+        PlayerLayout.waitingWords(
             model.playback, notice: model.notice, tryingAgain: model.tryingAgain, findingPick: model.route.waitsForPick,
-            nameShown: model.nameShown))
+            nameShown: model.nameShown)
+    }
+
+    private var waitingWords: some View {
+        Text(waitingText)
             .textFont(Theme.type.callout, relativeTo: .callout)
             .foregroundStyle(.white.opacity(0.8))
     }
@@ -1139,7 +1152,18 @@ private struct StatusOverlay: View {
                 .padding(.horizontal, Theme.Space.s)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, overControls)
+            } else if LoadingRules.starting(status, firstFrame: model.firstFrameMs != nil) {
+                // The start: the title's art filling to the core's progress, the words under it.
+                LoadingLayer(
+                    name: model.nameShown ? model.route.target.title : "Zap", art: model.loadingArt,
+                    progress: model.playback?.start?.progress, ready: model.playback?.phase == "ready",
+                    lines: words ? LoadingRules.lines(waitingText, caption: model.playback?.start?.caption) : [],
+                    back: LoadingRules.tv ? nil : back
+                ) { another(status) }
+                // Each start fills from empty.
+                .id(model.route.id)
             } else {
+                // A stall after the first frame: the spinner over the paused picture.
                 VStack(spacing: 14) {
                     VStack(spacing: 14) {
                         ProgressView().controlSize(.large).tint(.white)

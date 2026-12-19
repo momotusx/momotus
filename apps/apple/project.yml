@@ -304,6 +304,8 @@ targets:
       - path: Marquee/Player/PlayerLayout.swift
       # Zap's rules (Tests/ZapTests.swift).
       - path: Marquee/Player/ZapRules.swift
+      # The loading layer and deck rules, in Tests/LoadingLayerTests.swift.
+      - path: Marquee/Player/LoadingRules.swift
       # The next episode's held Versions (Tests/NextHoldTests.swift).
       - path: Marquee/Player/NextHold.swift
       - path: Marquee/Player/SwipeRules.swift

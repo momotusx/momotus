@@ -200,7 +200,7 @@ private func source(_ path: String) throws -> String {
     #expect(PlayerLayout.waitingWords(moving, notice: nil) == "Trying the next version: Breaking.Bad.S02E05.1080p")
     #expect(PlayerLayout.waitingWords(moving, notice: nil, nameShown: false) == "Trying the next version")
     let screen = try source("Player/PlayerScreen.swift")
-    #expect(screen.contains("findingPick: model.route.waitsForPick,\n            nameShown: model.nameShown))"), "the player never passes the hidden name")
+    #expect(screen.contains("findingPick: model.route.waitsForPick,\n            nameShown: model.nameShown)"), "the player never passes the hidden name")
 }
 
 /// A file's own track title can carry the release name: while the name is hidden each in-file audio and subtitle
