@@ -38,7 +38,9 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import app.marquee.core.StreamChoiceCopy
 import app.marquee.core.client.saveShot
+import app.marquee.core.model.EmptyKind
 import app.marquee.core.model.NextEpisode
 import app.marquee.core.model.Segment
 import app.marquee.core.model.SegmentKind
@@ -457,16 +459,15 @@ class TvPlayerBarKeysTest {
     }
 
     @Test
-    fun `the controls coming and going under the open versions panel leave its focus where it is`() {
+    fun `a start that fails under the open versions panel leaves its focus where it is`() {
         playing()
         compose.runOnIdle { panelOpen = true }
         compose.waitForIdle()
         compose.runOnIdle { panelFocus.requestFocus() }
         compose.onNodeWithTag("panel").assertIsFocused()
-        // Playing, the controls hide after their wait: the focus would go to the page under the panel.
-        compose.runOnIdle { controller.play() }
-        compose.waitUntil(10_000) { controller.stage == PlaybackController.Stage.Playing }
-        compose.mainClock.advanceTimeBy(15_000)
+        // The failure card's way on would take the focus from under the panel.
+        compose.runOnIdle { controller.fail(StreamChoiceCopy.emptyLine(EmptyKind.NoSource), EmptyKind.NoSource) {} }
+        compose.waitUntil(5_000) { controller.stage == PlaybackController.Stage.Failed }
         compose.waitForIdle()
         compose.onNodeWithTag("panel").assertIsFocused()
     }
