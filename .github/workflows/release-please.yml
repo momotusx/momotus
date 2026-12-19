@@ -34,7 +34,7 @@ jobs:
     steps:
       # A release is made as a draft with its tag (release-please-config.json: draft, force-tag-creation); the
       # publish job publishes it once the APKs and the IPK are attached.
-      - uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         id: release
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
