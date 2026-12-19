@@ -383,7 +383,14 @@ private class Widths(
 
 @Composable
 private fun widths() =
-    if (Marquee.form == Form.Tv) Widths(110.dp, 190.dp, 90.dp, 120.dp) else Widths(68.dp, 128.dp, 60.dp, 72.dp)
+    when {
+        Marquee.form == Form.Tv -> Widths(140.dp, 250.dp, 90.dp, 120.dp)
+
+        // An upright sheet leaves the playing row its check alone (its tint and its spoken label say the rest).
+        uprightPhone() -> Widths(68.dp, 120.dp, 56.dp, 18.dp)
+
+        else -> Widths(68.dp, 128.dp, 60.dp, 72.dp)
+    }
 
 @Composable
 private fun Columns(
@@ -471,8 +478,8 @@ private fun PanelRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (playing) {
-                    MqIcon(Icons.Check, tint = colors.text, size = if (tv) 22.dp else 14.dp)
+                if (playing) MqIcon(Icons.Check, tint = colors.text, size = if (tv) 22.dp else 14.dp)
+                if (playing && w.playing > WORD_ROOM) {
                     MqText(
                         StreamChoiceCopy.PLAYING,
                         role = TextRole.Caption,
@@ -523,3 +530,6 @@ private const val PHONE_SHARE = 640f / 844f
 
 /** The panel, for tests. */
 const val VERSIONS_PANEL_TAG = "versions-panel"
+
+/** The least room for the Playing word beside its check. */
+private val WORD_ROOM = 40.dp

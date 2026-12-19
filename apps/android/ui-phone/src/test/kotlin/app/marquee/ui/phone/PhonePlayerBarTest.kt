@@ -217,14 +217,13 @@ class PhonePlayerBarTest {
         return Rect(at[0].toFloat(), at[1].toFloat(), (at[0] + view.width).toFloat(), (at[1] + view.height).toFloat())
     }
 
-    /** English's file on, its language open, Style open, and a line on screen. */
+    /** English's file on (its line on screen), its language open, Style open. */
     private fun menuWithStyle() {
         openMenu()
         compose.onNodeWithContentDescription("English, 1 file").performClick()
         compose.onNodeWithContentDescription("CAKES, WEB 1080p", substring = true).performClick()
         compose.waitUntil(5_000) { controller.subtitleOn }
         compose.onNodeWithText("Style").performClick()
-        compose.runOnIdle { play.player.say("You're a fool for traveling alone\nso completely unprepared") }
         compose.waitForIdle()
         compose.onNodeWithText("Size").assertExists()
     }
@@ -265,6 +264,8 @@ class PhonePlayerBarTest {
         saveShot(compose.onRoot().captureToImage().asAndroidBitmap(), "menu-phone-390x844")
         // A tap on the picture closes the sheet, and the picture fills the screen again.
         compose.onRoot().performTouchInput { click(Offset(centerX, height * 0.2f)) }
+        // Past the double tap's wait, when a single tap counts.
+        compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
         assertTrue(!menu(), "the sheet stayed")
         assertEquals(root.height, subtitleView().height, 1f)
