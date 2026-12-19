@@ -40,8 +40,8 @@ pub struct Prefs {
     /// choice before the looks. The apps read `subtitle_look` instead.
     pub subtitle_background: SubtitleBackground,
     /// How subtitles look (plans/2026-12-18-subtitle-menu-versions-panel.md
-    /// 2.1): never set, it reads from a `subtitle_background` the viewer
-    /// picked (`look_of`), else `Standard`.
+    /// 2.1): never set, `Standard`, whatever Background was picked before
+    /// the looks (owner, 2026-12-19).
     pub subtitle_look: SubtitleLook,
     /// The second subtitle line (plans/dual-subtitles.md 3.1): `"audio"`
     /// for the spoken language, else a language tag ("en", "pt-BR"); null
@@ -155,16 +155,6 @@ pub enum SubtitleLook {
     Glass,
     Band,
     Mono,
-}
-
-/// The look a Background picked in the Style row reads as (2.1.2): Box is
-/// the classic look, Outline the clean edge, Shadow the default's.
-fn look_of(background: SubtitleBackground) -> SubtitleLook {
-    match background {
-        SubtitleBackground::Box => SubtitleLook::Classic,
-        SubtitleBackground::Outline => SubtitleLook::CleanEdge,
-        SubtitleBackground::Shadow => SubtitleLook::Standard,
-    }
 }
 
 /// How the second subtitle line draws beside the first: above it in one
@@ -282,12 +272,6 @@ impl Core {
         prefs.subtitle_position = prefs
             .subtitle_position
             .clamp(*SUBTITLE_POSITIONS.start(), *SUBTITLE_POSITIONS.end());
-        // A look never set reads from the Background the viewer picked in
-        // the Style row, the only writer of that row (2.1.2).
-        let stored = |name: &str| rows.iter().any(|(key, _)| key == name);
-        if !stored("subtitleLook") && stored("subtitleBackground") {
-            prefs.subtitle_look = look_of(prefs.subtitle_background);
-        }
         prefs.streams.hide_over_bytes = prefs.streams.hide_cap();
         prefs
     }
