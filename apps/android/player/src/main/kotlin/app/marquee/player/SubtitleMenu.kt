@@ -184,7 +184,8 @@ fun SubtitleMenu(
             .fillMaxWidth()
             .heightIn(max = maxHeight)
             .clip(RoundedCornerShape(if (tv) 15.dp else 18.dp))
-            .background(Marquee.colors.glassStrong)
+            // Opaque on a phone, where it sits over the bar's right half; glass over a TV's picture.
+            .background(if (tv) Marquee.colors.glassStrong else Marquee.colors.bg)
             .semantics { paneTitle = Bar.Names.SUBTITLES }
             .testTag(SUBTITLE_MENU_TAG)
             .padding(horizontal = if (tv) 9.dp else 6.dp, vertical = if (tv) 11.dp else 8.dp),
