@@ -28,12 +28,15 @@ import { choiceWords, languageName, lineWords, qualityCell, qualityText, version
 const page = choiceWords.page;
 const TONE = { ok: Zap, warn: TriangleAlert, bad: OctagonAlert };
 
-/** The Show them button under a list (the foot) or in a filter the size filter emptied. */
-export function ShowThem(props: { at: string }) {
+/** The Show them button under a list (the foot) or in a filter the size filter emptied; none from an older core,
+ * which sends no `showingLarger` and has no `showLarger` command. */
+export function ShowThem(props: { at: string; snap: Pick<VersionsSnapshot, "showingLarger"> | null }) {
   return (
-    <button class="btn vpshow" data-f={`larger:${props.at}`} onClick={() => void showLarger(true)?.catch(() => undefined)}>
-      {page.larger.show}
-    </button>
+    <Show when={props.snap?.showingLarger !== undefined}>
+      <button class="btn vpshow" data-f={`larger:${props.at}`} onClick={() => void showLarger(true)?.catch(() => undefined)}>
+        {page.larger.show}
+      </button>
+    </Show>
   );
 }
 
@@ -53,7 +56,7 @@ export function LargerFoot(props: { snap: Pick<VersionsSnapshot, "largerHidden" 
             </Show>
             {l()}
           </span>
-          <Show when={showing()} fallback={<ShowThem at={props.at} />}>
+          <Show when={showing()} fallback={<ShowThem at={props.at} snap={props.snap} />}>
             <button class="btn vpshow" data-f={`larger:${props.at}`} onClick={() => void showLarger(false)?.catch(() => undefined)}>
               {page.larger.hide}
             </button>
@@ -85,10 +88,19 @@ export function VersionsPanel(props: { snap: VersionsSnapshot | null; playing: s
   // Opens on the playing row, else the first, else the chosen filter.
   const entry = () => at(".vprow.playing") ?? at(".vprow") ?? at('.vpf [aria-pressed="true"]');
   onMount(() => queueMicrotask(() => entry()?.focus({ preventScroll: false })));
-  // Rows that arrive after the open: the focus still goes to the playing row once, if nothing took it.
-  createEffect(on(() => rows().length, () => !box.contains(document.activeElement) && queueMicrotask(() => entry()?.focus()), { defer: true }));
-  // Show them or Hide them swapped the foot's button: the focus goes to the new one (else the list).
-  createEffect(on(() => props.snap?.showingLarger ?? false, () => !box.contains(document.activeElement) && queueMicrotask(() => (at("[data-f^='larger:']") ?? entry())?.focus()), { defer: true }));
+  // A live snapshot redraws chips and rows (and turns Show them into Hide them), and a redrawn button takes the focus
+  // with it: it goes back to the same key, else to the size filter's other button when that had it, else to the entry
+  // (rows that arrive after the open too). At once, in the same update: the app's own focus keeper (focus/dom.ts) runs
+  // after it and would put it on a neighbour instead.
+  let kept: HTMLElement | undefined;
+  const same = (f: string | undefined) => (f ? (at(`[data-f="${CSS.escape(f)}"]`) ?? (f.startsWith("larger:") ? at("[data-f^='larger:']") : null)) : null);
+  createEffect(
+    on(
+      () => [filters(), rows(), props.snap?.showingLarger],
+      () => ((kept && !kept.isConnected) || !box.contains(document.activeElement)) && (same(kept?.dataset.f) ?? entry())?.focus(),
+      { defer: true },
+    ),
+  );
 
   const keys = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !e.key.startsWith("Arrow")) return;
@@ -126,7 +138,7 @@ export function VersionsPanel(props: { snap: VersionsSnapshot | null; playing: s
   const cols = page.columns;
   return (
     <div class="vpanel-scr" onClick={(e) => e.target === e.currentTarget && props.onClose()}>
-      <section ref={box} class="vpanel" role="dialog" aria-modal="true" aria-labelledby="vp-h" data-fgroup="vpanel" onKeyDown={keys}>
+      <section ref={box} class="vpanel" role="dialog" aria-modal="true" aria-labelledby="vp-h" data-fgroup="vpanel" onKeyDown={keys} onFocusIn={(e) => (kept = e.target as HTMLElement)}>
         <header class="vphead">
           <h2 id="vp-h">{choiceWords.player.bar.names.versions}</h2>
           <Show when={props.name}>{(n) => <span class="vpname">{n()}</span>}</Show>
@@ -168,7 +180,7 @@ export function VersionsPanel(props: { snap: VersionsSnapshot | null; playing: s
             {(line) => (
               <div class="vpempty">
                 <p>{line()}</p>
-                <ShowThem at="emptied" />
+                <ShowThem at="emptied" snap={props.snap ?? null} />
               </div>
             )}
           </Show>
