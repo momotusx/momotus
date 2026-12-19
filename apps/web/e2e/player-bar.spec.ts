@@ -565,6 +565,29 @@ test.describe("desktop", () => {
     }
   });
 
+  test("a look picked in Settings, in another tab, redraws the playing cue at once", async ({ browser }) => {
+    const { page, close } = await open(browser, FILM, "desktop", { viewport: { width: 1440, height: 900 } });
+    const c = new Client(`ws://127.0.0.1:${BAR_PORT}/ws`);
+    try {
+      await c.req("setPrefs", { patch: { subtitleLook: "standard" } });
+      const cue = page.locator(".cues .cue").first();
+      await expect(cue).toBeVisible();
+      await expect(page.locator(".player-scr")).toHaveAttribute("data-sublook", "standard");
+      const settings = await page.context().newPage();
+      await settings.goto("/settings/subtitles?form=desktop");
+      await settings.locator('[data-f="look:classic"]').click();
+      await expect(settings.locator('[data-f="look:classic"]')).toHaveAttribute("aria-checked", "true");
+      await settings.close();
+      await expect(page.locator(".player-scr")).toHaveAttribute("data-sublook", "classic");
+      await expect(cue).toHaveCSS("background-color", "rgba(0, 0, 0, 0.6)");
+      await shot(page, "desktop-look-from-settings");
+    } finally {
+      await c.req("setPrefs", { patch: { subtitleLook: "standard" } }).catch(() => undefined);
+      c.close();
+      await close();
+    }
+  });
+
   test("with Style open over a white frame, the menu's words keep 4.5:1", async ({ browser }) => {
     const { page, close } = await open(browser, FILM, "desktop", { viewport: { width: 1920, height: 1080 } });
     try {
@@ -1330,6 +1353,51 @@ test.describe("versions panel", () => {
       // Leaving the player puts the size filter back for the next list.
       await page.locator('[data-f="player:leave"]').click();
       await expect.poll(() => larger(commands)).toEqual([true, false, false]);
+    } finally {
+      await close();
+    }
+  });
+
+  test("TV: the focused Best pick row keeps its tag, its audio badge and its On this device line readable", async ({ browser }) => {
+    shown = false;
+    tick = 0;
+    const best = (s: Json): Json => {
+      const out = list(s);
+      if (!out?.rows) return out;
+      const [first, ...rest] = out.rows;
+      const pick = { ...first, pick: true, features: ["7.1"], onDevice: "On this device" };
+      return { ...out, recommended: pick, rows: [pick, ...rest] };
+    };
+    const { page, close } = await open(browser, FILM, "tv", { viewport: { width: 1920, height: 1080 } }, (s) => s, false, best);
+    try {
+      await page.locator('[data-f="player:versionsact"]').focus();
+      await page.keyboard.press("Enter");
+      const row = page.locator(".vpanel .vprow.playing");
+      await expect(row).toBeFocused();
+      await expect(row.locator(".tagb")).toHaveText("Best pick");
+      await expect(row.locator(".vbd", { hasText: "7.1" })).toBeVisible();
+      await expect(row.locator(".vpst")).toContainText("On this device");
+      // WCAG contrast of each against the row's white focus fill: 4.5 for text, 3 for the badge's own outline.
+      const ratios = await row.evaluate((r) => {
+        const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+        const lum = ([R = 0, G = 0, B = 0]: number[]) => [R, G, B].map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+        const bg = rgb(getComputedStyle(r).backgroundColor);
+        const over = (c: string) => {
+          const [R, G, B, A = 1] = rgb(c);
+          return [R, G, B].map((v, i) => v! * A + bg[i]! * (1 - A));
+        };
+        const ratio = (c: string) => {
+          const [a, b] = [lum(over(c)), lum(bg)].sort((x, y) => y - x);
+          return (a! + 0.05) / (b! + 0.05);
+        };
+        const color = (sel: string) => getComputedStyle(r.querySelector(sel)!).color;
+        return { tag: ratio(color(".tagb")), audio: ratio(color(".vbd:not(.q)")), line: ratio(color(".vpst > span")), icon: ratio(color(".vpst")) };
+      });
+      expect(ratios.tag).toBeGreaterThanOrEqual(4.5);
+      expect(ratios.audio).toBeGreaterThanOrEqual(4.5);
+      expect(ratios.line).toBeGreaterThanOrEqual(4.5);
+      expect(ratios.icon).toBeGreaterThanOrEqual(3);
+      await shot(page, "panel-tv-best-pick-focused");
     } finally {
       await close();
     }
