@@ -185,6 +185,7 @@ const DEFAULTED = new Map([
   ["StreamPrefs.sizeChosen", "false"],
   ["StreamPrefs.hideLarger", "true"],
   ["VersionsSnapshot.showingLarger", "false"],
+  ["VersionRow.section", "SectionQuality.Other"],
 ]);
 const INT = new Set([
   // The loading deck (plans/loading-deck-build.md): a card's place and time, its map's box and outlines.

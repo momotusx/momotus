@@ -4,6 +4,7 @@ import type { RankKey } from "./RankKey";
 import type { Reason } from "./Reason";
 import type { ReasonLine } from "./ReasonLine";
 import type { RowOrigin } from "./RowOrigin";
+import type { SectionQuality } from "./SectionQuality";
 import type { SourceClass } from "./SourceClass";
 import type { SourceKind } from "./SourceKind";
 import type { VersionStatus } from "./VersionStatus";
@@ -14,6 +15,11 @@ export type VersionRow = { key: string,
  * resolution, its source ("Blu-ray", "WEB-DL") or "Quality not stated".
  */
 quality: string, 
+/**
+ * The quality section the row files under, in every list (addons',
+ * Archive, plugins), as `sections` and `largerHidden.byQuality` file it.
+ */
+section: SectionQuality, 
 /**
  * Words, never emoji: "Dolby Vision", "HDR10", "Atmos", "5.1", "Remux",
  * and "AD" for audio described for blind and low-vision viewers.

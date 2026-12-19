@@ -47,6 +47,7 @@
           "within": 438,
           "yearOk": true
         },
+        "section": "fhd",
         "sizeBytes": 2147483648,
         "sourceClass": "unknown",
         "sourceName": null,
@@ -97,6 +98,7 @@
           "within": 402,
           "yearOk": true
         },
+        "section": "fhd",
         "sizeBytes": 1610612736,
         "sourceClass": "unknown",
         "sourceName": null,
@@ -174,6 +176,7 @@
           "within": 438,
           "yearOk": true
         },
+        "section": "fhd",
         "sizeBytes": 2147483648,
         "sourceClass": "unknown",
         "sourceName": null,
@@ -224,6 +227,7 @@
           "within": 402,
           "yearOk": true
         },
+        "section": "fhd",
         "sizeBytes": 1610612736,
         "sourceClass": "unknown",
         "sourceName": null,
