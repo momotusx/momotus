@@ -143,13 +143,26 @@ enum SubtitleLooks {
     /// The preview's line sits this share of the still's height over its foot.
     static let previewFoot: CGFloat = 0.1
 
-    /// Dynamic Type on the size, as the app's text follows it (iOS; the TV and the Mac have none).
-    @MainActor static func dynamicType(_ points: CGFloat) -> CGFloat {
+    /// Dynamic Type on the size, as the app's text follows it (iOS; the TV and the Mac have none). `size` is the
+    /// view's own, so a change in Settings redraws the cue on screen.
+    @MainActor static func dynamicType(_ points: CGFloat, size: DynamicTypeSize) -> CGFloat {
         #if os(iOS)
-        UIFontMetrics(forTextStyle: .title3).scaledValue(for: points)
+        UIFontMetrics(forTextStyle: .title3).scaledValue(
+            for: points, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
         #else
         points
         #endif
+    }
+
+    /// A look's font: the viewer's caption font (`face`) at the look's weight, else the look's own.
+    static func font(_ spec: LookSpec, points: CGFloat, face: String?) -> Font {
+        if let face { return Font.custom(face, fixedSize: points).weight(spec.weight) }
+        switch spec.face {
+        case .inter: return Font.custom("Inter", fixedSize: points).weight(spec.weight)
+        case .system: return .system(size: points, weight: spec.weight)
+        case .serif: return .system(size: points, weight: spec.weight, design: .serif)
+        case .mono: return .custom("IBMPlexMono-Medium", fixedSize: points)
+        }
     }
 }
 
@@ -215,18 +228,8 @@ struct LookLines: View {
         return (spec.lineHeight - 1.2 - pad + spec.gap) * points
     }
 
-    private func font(_ spec: LookSpec) -> Font {
-        if let face { return .custom(face, fixedSize: points) }
-        switch spec.face {
-        case .inter: return Font.custom("Inter", fixedSize: points).weight(spec.weight)
-        case .system: return .system(size: points, weight: spec.weight)
-        case .serif: return .system(size: points, weight: spec.weight, design: .serif)
-        case .mono: return .custom("IBMPlexMono-Medium", fixedSize: points)
-        }
-    }
-
     private func glyphs(_ line: String, _ spec: LookSpec) -> some View {
-        let text = Text(line).font(font(spec))
+        let text = Text(line).font(SubtitleLooks.font(spec, points: points, face: face))
         let edge = spec.edge * points
         return text
             .foregroundStyle(spec.color)
@@ -260,14 +263,20 @@ struct LookOneBox: ViewModifier {
     }
 }
 
-/// The look's soft shadows, each a CSS blur in em (SwiftUI's radius is about half of it).
-private struct LookShadows: ViewModifier {
+/// The look's soft shadows, each a CSS blur in em (SwiftUI's radius is about half of it). Each is cast by the glyphs
+/// alone, as CSS draws a text-shadow list: one folded over another would blur and darken the ones before it.
+struct LookShadows: ViewModifier {
     let shadows: [LookSpec.Shadow]
     let points: CGFloat
 
     func body(content: Content) -> some View {
-        shadows.reduce(AnyView(content)) { view, s in
-            AnyView(view.shadow(color: .black.opacity(s.opacity), radius: s.blur * points / 2, x: 0, y: s.drop * points))
+        ZStack {
+            ForEach(shadows.indices, id: \.self) { i in
+                let s = shadows[i]
+                content.shadow(color: .black.opacity(s.opacity), radius: s.blur * points / 2, x: 0, y: s.drop * points)
+                    .accessibilityHidden(true)
+            }
+            content
         }
     }
 }

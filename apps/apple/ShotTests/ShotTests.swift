@@ -21,6 +21,8 @@ import Testing
     try Data(PanelFixtures.playback().utf8).write(to: playbackFile)
     UserDefaults.standard.set(versionsFile.path, forKey: "MQVersionsFixture")
     UserDefaults.standard.set(playbackFile.path, forKey: "MQPlaybackFixture")
+    // The host app's own defaults: a later run of the app must not read a deleted temporary file.
+    defer { for key in ["MQVersionsFixture", "MQPlaybackFixture"] { UserDefaults.standard.removeObject(forKey: key) } }
     #expect(DebugHooks.versionsFixture != nil && DebugHooks.playbackFixture != nil)
 
     let core = CoreClient(directory: temp.appending(path: "core", directoryHint: .isDirectory))

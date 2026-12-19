@@ -164,6 +164,12 @@ private func track(_ url: String, delayMs: Int? = nil) -> SubtitleTrack {
 }
 
 /// A function's body in a Swift source, by brace count from its signature.
+/// Whether `text` holds `code`, whitespace aside: a reformatted line still matches, a changed value does not.
+func wired(_ text: String, _ code: String) -> Bool {
+    let squeeze = { (s: String) in s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    return squeeze(text).contains(squeeze(code))
+}
+
 func body(of signature: String, in text: String) throws -> String {
     let start = try #require(text.range(of: signature), "\(signature) not found")
     let open = try #require(text[start.upperBound...].firstIndex(of: "{"))
