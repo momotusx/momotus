@@ -44,10 +44,16 @@ struct SubtitleLookChooser: View {
                     .background { LookStill() }
                     .overlay {
                         GeometryReader { geo in
-                            SubtitleBlock(
-                                first: words.sample, second: nil, size: .medium, look: look, insists: false, pictureHeight: geo.size.height,
-                                phone: false, fixedPoints: SubtitleLooks.previewPoints(look, stillHeight: geo.size.height), side: 6)
-                                .frame(width: geo.size.width, height: geo.size.height * (1 - SubtitleLooks.previewFoot), alignment: .bottom)
+                            // The sample on one line in every look: a narrow tile draws it smaller rather than wrap it.
+                            ViewThatFits(in: .horizontal) {
+                                ForEach(SubtitleLooks.previewSteps, id: \.self) { step in
+                                    SubtitleBlock(
+                                        first: words.sample, second: nil, size: .medium, look: look, insists: false, pictureHeight: geo.size.height,
+                                        phone: false, fixedPoints: SubtitleLooks.previewPoints(look, stillHeight: geo.size.height) * step, side: 6)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                            }
+                            .frame(width: geo.size.width, height: geo.size.height * (1 - SubtitleLooks.previewFoot), alignment: .bottom)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
