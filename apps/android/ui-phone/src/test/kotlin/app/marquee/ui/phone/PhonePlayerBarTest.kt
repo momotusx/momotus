@@ -255,6 +255,11 @@ class PhonePlayerBarTest {
         val root = compose.onRoot().fetchSemanticsNode().boundsInWindow
         val menu = compose.onNode(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNode().boundsInWindow
         assertTrue(menu.center.x > root.center.x, "the menu $menu is not at the right of $root")
+        // Picture in picture gives way, as it would sit over the menu's search.
+        assertTrue(
+            compose.onAllNodesWithContentDescription("Picture in picture").fetchSemanticsNodes().isEmpty(),
+            "Picture in picture shows over the menu",
+        )
         assertEquals(root.height, subtitleView().height, 1f)
         saveShot(compose.onRoot().captureToImage().asAndroidBitmap(), "menu-phone-844x390")
     }
