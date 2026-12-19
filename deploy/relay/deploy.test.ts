@@ -56,7 +56,7 @@ test("Momotus's preflight gets its flags and credentials whole", () => {
   expect(preflight).toContain("LoadCredential=ses.json:/etc/momotus/ses.json");
   const command = preflight[preflight.length - 1];
   expect(command).toContain("--listen 127.0.0.1:8789");
-  expect(command).toContain('--mail "$CREDENTIALS_DIRECTORY"/ses.json --reports /var/lib/momotus-preflight/reports.sqlite $RELAY_FLAGS');
+  expect(command).toContain('--mail "$CREDENTIALS_DIRECTORY"/ses.json --reports /var/lib/momotus-preflight/reports.sqlite --deck /var/lib/momotus-preflight/deck.sqlite $RELAY_FLAGS');
   expect(run.calls.some((c) => c[0] === "systemctl" && c.includes("momotus-relay"))).toBe(true);
 });
 

@@ -3757,6 +3757,7 @@ dependencies = [
  "hex",
  "hkdf",
  "hmac 0.13.0",
+ "mq-deck",
  "mq-http",
  "mq-library",
  "mq-reports",

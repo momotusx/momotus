@@ -1,11 +1,16 @@
 //! `mq-sync-server --db PATH [--listen 127.0.0.1:8787] [--invite CODE] [--open]
 //! [--new-generation] [--trust-proxy] [--public-host HOST] [--identity FILE]
-//! [--mail FILE] [--reports FILE] [--escrow] [--quota-mib N] [--clients-per-address N]
+//! [--mail FILE] [--reports FILE] [--deck FILE] [--escrow] [--quota-mib N] [--clients-per-address N]
 //! [--mail-gap-ms MS]`, or `mq-sync-server rekey --db PATH --identity FILE --to FILE`
 //!
 //! `--reports`: take error and crash reports at `POST /v1/reports` into
 //! their own database (plans/error-reports.md 7). Without it the route is
 //! absent; a file that does not open leaves it absent and sync running.
+//!
+//! `--deck`: answer a title's facts for the loading deck at
+//! `GET /v1/deck/{id}`, built from Wikidata and TVmaze and kept per title in
+//! their own database (plans/loading-deck-build.md 4); absent without it, as
+//! `--reports`.
 //!
 //! `--trust-proxy`: behind a reverse proxy (needed for TLS), rate limits go
 //! by the client address the proxy appends to `X-Forwarded-For`.
@@ -81,6 +86,7 @@ async fn main() {
                     "--identity" => identity = Some(PathBuf::from(value)),
                     "--mail" => mail = Some(PathBuf::from(value)),
                     "--reports" => config.reports = Some(PathBuf::from(value)),
+                    "--deck" => config.deck = Some(PathBuf::from(value)),
                     "--quota-mib" => {
                         let mib: u64 = value.parse().unwrap_or_else(|_| usage(&flag));
                         config.quota_bytes = match mib.checked_mul(1 << 20) {
@@ -192,6 +198,6 @@ fn refuse(why: &str) -> ! {
 
 fn usage(flag: &str) -> ! {
     refuse(&format!(
-        "bad argument {flag}; usage: mq-sync-server --db PATH [--listen ADDR] [--invite CODE] [--open] [--new-generation] [--trust-proxy] [--public-host HOST] [--identity FILE] [--mail FILE] [--reports FILE] [--escrow] [--quota-mib N]"
+        "bad argument {flag}; usage: mq-sync-server --db PATH [--listen ADDR] [--invite CODE] [--open] [--new-generation] [--trust-proxy] [--public-host HOST] [--identity FILE] [--mail FILE] [--reports FILE] [--deck FILE] [--escrow] [--quota-mib N]"
     ));
 }
