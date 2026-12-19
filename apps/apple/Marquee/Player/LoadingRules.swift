@@ -231,3 +231,16 @@ enum DeckRules {
         return map.route && trail.count > 1 ? trail : []
     }
 }
+
+/// Sizes on the loading deck: the mock's TV numbers on the 1920 by 1080 canvas, scaled by `k` on the Mac and the iPad
+/// (tvOS draws them as they are), or the phone's own (design/loading-ideas/deck.html, the web's player.css).
+struct DeckSizes {
+    let phone: Bool
+    /// The TV canvas's scale (`LoadingRules.scale`).
+    let k: CGFloat
+
+    func px(_ tv: CGFloat, _ phone: CGFloat) -> CGFloat { self.phone ? phone : tv * k }
+
+    /// A text size: `px`, never under the caption size, so a small window or an iPad held upright stays readable.
+    func text(_ tv: CGFloat, _ phone: CGFloat) -> CGFloat { max(px(tv, phone), Theme.type.caption) }
+}
