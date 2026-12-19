@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -226,6 +227,9 @@ class PhoneVersionsPanelTest {
         assertEquals(root().bottom, sheet.bottom, 1f)
         assertEquals(root().width, sheet.width, 1f)
         assertEquals(root().height / 2, sheet.height, 2f)
+        // The foot is pinned to the sheet's bottom, only the rows scroll: Show them is in sight at once.
+        val show = compose.onNodeWithText("Show them").fetchSemanticsNode().boundsInRoot
+        assertTrue(show.top >= sheet.top && show.bottom <= sheet.bottom + 1, "Show them $show is out of $sheet")
         // The filters wrap: the last chip whole inside the sheet, with no scrolling.
         val direct = compose.onNodeWithContentDescription("Direct links", substring = true).fetchSemanticsNode()
         assertTrue(direct.boundsInRoot.right <= sheet.right, "Direct links ${direct.boundsInRoot} is cut at $sheet")

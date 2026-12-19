@@ -46,10 +46,10 @@ import app.marquee.core.views.VersionsView
 import app.marquee.core.views.ViewStatus
 import app.marquee.core.watchesAfterNone
 import app.marquee.design.Form
-import app.marquee.player.CoveredWhile
 import app.marquee.player.DEFAULT_POSITION
 import app.marquee.player.DeviceWatch
 import app.marquee.player.LargerUntilLeft
+import app.marquee.player.PanelOverPlayer
 import app.marquee.player.PlaybackController
 import app.marquee.player.PlaybackController.Stage
 import app.marquee.player.PlayerHost
@@ -522,7 +522,6 @@ fun PlayerScreen(
     // player opens it over the paused film, which covers it as a page would; a version chosen there plays in this
     // player's place.
     var panel by rememberSaveable { mutableStateOf(false) }
-    CoveredWhile(controller, panel)
     // Show them in the panel lasts until the player leaves (2.4.5).
     LargerUntilLeft(app.versions.view(playKey(route)))
     val window = rememberPlayerWindow(controller, phone = form == Form.Phone)
@@ -602,8 +601,7 @@ fun PlayerScreen(
                 versionsOpen = panel,
             )
         }
-        // Never inside the small picture-in-picture window.
-        if (panel && !window.inPip) {
+        PanelOverPlayer(controller, panel, window.inPip) {
             BackHandler { panel = false }
             val key = playKey(route)
             val heading =

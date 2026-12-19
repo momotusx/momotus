@@ -124,27 +124,56 @@ data class FilterChoice(
     val live: Boolean = true,
 )
 
-/** Every version the panel lists, in the list's order (the core's sections, then the groups and plugins). */
+/**
+ * Every version the panel lists, in the list's order: the core's sections and groups, the plugins' rows, then the
+ * Archive's, so every version the size filter counts can show once Show them is pressed.
+ */
 fun panelRows(snapshot: VersionsSnapshot?): List<VersionRow> =
-    VersionsCopy.sections(snapshot, snapshot?.rows.orEmpty()).flatMap { it.rows }.distinctBy { it.key }
+    (
+        VersionsCopy.sections(snapshot, snapshot?.rows.orEmpty()).flatMap { it.rows } +
+            snapshot?.archive?.rows.orEmpty()
+    ).distinctBy { it.key }
 
-/** The versions under [filter]: Other holds every row no quality section of the core holds. */
+/** The versions under [filter]: each quality its rows by [rowQuality], Direct links every direct one. */
 fun panelRows(
     snapshot: VersionsSnapshot?,
     filter: PanelFilter,
 ): List<VersionRow> {
-    val sections = VersionsCopy.sections(snapshot, snapshot?.rows.orEmpty())
-    val named = PanelFilter.entries.mapNotNull { it.quality }.filter { it != SectionQuality.Other }
-    val rows =
-        when (filter) {
-            PanelFilter.All, PanelFilter.Direct -> sections.flatMap { it.rows }
-            PanelFilter.Other -> sections.filter { s -> named.none { s.id == sectionId(it) } }.flatMap { it.rows }
-            else -> sections.filter { it.id == sectionId(filter.quality!!) }.flatMap { it.rows }
-        }.distinctBy { it.key }
-    return if (filter == PanelFilter.Direct) rows.filter { it.kind == SourceKind.Direct } else rows
+    val rows = panelRows(snapshot)
+    val core =
+        snapshot
+            ?.sections
+            .orEmpty()
+            .flatMap { s -> s.keys.map { it to s.quality } }
+            .toMap()
+    return when (filter) {
+        PanelFilter.All -> rows
+        PanelFilter.Direct -> rows.filter { it.kind == SourceKind.Direct }
+        else -> rows.filter { rowQuality(it, core) == filter.quality }
+    }
 }
 
-private fun sectionId(quality: SectionQuality) = "section:${quality.wire}"
+/**
+ * A row's quality section (2.3.3): the core's section holding it, else its quality word split as the core splits it
+ * (4K; 1440p and 1080p; 720p and SD; the rest), so plugin and Archive rows count where the size filter counts them.
+ * ponytail: the core is to carry `section` on every row; read that here once the DTO has it.
+ */
+fun rowQuality(
+    row: VersionRow,
+    core: Map<String, SectionQuality> = emptyMap(),
+): SectionQuality =
+    core[row.key]?.takeIf { it in PanelFilter.entries.mapNotNull { f -> f.quality } } ?: qualityOf(row.quality)
+
+/** The core's split of a quality word. */
+fun qualityOf(quality: String): SectionQuality {
+    val q = quality.lowercase()
+    return when {
+        "4k" in q || "2160" in q -> SectionQuality.Uhd
+        "1440" in q || "1080" in q -> SectionQuality.Fhd
+        "720" in q || "sd" in q || "576" in q || "480" in q || "360" in q -> SectionQuality.Hd
+        else -> SectionQuality.Other
+    }
+}
 
 /** How many versions the size filter left out of [filter] (2.4.4); the quality counts never hold Direct's. */
 fun hiddenIn(
@@ -296,6 +325,7 @@ fun VersionsPanel(
                             Marquee.safe.side
                         },
                     top = if (tv) 28.dp else 12.dp,
+                    bottom = if (tv) 28.dp else 12.dp,
                 ),
             verticalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 8.dp),
         ) {
@@ -331,11 +361,12 @@ fun VersionsPanel(
                         if (entry) Modifier.focusRequester(first) else Modifier,
                     )
                 }
-                if (emptied != null) {
-                    item(key = "emptied") { Foot(emptied, StreamChoiceCopy.LARGER_SHOW) { versions?.showLarger() } }
-                } else if (foot != null) {
-                    item(key = "larger") { Foot(foot.line, foot.button) { versions?.showLarger(!foot.hide) } }
-                }
+            }
+            // The foot is pinned to the panel's bottom, only the rows scroll: Show them is never below the fold.
+            if (emptied != null) {
+                Foot(emptied, StreamChoiceCopy.LARGER_SHOW) { versions?.showLarger() }
+            } else if (foot != null) {
+                Foot(foot.line, foot.button) { versions?.showLarger(!foot.hide) }
             }
         }
     }
@@ -363,18 +394,22 @@ fun LargerUntilLeft(versions: VersionsView?) {
 }
 
 /**
- * The player screen's page over the film: while [covered] (the versions panel open) nothing plays it, not the media
- * session's Play, and picture in picture never starts; as the player leaves it is covered for good.
+ * The versions panel over the player screen's film ([panel], drawn while [open]): while open nothing plays the film,
+ * not the media session's Play, and it is never drawn inside the small picture-in-picture window; as the player
+ * leaves the film is covered for good.
  */
 @Composable
-fun CoveredWhile(
+fun PanelOverPlayer(
     controller: PlaybackController,
-    covered: Boolean,
+    open: Boolean,
+    inPip: Boolean,
+    panel: @Composable () -> Unit,
 ) {
-    DisposableEffect(controller, covered) {
-        controller.covered = covered
+    DisposableEffect(controller, open) {
+        controller.covered = open
         onDispose { controller.covered = true }
     }
+    if (open && !inPip) panel()
 }
 
 /** The filter chips (2.3.3): a divider before Direct links, each with its count; OK switches. */

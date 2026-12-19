@@ -13,6 +13,7 @@ import app.marquee.core.model.ReasonLine
 import app.marquee.core.model.SectionQuality
 import app.marquee.core.model.SourceClass
 import app.marquee.core.model.SourceKind
+import app.marquee.core.model.SourceRows
 import app.marquee.core.model.Speed
 import app.marquee.core.model.VersionRow
 import app.marquee.core.model.VersionSection
@@ -101,6 +102,24 @@ class VersionsPanelTest {
                 it.label
             },
         )
+    }
+
+    @Test
+    fun `plugin and Archive rows count under their own quality, as the size filter counts them`() {
+        val s =
+            snapshot().copy(
+                plugins = SourceRows(listOf(row("p1", "2160p")), pending = false),
+                archive = SourceRows(listOf(row("a1", "480p")), pending = false),
+            )
+        assertEquals(listOf("u1", "p1"), panelRows(s, PanelFilter.Uhd).map { it.key })
+        assertEquals(listOf("a1"), panelRows(s, PanelFilter.Hd).map { it.key })
+        assertEquals(listOf("o1"), panelRows(s, PanelFilter.Other).map { it.key })
+        assertEquals(6, panelRows(s, PanelFilter.All).size)
+        assertEquals(
+            listOf(SectionQuality.Uhd, SectionQuality.Fhd, SectionQuality.Fhd, SectionQuality.Hd, SectionQuality.Hd),
+            listOf("4K", "1440p", "1080p", "720p", "SD").map(::qualityOf),
+        )
+        assertEquals(SectionQuality.Other, qualityOf("WEB-DL"))
     }
 
     @Test
