@@ -64,6 +64,19 @@ private let fourKHidden = PanelFixtures.fourKHidden
     #expect(panel.contains("dimmed: Set(chips.indices.filter { chips[$0].dimmed })"))
 }
 
+/// Short of room a row drops Best pick before its quality, never the reverse (seen in the upright shot), then its
+/// last badge in turn.
+@Test func aNarrowRowKeepsItsQualityOverBestPick() {
+    typealias B = VersionWords.Badge
+    let pick = B(text: "Best pick", look: .plain), q = B(text: "1080p", look: .filled), hdr = B(text: "HDR", look: .outlined)
+    #expect(StreamChoice.words.page.bestPick == "Best pick")
+    #expect(Rules.badgeChoices([pick, q, hdr]) == [[pick, q, hdr], [q, hdr], [q]])
+    #expect(Rules.badgeChoices([q, hdr]) == [[q, hdr], [q]])
+    #expect(Rules.badgeChoices([pick, q]) == [[pick, q], [q]])
+    #expect(Rules.badgeChoices([pick]) == [[pick]])
+    #expect(Rules.badgeChoices([]) == [[]])
+}
+
 @Test func aRowTheSectionsDoNotListSortsByItsQuality() throws {
     let s = try snapshot()
     let plugin = try JSONDecoder().decode(VersionRow.self, from: Data(row("p", "4K").utf8))
@@ -193,7 +206,7 @@ private let fourKHidden = PanelFixtures.fourKHidden
     #expect(panel.contains("FlowRow(spacing: 8, middle: true) { chipButtons }"))
     #expect(panel.contains("if !sheet { Text(words.page.playing).fontWeight(.semibold) }"))
     // A row's badges drop whole from the last, never cut to "..." (seen in the shots).
-    #expect(panel.contains("BadgeRow(badges: Array(badges.prefix(n))).fixedSize()"))
+    #expect(panel.contains("ForEach(Array(Rules.badgeChoices(badges).enumerated()), id: \\.offset) { _, choice in\n                BadgeRow(badges: choice).fixedSize()"))
     let c = Rules.sheetColumns
     #expect(390 - 2 * 18 - 2 * 8 - 4 * 8 - (c.sharedBy + c.starts + c.size + c.playing) >= 70)
 }

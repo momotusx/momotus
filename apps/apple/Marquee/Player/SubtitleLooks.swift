@@ -138,6 +138,8 @@ enum SubtitleLooks {
         spec(look).share * 3.6 / 100 * stillHeight
     }
 
+    /// The preview's sizes, tried largest first until the sample fits its tile on one line.
+    static let previewSteps: [CGFloat] = [1, 0.85, 0.7, 0.55, 0.4]
     /// The preview's line sits this share of the still's height over its foot.
     static let previewFoot: CGFloat = 0.1
 
