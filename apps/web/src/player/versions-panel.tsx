@@ -81,7 +81,7 @@ export function VersionsPanel(props: { snap: VersionsSnapshot | null; playing: s
   };
 
   const at = (sel: string) => box.querySelector<HTMLElement>(sel);
-  const stops = (sel: string) => [...box.querySelectorAll<HTMLElement>(sel)].filter((el) => el.offsetWidth > 0);
+  const stops = (sel: string) => [...box.querySelectorAll<HTMLElement>(sel)].filter((el) => !(el as HTMLButtonElement).disabled && el.offsetWidth > 0);
   // Opens on the playing row, else the first, else the chosen filter.
   const entry = () => at(".vprow.playing") ?? at(".vprow") ?? at('.vpf [aria-pressed="true"]');
   onMount(() => queueMicrotask(() => entry()?.focus({ preventScroll: false })));
@@ -144,7 +144,7 @@ export function VersionsPanel(props: { snap: VersionsSnapshot | null; playing: s
                 <Show when={c.id === "direct"}>
                   <span class="vpdiv" aria-hidden="true" />
                 </Show>
-                <button class="chip3" aria-pressed={filter() === c.id} aria-label={c.a11y} data-f={`vpf:${c.id}`} onClick={() => setChosen(c.id)}>
+                <button class="chip3" aria-pressed={filter() === c.id} aria-label={c.a11y} disabled={c.dim} data-f={`vpf:${c.id}`} onClick={() => setChosen(c.id)}>
                   {c.label}
                   <span class="n num">{c.count.toLocaleString("en-US")}</span>
                 </button>

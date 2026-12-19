@@ -230,7 +230,8 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="tv"] .smenu { --focus-ring: 0px; }
 [data-form="tv"] .smenu :is(.smrow, .smf, .stb, .sub-step, .sub-val, .qb):focus { --text: var(--on-primary); --muted: rgba(0, 0, 0, .64); background: var(--primary); color: var(--on-primary); box-shadow: var(--lift-focus-edge); }
 [data-form="tv"] .smenu .smrow:focus .smb:is(.fit, .source, .time) { background: rgba(0, 0, 0, .1); color: var(--on-primary); }
-[data-form="tv"] .smenu .smrow:focus .smb.match { background: #000; color: #fff; }
+/* The white badge stays white in the white focus fill, outlined inside so it still reads as a badge (2.2.8). */
+[data-form="tv"] .smenu .smrow:focus .smb.match { box-shadow: inset 0 0 0 calc(3 * var(--u)) #000; }
 [data-form="tv"] .smenu .smsearch:focus-within { background: var(--primary); --text: var(--on-primary); --muted: rgba(0, 0, 0, .64); box-shadow: var(--lift-focus-edge); }
 @media (hover: hover) {
   [data-form="desktop"] .smenu :is(.smrow, .smf, .stb:not(:disabled), .qb, .sub-step):hover { background-color: rgba(255, 255, 255, .14); }
@@ -283,6 +284,8 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 .vpf { display: flex; flex: none; align-items: center; gap: calc(10 * var(--u)); overflow-x: auto; padding: calc(4 * var(--u)) 0; scrollbar-width: none; }
 .vpf .chip3 { font-size: calc(25 * var(--u)); height: calc(54 * var(--u)); padding: 0 calc(20 * var(--u)); }
 .vpf .chip3 .n { margin-left: calc(4 * var(--u)); color: var(--muted); font-weight: 500; }
+/* A quality with nothing to list: in its place, dimmed, never focused (2.3.3). */
+.vpf .chip3:disabled { opacity: .4; }
 .vpdiv { flex: none; width: 1px; height: calc(36 * var(--u)); margin: 0 calc(6 * var(--u)); background: rgba(255, 255, 255, .25); }
 .vpstatus { min-height: calc(24 * var(--u)); margin: calc(6 * var(--u)) 0; color: var(--muted); font-size: calc(22 * var(--u)); }
 .vpcols, .vprow { display: grid; grid-template-columns: calc(290 * var(--u)) calc(160 * var(--u)) minmax(0, 1fr) calc(150 * var(--u)) calc(170 * var(--u)); align-items: center;
@@ -313,7 +316,7 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 [data-form="tv"] .vpanel .vprow:focus .vbd { border-color: rgba(0, 0, 0, .35); }
 [data-form="tv"] .vpanel .vprow:focus .tagb { border-color: rgba(0, 0, 0, .5); }
 @media (hover: hover) {
-  [data-form="desktop"] .vpanel :is(.vprow, .chip3, .qb):hover { background-color: rgba(255, 255, 255, .14); }
+  [data-form="desktop"] .vpanel :is(.vprow, .chip3:not(:disabled), .qb):hover { background-color: rgba(255, 255, 255, .14); }
 }
 [data-form="phone"] .vpanel { --u: .5px; width: min(640px, 100%); padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 0 16px; }
 [data-form="phone"] .vprow { min-height: 48px; font-size: 13px; }
@@ -530,8 +533,8 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 .cues { position: absolute; left: 12px; right: 12px; z-index: 1; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
 /* A line in its look: player/cues.css, shared with Settings' previews. */
 .cues.small .cue { font-size: calc(var(--cue-size) * .85); }
-/* Large's soft dark floor over the screen's foot while a line shows (the design page's A6). */
-.cue-floor { position: absolute; left: 0; right: 0; bottom: 0; height: 38%; z-index: 1; pointer-events: none; background: linear-gradient(to top, rgba(0, 0, 0, .62), rgba(0, 0, 0, .38) 45%, transparent); }
+/* Large's soft dark floor over the screen's foot while a line shows (the design page's A6), under the lines. */
+.cue-floor { position: absolute; left: 0; right: 0; bottom: 0; height: 38%; z-index: 0; pointer-events: none; background: linear-gradient(to top, rgba(0, 0, 0, .62), rgba(0, 0, 0, .38) 45%, transparent); }
 /* The second subtitle line (plans/dual-subtitles.md 4): 85% of the first, over it, 0.25 em apart; One box keeps
  * both in one box with the caption background behind both and the gap; Split hangs it from the top at full size. */
 .cue.cue2 { font-size: calc(var(--cue-size) * .85); }

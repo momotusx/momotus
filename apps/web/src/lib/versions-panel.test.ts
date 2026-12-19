@@ -27,18 +27,21 @@ test("2.3: every row once, in the core's order, plugins after", () => {
   expect(panelRows(snap({ recommended: row("z") })).map((r) => r.key)).toEqual(["z", "a", "b", "c", "d", "p"]);
 });
 
-test("2.3.3: filters with counts, Direct links only when there are any, empty qualities left out", () => {
+test("2.3.3: All and the four qualities always, Direct links only when there are any; an empty quality dimmed", () => {
   const f = panelFilters(snap());
-  expect(f.map((x) => [x.label, x.count])).toEqual([
-    ["All", 5],
-    ["4K", 1],
-    ["1080p", 2],
-    ["720p and below", 1],
-    ["Direct links", 1],
+  expect(f.map((x) => [x.label, x.count, x.dim])).toEqual([
+    ["All", 5, false],
+    ["4K", 1, false],
+    ["1080p", 2, false],
+    ["720p and below", 1, false],
+    ["Other", 0, true],
+    ["Direct links", 1, false],
   ]);
   expect(f[2]?.a11y).toBe("1080p, 2 versions");
   const noDirect = snap({ rows: [row("a", { quality: "4K" }), row("b")], plugins: { rows: [], pending: false } });
   expect(panelFilters(noDirect).map((x) => x.id)).not.toContain("direct");
+  // A quality the size filter emptied is not dimmed: it opens on its emptied line.
+  expect(panelFilters(snap({ largerHidden: hidden({ byQuality: { uhd: 0, fhd: 0, hd: 0, other: 2 } }) })).find((x) => x.id === "other")?.dim).toBe(false);
 });
 
 test("2.3.3: opens on the playing quality, else All", () => {
@@ -54,8 +57,11 @@ test("2.3.3: opens on the playing quality, else All", () => {
 
 test("2.3.6: a quality the size filter emptied keeps its filter and says why", () => {
   const s = snap({ rows: [row("b"), row("c")], sections: [{ quality: "fhd", keys: ["b", "c"] }], recommended: null, plugins: { rows: [], pending: false }, largerHidden: hidden() });
-  expect(panelFilters(s).map((x) => x.id)).toEqual(["all", "uhd", "fhd"]);
+  expect(panelFilters(s).map((x) => [x.id, x.dim])).toEqual([["all", false], ["uhd", false], ["fhd", false], ["hd", true], ["other", true]]);
   expect(emptiedLine(s, "uhd")).toBe("All 3 4K versions are over 10 GB");
+  // Mid-sentence words: lower case, and one direct link per version.
+  expect(emptiedLine(snap({ ...s, largerHidden: hidden({ count: 2, byQuality: { uhd: 0, fhd: 0, hd: 0, other: 2 } }) }), "other")).toBe("All 2 other versions are over 10 GB");
+  expect(emptiedLine(snap({ ...s, largerHidden: hidden({ direct: 3 }) }), "direct")).toBe("All 3 direct link versions are over 10 GB");
   expect(emptiedLine(snap({ largerHidden: hidden({ count: 1, byQuality: { uhd: 1, fhd: 0, hd: 0, other: 0 } }), rows: [row("c")], sections: [] }), "uhd")).toBe("The 4K version is over 10 GB");
   expect(emptiedLine(s, "fhd")).toBeNull();
   expect(emptiedLine(snap(), "uhd")).toBeNull();

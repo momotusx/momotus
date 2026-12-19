@@ -201,3 +201,7 @@ export function wrapMarkup(markup: string, limit: number | null): string {
   for (const b of breaksIn(text, limit)) out[at[b] as number] = "\n";
   return out.join("");
 }
+
+/** The picture's height in the page's px before the player first measures it: a 16:9 picture contained in the window
+ * (`w` by `h` CSS px), on a canvas scaled by `k` (TV and desktop), so the first frame's lines are sized as the rest. */
+export const firstPicture = (w: number, h: number, k: number) => Math.min(h, (w * 9) / 16) / (k || 1);
