@@ -229,7 +229,13 @@ pub(crate) struct Rotation {
 }
 
 fn key(card: &DeckCard) -> (String, String) {
-    (card.kind.clone(), card.eyebrow.clone())
+    // The episode card's eyebrow gains "of 7" when the series' facts come: still the one card.
+    let eyebrow = if card.kind == "episode" {
+        ""
+    } else {
+        &card.eyebrow
+    };
+    (card.kind.clone(), eyebrow.to_owned())
 }
 
 impl Rotation {
@@ -334,6 +340,22 @@ mod tests {
                 ("episode".to_owned(), 0, true)
             ]
         );
+    }
+
+    #[test]
+    fn the_episode_card_with_its_count_is_still_the_one_shown() {
+        let mut r = Rotation::default();
+        let mut episode = card("episode");
+        episode.eyebrow = "Season 1, episode 1".into();
+        assert_eq!(
+            shown(&mut r, &[episode.clone(), card("crew")], true, 1),
+            [("episode".to_owned(), 0, false)]
+        );
+        // The series' facts came: the eyebrow gains the season's count.
+        episode.eyebrow = "Season 1, episode 1 of 7".into();
+        let views = shown(&mut r, &[episode, card("crew")], true, 2);
+        let want = [("crew", 1, false), ("episode", 0, true)];
+        assert_eq!(views, want.map(|(k, i, h)| (k.to_owned(), i, h)));
     }
 
     #[test]

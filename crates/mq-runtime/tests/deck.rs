@@ -222,6 +222,10 @@ fn sources(host: &str, hang: usize, ok: bool) -> Vec<ParsedStream> {
         streams.push(json!({"name": "Live", "url": format!("{host}/ok.mkv"),
                             "behaviorHints": {"filename": "Film.1982.1080p.BluRay.x264.mkv"}}));
     }
+    parsed(streams)
+}
+
+fn parsed(streams: Vec<serde_json::Value>) -> Vec<ParsedStream> {
     let body = json!({ "streams": streams }).to_string();
     let addon_url = url::Url::parse(LOCAL_ADDON).unwrap();
     decode_streams(body.as_bytes())
@@ -564,5 +568,29 @@ async fn no_deck_after_a_reopen() {
     }
     view.fail_over(Some(first.attempt), Some("timeout"), None, "Source error");
     assert!(view.snapshot().reopened);
+    never_a_deck(&view, 10).await;
+}
+
+#[tokio::test]
+async fn no_deck_after_a_short_play_fails_over() {
+    let (core, host) = core().await;
+    hand_cards(&core);
+    // Two live versions: the second takes over when the first fails early.
+    let two = parsed(
+        ["ok.mkv", "ok.mkv?2"]
+            .map(|path| {
+                json!({"name": path, "url": format!("{host}/{path}"),
+                               "behaviorHints": {"filename": "Film.1982.1080p.BluRay.x264.mkv"}})
+            })
+            .into(),
+    );
+    let view = PlaybackView::open(&core, two, film("tt9000014"));
+    let first = until(&view, 5, "ready", |s| s.phase == PlaybackPhase::Ready).await;
+    // Played on for a second, well under the 30 s that count as progress.
+    view.report_progress(0, 5_400_000, false);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    view.report_progress(1200, 5_400_000, false);
+    view.fail_over(Some(first.attempt), Some("decode"), None, "Source error");
+    until(&view, 5, "the next version", |s| s.attempt != first.attempt).await;
     never_a_deck(&view, 10).await;
 }

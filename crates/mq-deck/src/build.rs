@@ -60,6 +60,9 @@ pub fn user_agent() -> String {
     )
 }
 
+/// The highest season number counted (seasons named by year reach about 2100).
+const MAX_SEASON: u32 = 2200;
+
 /// What one requested entity may weigh. Blade Runner's own entity (claims,
 /// en and mul labels, sitelinks) measured 235 KB on 2026-12-19, the largest
 /// of Ridley Scott's films 268 KB; this is about twice that, and a batch may
@@ -1369,7 +1372,8 @@ impl Build<'_> {
             ..Default::default()
         };
         for e in &episodes {
-            if e.season == 0 {
+            // A season numbered by year (2019) is real; past that it is bad data, not a list to allocate.
+            if e.season == 0 || e.season > MAX_SEASON {
                 continue;
             }
             let at = e.season as usize - 1;
