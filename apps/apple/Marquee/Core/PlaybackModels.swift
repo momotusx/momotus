@@ -293,8 +293,97 @@ struct PlaybackSnapshot: Decodable, Hashable, Sendable {
     /// When the start budget ends, epoch ms, while a first play is still opening; read only then
     /// (plans/apple-second-engine.md 2.3). Nil otherwise and from an older core.
     let startBudgetEndsAt: Int64?
+    /// The loading deck's card on screen (plans/loading-deck-build.md): set 8 s into a start, rotated by the
+    /// core; nil before, once the first frame plays, in a zap, during `reopened`, and from an older core.
+    let deck: DeckView?
 
     var notes: [SubtitleNote] { subtitleNotes ?? [] }
+}
+
+/// The loading deck's card on screen, its place in this start's order, and whether every card has been shown
+/// (it stays, the time bar hides).
+struct DeckView: Decodable, Hashable, Sendable {
+    let card: DeckCard
+    let index: Int
+    let count: Int
+    let hold: Bool
+}
+
+/// One card, drawn section by section in this order; `layout` is "stack", "split" (list, facts or map in a right
+/// column) or "cover" (the book cover box on the right), a string so a newer core's value still decodes.
+struct DeckCard: Decodable, Hashable, Sendable {
+    let kind: String
+    let layout: String
+    let eyebrow: String
+    let title: String?
+    /// `title` is a person's name, drawn larger.
+    let big: Bool
+    let body: String?
+    /// Lines of text, each a run of spans; a strong span is drawn bold.
+    let lines: [[DeckSpan]]
+    let chips: [String]
+    let list: DeckList?
+    let scores: [DeckScore]
+    let facts: [DeckFact]
+    let strip: DeckStrip?
+    let cover: DeckCover?
+    let map: DeckMap?
+    let dwellMs: Int
+}
+
+struct DeckSpan: Decodable, Hashable, Sendable {
+    let text: String
+    let strong: Bool
+}
+
+struct DeckList: Decodable, Hashable, Sendable {
+    let heading: String
+    let rows: [DeckRow]
+}
+
+struct DeckRow: Decodable, Hashable, Sendable {
+    let text: String
+    let value: String
+}
+
+struct DeckScore: Decodable, Hashable, Sendable {
+    let value: String
+    let source: String
+    let note: String?
+}
+
+struct DeckFact: Decodable, Hashable, Sendable {
+    let label: String
+    let value: String
+}
+
+struct DeckStrip: Decodable, Hashable, Sendable {
+    let index: Int
+    let count: Int
+}
+
+struct DeckCover: Decodable, Hashable, Sendable {
+    let title: String
+    let author: String?
+}
+
+/// A map in the card's own units (Mercator, the world 2048 wide): the view box, land rings as flat x, y pairs, the
+/// points; `route` draws a dashed line through the points that are not `main`, in order.
+struct DeckMap: Decodable, Hashable, Sendable {
+    let x: Int
+    let y: Int
+    let w: Int
+    let h: Int
+    let land: [[Int]]
+    let points: [DeckPoint]
+    let route: Bool
+}
+
+struct DeckPoint: Decodable, Hashable, Sendable {
+    let x: Int
+    let y: Int
+    let label: String?
+    let main: Bool
 }
 
 /// One start of the playback, from the first source it tries to `ready`.

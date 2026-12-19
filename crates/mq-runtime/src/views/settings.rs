@@ -48,6 +48,9 @@ pub struct Prefs {
     pub second_on_pause: bool,
     /// Start the next episode when one ends.
     pub autoplay_next: bool,
+    /// Fact cards while a title starts (plans/loading-deck-build.md): off
+    /// means no deck and no request to the relay for its facts.
+    pub deck_while_loading: bool,
     /// Which addon catalogs Home shows, and in what order.
     pub home_rows: HomeRows,
     /// The default addons list version this profile was last offered
@@ -169,6 +172,7 @@ impl Default for Prefs {
             subtitle_layout: SubtitleLayout::default(),
             second_on_pause: false,
             autoplay_next: true,
+            deck_while_loading: true,
             home_rows: HomeRows::default(),
             defaults_seen: 0,
             learned: crate::learn::LearnedByClass::default(),

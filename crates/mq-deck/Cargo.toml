@@ -1,0 +1,24 @@
+[package]
+name = "mq-deck"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The loading deck (plans/loading-deck-build.md): a title's facts, built by the
+# relay from Wikidata and TVmaze (feature `fetch`), and the cards the core
+# makes of them. Relay and core share it, so the two never disagree on a field.
+[features]
+ts = ["dep:ts-rs"]
+fetch = ["dep:mq-http", "dep:tokio", "dep:url"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ts-rs = { version = "12", optional = true, features = ["serde-compat"] }
+mq-http = { path = "../mq-http", optional = true }
+tokio = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

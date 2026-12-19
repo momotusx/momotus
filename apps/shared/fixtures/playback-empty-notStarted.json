@@ -15,6 +15,7 @@
   "bingeGroup": null,
   "chooseAnother": false,
   "container": null,
+  "deck": null,
   "empty": "notStarted",
   "engine": null,
   "filename": null,
