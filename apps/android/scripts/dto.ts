@@ -169,12 +169,23 @@ const DEFAULTED = new Map([
   ["PlaybackSnapshot.container", "null"],
   ["PlaybackSnapshot.audio", "emptyList()"],
   ["PlaybackSnapshot.engine", "null"],
+  // The loading deck (plans/loading-deck-build.md): an older core shows none, and asks for no facts.
+  ["PlaybackSnapshot.deck", "null"],
+  ["Prefs.deckWhileLoading", "true"],
   // Incognito (plans/batch-10-incognito.md 2.8): an older core never reports an unread end.
   ["ProfilesSnapshot.incognitoEnded", "false"],
   // First run's profile step (plans/first-screens.md 4.2): absent reads as answered, so an older core never shows the form.
   ["ProfilesSnapshot.profileStepDone", "true"],
 ]);
 const INT = new Set([
+  // The loading deck (plans/loading-deck-build.md): a card's place and time, its map's box and outlines.
+  "index",
+  "dwellMs",
+  "x",
+  "y",
+  "w",
+  "h",
+  "land",
   // Tile.rank: a Top 10 tile's place, 1 to 10.
   "rank",
   "overCount",

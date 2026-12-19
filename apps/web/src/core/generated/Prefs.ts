@@ -50,6 +50,11 @@ secondOnPause: boolean,
  */
 autoplayNext: boolean, 
 /**
+ * Fact cards while a title starts (plans/loading-deck-build.md): off
+ * means no deck and no request to the relay for its facts.
+ */
+deckWhileLoading: boolean, 
+/**
  * Which addon catalogs Home shows, and in what order.
  */
 homeRows: HomeRows, 

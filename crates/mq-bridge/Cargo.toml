@@ -23,6 +23,7 @@ mq-rt = { path = "../mq-rt" }
 mq-http = { path = "../mq-http" }
 mq-library = { path = "../mq-library" }
 mq-runtime = { path = "../mq-runtime" }
+mq-deck = { path = "../mq-deck" }
 mq-streams = { path = "../mq-streams" }
 mq-sync = { path = "../mq-sync" }
 futures-util = "0.3"

@@ -629,6 +629,8 @@ struct Prefs: Decodable, Hashable, Sendable {
     let secondOnPause: Bool?
     /// Start the next episode when one ends.
     let autoplayNext: Bool
+    /// Fact cards while a title starts (plans/loading-deck-build.md); nil from an older core (read it as true).
+    let deckWhileLoading: Bool?
     /// The default addons version this profile was last offered.
     let defaultsSeen: Int
     /// What the picks taught, by screen class (plans/m13-stream-choice.md 3.9).

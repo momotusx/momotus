@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-ts = ["dep:ts-rs", "mq-streams/ts", "mq-sync/ts"]
+ts = ["dep:ts-rs", "mq-streams/ts", "mq-sync/ts", "mq-deck/ts"]
 # Built-in torrent engine (full builds; store builds play torrents only
 # through debrid).
 torrent = ["dep:mq-engine", "mq-server/torrent"]
@@ -58,6 +58,8 @@ tracing.workspace = true
 # Error and crash reports (plans/error-reports.md 6.1): the shape and scrubber,
 # and the `tracing` layer the hosts add beside their log layer.
 mq-reports = { path = "../mq-reports" }
+# The loading deck (plans/loading-deck-build.md): its facts, cards and rotation rules.
+mq-deck = { path = "../mq-deck" }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

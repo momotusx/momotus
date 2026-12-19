@@ -3365,6 +3365,7 @@ dependencies = [
  "futures-util",
  "hex",
  "hmac 0.13.0",
+ "mq-deck",
  "mq-http",
  "mq-library",
  "mq-relparse",
@@ -3425,6 +3426,18 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "url",
+]
+
+[[package]]
+name = "mq-deck"
+version = "0.1.0"
+dependencies = [
+ "mq-http",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ts-rs",
  "url",
 ]
 
@@ -3632,6 +3645,7 @@ dependencies = [
  "libc",
  "mq-addons",
  "mq-debrid",
+ "mq-deck",
  "mq-engine",
  "mq-http",
  "mq-import",

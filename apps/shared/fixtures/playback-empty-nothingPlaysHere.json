@@ -25,6 +25,7 @@
   "bingeGroup": null,
   "chooseAnother": false,
   "container": null,
+  "deck": null,
   "empty": "nothingPlaysHere",
   "engine": null,
   "filename": null,

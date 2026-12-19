@@ -218,6 +218,11 @@ pub struct PlaybackSnapshot {
     /// The second engine this version played on here before (`playedOn`),
     /// after the first refused it ("aether"): the app opens it there first.
     pub engine: Option<String>,
+    /// The loading deck's card on screen (plans/loading-deck-build.md): set
+    /// 8 s into a start, rotated by the core, null before, once the first
+    /// frame plays, in a zap, during `reopened`, for a kids profile and with
+    /// `deckWhileLoading` off. Apps draw it only while a start shows.
+    pub deck: Option<mq_deck::DeckView>,
 }
 
 /// One start of the playback, from the first source it tries to `ready`
@@ -763,6 +768,10 @@ struct State {
     /// A zap play (plans/zap.md 1.2): where it started, and whether it is
     /// still held (no progress, Trakt or stream memory) until it has played
     /// `zap::HOLD_MS`, counted across sources (`adopt` never resets it).
+    /// The loading deck's context (`deck_for`): the app's form and whether
+    /// its own autoplay opened this start (plans/loading-deck-build.md 5).
+    deck_form: mq_deck::DeckForm,
+    auto_next: bool,
     zap_at: Option<u64>,
     zap_held: bool,
     zap_played_ms: u64,
@@ -997,6 +1006,7 @@ impl State {
                 container: None,
                 audio: Vec::new(),
                 engine: None,
+                deck: None,
             },
             tried: candidates.iter().map(|c| c.key.clone()).collect(),
             first: candidates.clone(),
@@ -1032,6 +1042,8 @@ impl State {
             last: None,
             saved_at: None,
             dirty: false,
+            deck_form: mq_deck::DeckForm::Tv,
+            auto_next: false,
             zap_at: None,
             zap_held: false,
             zap_played_ms: 0,
@@ -1413,6 +1425,15 @@ impl PlaybackView {
         s.snapshot.engine = Some(engine.to_owned());
         self.snapshot.set(s.snapshot.clone());
         Ok(())
+    }
+
+    /// The loading deck's context, given right after the open: the app's
+    /// form (its trims and reading times) and whether the app's own
+    /// autoplay opened this start (only the episode card then).
+    pub fn deck_for(&self, form: mq_deck::DeckForm, auto_next: bool) {
+        let mut s = lock(&self.state);
+        s.deck_form = form;
+        s.auto_next = auto_next;
     }
 
     /// Tests: whether a swarm that falls short would be cut at its first

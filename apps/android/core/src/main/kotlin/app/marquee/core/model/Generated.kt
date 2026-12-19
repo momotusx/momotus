@@ -335,6 +335,143 @@ data class DebridTombstone(
     val generation: String,
 )
 
+@Serializable
+data class DeckCard(
+    /** `tech`, `ratio`, `genre`, `pilot`, `crew`, `music`, `where`, `page`, `career`, `first`, `reception`, `history`, `episode`, `series`. */
+    val kind: String,
+    val layout: DeckLayout,
+    /** The small line above ("Director of photography"). */
+    val eyebrow: String,
+    val title: String? = null,
+    /** `title` is a person's name, drawn larger. */
+    val big: Boolean,
+    val body: String? = null,
+    /** Lines of text, each a run of spans; a strong span is drawn bold. */
+    val lines: List<List<DeckSpan>> = emptyList(),
+    /** Award pills. */
+    val chips: List<String> = emptyList(),
+    val list: DeckList? = null,
+    val scores: List<DeckScore> = emptyList(),
+    val facts: List<DeckFact> = emptyList(),
+    val strip: DeckStrip? = null,
+    val cover: DeckCover? = null,
+    val map: DeckMap? = null,
+    /** How long it stays: 1.5 s plus 0.22 s a word of this form's text, 5 to 10 s. */
+    val dwellMs: Int,
+)
+
+@Serializable
+data class DeckCover(
+    val title: String,
+    val author: String? = null,
+)
+
+@Serializable
+data class DeckFact(
+    val label: String,
+    val value: String,
+)
+
+/** Where the deck is drawn. Desktop takes the TV layout scaled, so it gets TV's trims. */
+@Serializable(with = DeckForm.Serializer::class)
+enum class DeckForm(
+    val wire: String,
+) {
+    Tv("tv"),
+    Phone("phone"),
+    Desktop("desktop"),
+
+    /** A value from a newer core that this app does not know yet. */
+    Unknown(""),
+    ;
+
+    object Serializer : FallbackEnumSerializer<DeckForm>("DeckForm", DeckForm.entries, DeckForm::wire, Unknown)
+}
+
+@Serializable(with = DeckLayout.Serializer::class)
+enum class DeckLayout(
+    val wire: String,
+) {
+    Stack("stack"),
+    Split("split"),
+    Cover("cover"),
+
+    /** A value from a newer core that this app does not know yet. */
+    Unknown(""),
+    ;
+
+    object Serializer : FallbackEnumSerializer<DeckLayout>("DeckLayout", DeckLayout.entries, DeckLayout::wire, Unknown)
+}
+
+@Serializable
+data class DeckList(
+    val heading: String,
+    val rows: List<DeckRow> = emptyList(),
+)
+
+/** A map in the card's own units (Mercator, the world 2048 wide): the view box, land outlines cropped to it as flat `x, y, x, y, ...` rings, and the points. At most 4 KB as JSON. */
+@Serializable
+data class DeckMap(
+    val x: Int,
+    val y: Int,
+    val w: Int,
+    val h: Int,
+    val land: List<List<Int>> = emptyList(),
+    val points: List<DeckPoint> = emptyList(),
+    /** Draw a dashed line through the points that are not `main`, in order (the release order). */
+    val route: Boolean,
+)
+
+@Serializable
+data class DeckPoint(
+    val x: Int,
+    val y: Int,
+    val label: String? = null,
+    /** The filming place: a larger dot with a halo. */
+    val main: Boolean,
+)
+
+/** A list row: text on the left, a value (a year, a date) on the right. */
+@Serializable
+data class DeckRow(
+    val text: String,
+    val value: String,
+)
+
+@Serializable
+data class DeckScore(
+    /** "8.1/10", "89%". */
+    val value: String,
+    /** "IMDb", "Rotten Tomatoes, series". */
+    val source: String,
+    /** "132 reviews, as of January 2026". */
+    val note: String? = null,
+)
+
+@Serializable
+data class DeckSpan(
+    val text: String,
+    val strong: Boolean,
+)
+
+/** The season strip: one mark per episode, `index` (from 0) filled. */
+@Serializable
+data class DeckStrip(
+    val index: Int,
+    val count: Int,
+)
+
+/** The card on screen now, in `PlaybackSnapshot.deck` (null before 8 s and once the first frame shows). */
+@Serializable
+data class DeckView(
+    val card: DeckCard,
+    /** Its place in this start's order, from 0, and how many there are. */
+    val index: Int,
+    val count: Int,
+    /** Every card has been shown: this one stays, and the time bar hides. */
+    val hold: Boolean,
+)
+
 /** A default as the apps show it (`defaultAddons`). */
 @Serializable
 data class DefaultAddonInfo(
@@ -1396,6 +1533,8 @@ data class PlaybackSnapshot(
     val audio: List<String> = emptyList(),
     /** The second engine this version played on here before (`playedOn`), after the first refused it ("aether"): the app opens it there first. */
     val engine: String? = null,
+    /** The loading deck's card on screen (plans/loading-deck-build.md): set 8 s into a start, rotated by the core, null before, once the first frame plays, in a zap, during `reopened`, for a kids profile and with `deckWhileLoading` off. Apps draw it only while a start shows. */
+    val deck: DeckView? = null,
 )
 
 @Serializable
@@ -1485,6 +1624,8 @@ data class Prefs(
     val secondOnPause: Boolean = false,
     /** Start the next episode when one ends. */
     val autoplayNext: Boolean,
+    /** Fact cards while a title starts (plans/loading-deck-build.md): off means no deck and no request to the relay for its facts. */
+    val deckWhileLoading: Boolean = true,
     /** Which addon catalogs Home shows, and in what order. */
     val homeRows: HomeRows,
     /** The default addons list version this profile was last offered (`defaultAddons`): below the current one, Home offers the new ones once. */
