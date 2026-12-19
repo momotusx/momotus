@@ -3321,21 +3321,10 @@ fn a_pinned_version_and_the_binge_group_stay_over_the_cap() {
     assert_eq!(other_source.rows.len(), 2);
     let mut binged = big(3);
     binged["behaviorHints"] = json!({ "bingeGroup": "grp-4k" });
-    let binge = capped(vec![binged, fit], &[], Some("grp-4k"));
+    let binge = capped(vec![binged.clone(), fit.clone()], &[], Some("grp-4k"));
     assert_eq!(binge.rows.len(), 2, "the binge group");
-}
-
-/// One version is one key or one release identity, as the ranking folds them.
-#[test]
-fn versions_count_a_release_once_across_its_sources() {
-    let all = streams(
-        "t",
-        0,
-        json!({ "streams": [
-            seeded(1, "Movie.2020.2160p.BluRay.x265-BIG", 400, 14.0),
-            seeded(2, "Movie.2020.2160p.BluRay.x265-BIG", 90, 14.0),
-            seeded(3, "Movie.2020.1080p.BluRay.x264-FAT", 300, 12.0),
-        ] }),
-    );
-    assert_eq!(versions(&all).len(), 2);
+    // A source of that release outside the group stays too: it is the
+    // failover.
+    let binge = capped(vec![binged, big(4), fit], &[], Some("grp-4k"));
+    assert_eq!(over_cap(&binge), 0, "the binge release's other source");
 }

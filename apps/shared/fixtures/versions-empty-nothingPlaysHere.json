@@ -47,6 +47,7 @@
           "within": 420,
           "yearOk": true
         },
+        "section": "fhd",
         "sizeBytes": null,
         "sourceClass": "ready",
         "sourceName": null,
@@ -123,6 +124,7 @@
           "within": 420,
           "yearOk": true
         },
+        "section": "fhd",
         "sizeBytes": null,
         "sourceClass": "ready",
         "sourceName": null,

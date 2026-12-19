@@ -110,8 +110,9 @@ pub fn rank_kept(stream: ParsedStream, input: &RankInput<'_>) -> Option<RankedRo
 fn rank_within(streams: Vec<ParsedStream>, input: &RankInput<'_>) -> Ranked {
     let mut scored = Vec::new();
     let mut hidden = Vec::new();
+    // A pinned key, or a source of the binge group, pins its whole release.
     let pinned: std::collections::HashSet<String> = (streams.iter())
-        .filter(|s| input.pins.contains(&s.key))
+        .filter(|s| input.pins.contains(&s.key) || binge(s, input))
         .map(release_identity)
         .collect();
     for stream in streams {
@@ -148,27 +149,14 @@ fn over_cap(
         .hide_over_bytes
         .zip(weight(s, input).size)
         .is_some_and(|(cap, size)| size > cap);
-    let binge =
-        input.last_binge_group.is_some() && s.binge_group.as_deref() == input.last_binge_group;
-    over && !binge && !input.pins.contains(&s.key) && !pinned.contains(&release_identity(s))
+    over && !binge(s, input)
+        && !input.pins.contains(&s.key)
+        && !pinned.contains(&release_identity(s))
 }
 
-/// The versions among `streams`, the first source of each: one stream key
-/// or one release identity is one version, as the ranking folds them.
-pub fn versions<'a>(streams: impl IntoIterator<Item = &'a ParsedStream>) -> Vec<&'a ParsedStream> {
-    let mut seen = std::collections::HashSet::new();
-    streams
-        .into_iter()
-        .filter(|s| {
-            let identity = release_identity(s);
-            if seen.contains(&s.key) || seen.contains(&identity) {
-                return false;
-            }
-            seen.insert(s.key.clone());
-            seen.insert(identity);
-            true
-        })
-        .collect()
+/// The source is of the binge group the last episode played from.
+fn binge(s: &ParsedStream, input: &RankInput<'_>) -> bool {
+    input.last_binge_group.is_some() && s.binge_group.as_deref() == input.last_binge_group
 }
 
 /// A torrent's info hash, lowercase.

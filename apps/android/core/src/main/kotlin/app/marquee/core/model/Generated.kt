@@ -2596,6 +2596,8 @@ data class VersionRow(
     val key: String,
     /** "4K", "1440p", "1080p", "720p" or "SD"; when the release names no resolution, its source ("Blu-ray", "WEB-DL") or "Quality not stated". */
     val quality: String,
+    /** The quality section the row files under, in every list (addons', Archive, plugins), as `sections` and `largerHidden.byQuality` file it. */
+    val section: SectionQuality = SectionQuality.Other,
     /** Words, never emoji: "Dolby Vision", "HDR10", "Atmos", "5.1", "Remux", and "AD" for audio described for blind and low-vision viewers. */
     val features: List<String> = emptyList(),
     val sizeBytes: Long? = null,

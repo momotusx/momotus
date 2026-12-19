@@ -182,6 +182,7 @@ const DEFAULTED = new Map([
   ["StreamPrefs.sizeChosen", "false"],
   ["StreamPrefs.hideLarger", "true"],
   ["VersionsSnapshot.showingLarger", "false"],
+  ["VersionRow.section", "SectionQuality.Other"],
 ]);
 const INT = new Set([
   // Tile.rank: a Top 10 tile's place, 1 to 10.

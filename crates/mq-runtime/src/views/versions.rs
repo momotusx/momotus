@@ -41,6 +41,9 @@ pub struct VersionRow {
     /// "4K", "1440p", "1080p", "720p" or "SD"; when the release names no
     /// resolution, its source ("Blu-ray", "WEB-DL") or "Quality not stated".
     pub quality: String,
+    /// The quality section the row files under, in every list (addons',
+    /// Archive, plugins), as `sections` and `largerHidden.byQuality` file it.
+    pub section: SectionQuality,
     /// Words, never emoji: "Dolby Vision", "HDR10", "Atmos", "5.1", "Remux",
     /// and "AD" for audio described for blind and low-vision viewers.
     pub features: Vec<String>,
@@ -535,6 +538,9 @@ struct State {
     /// The cap the lists are ranked with now: `Ranking::cap` unless Show
     /// them lifted it or it would leave nothing (2.4.3).
     cap: Option<u64>,
+    /// The pick from the lists without the cap, pinned while only the
+    /// Archive keeps a version under it (2.4.3).
+    cap_pick: Option<String>,
     /// The version playing (its start confirmed, `PickHandle::ready`) and
     /// the sources of the pick not yet started and not yet failed: the
     /// size filter never hides either.
@@ -1276,6 +1282,7 @@ impl VersionsView {
             stores: core.debrid().map(|r| r.stores()).unwrap_or_default(),
             show_larger: false,
             cap: None,
+            cap_pick: None,
             playing: None,
             starting: Vec::new(),
         }));
@@ -1402,6 +1409,7 @@ impl VersionsView {
             stores: Vec::new(),
             show_larger: false,
             cap: None,
+            cap_pick: None,
             playing: None,
             starting: Vec::new(),
         };
@@ -2695,8 +2703,9 @@ fn input<'a>(
 
 /// What the size filter never hides (2.4.3): the version playing and the
 /// one starting, the frozen pick, and the release a Resume plays; the binge
-/// group pins through `last_binge_group`. A pinned release is pinned in
-/// every list: its sources in the addons', the Archive's and the plugins'.
+/// group, every source of a release one of whose sources is in it, and
+/// `cap_pick`. A pinned release is pinned in every list: its sources in the
+/// addons', the Archive's and the plugins'.
 fn pins(s: &State, ranking: &Ranking) -> Vec<String> {
     let frozen = (s.recommended.as_ref())
         .filter(|_| s.frozen)
@@ -2704,9 +2713,17 @@ fn pins(s: &State, ranking: &Ranking) -> Vec<String> {
     let mut pins: Vec<String> = [s.playing.clone(), frozen, ranking.remembered.clone()]
         .into_iter()
         .flatten()
+        .chain(s.cap_pick.clone())
         .chain(s.starting.iter().cloned())
         .collect();
     let all = || s.streams.iter().chain(&s.archive).chain(&s.plugins);
+    if let Some(binge) = ranking.params.last_binge_group.as_deref() {
+        pins.extend(
+            all()
+                .filter(|st| st.binge_group.as_deref() == Some(binge))
+                .map(|st| st.key.clone()),
+        );
+    }
     let releases: std::collections::HashSet<String> = all()
         .filter(|st| pins.contains(&st.key))
         .map(mq_streams::release_identity)
@@ -2730,32 +2747,41 @@ fn rank_lists(s: &mut State, ranking: &Ranking) {
 
 fn rerank(s: &mut State, ranking: &Ranking) {
     let params = &ranking.params;
-    // The size filter hides only while a list the pick comes from (the
-    // addons', else the plugins') keeps a version (2.4.3): with none left
-    // its cap comes off every list at once, and goes back on at the next
-    // rerank that leaves one (a late plugin answer). The Archive is never
-    // the pick, so its rows never put the cap back on.
+    // A plugin row is the pick only when no addon lists a version (the
+    // owner, 2026-11-02); the Archive's never is.
+    let pick_of = |s: &State| {
+        let of = |rows: &Ranked| preferred(&rows.rows, ranking).or_else(|| rows.best().cloned());
+        of(&s.ranked).or_else(|| of(&s.plugins_ranked))
+    };
+    // The size filter hides only while the lists together keep a version
+    // (2.4.3): with none left its cap comes off every list at once, and goes
+    // back on at the next rerank that leaves one. While only the Archive
+    // keeps one, the cap stays and the pick comes from the lists without
+    // it, pinned so its row shows: Play always has a version.
     s.cap = ranking.cap.filter(|_| !s.show_larger);
+    s.cap_pick = None;
     rank_lists(s, ranking);
-    let over = |r: &Ranked| r.hidden.iter().any(|h| h.reason == HideReason::OverCap);
-    let pickable = [&s.ranked, &s.plugins_ranked];
-    if pickable.iter().all(|r| r.rows.is_empty())
-        && [&s.ranked, &s.archive_ranked, &s.plugins_ranked]
-            .into_iter()
-            .any(over)
-    {
-        s.cap = None;
+    let lists = [&s.ranked, &s.archive_ranked, &s.plugins_ranked];
+    let over = lists
+        .iter()
+        .any(|r| r.hidden.iter().any(|h| h.reason == HideReason::OverCap));
+    if over && s.ranked.rows.is_empty() && s.plugins_ranked.rows.is_empty() {
+        let archive_left = !s.archive_ranked.rows.is_empty();
+        let cap = s.cap.take();
         rank_lists(s, ranking);
+        if archive_left {
+            // A frozen pick and a kept file are pinned already.
+            let unpinned = !s.frozen && s.download.is_none();
+            s.cap_pick = unpinned.then(|| pick_of(s).map(|r| r.stream.key)).flatten();
+            s.cap = cap;
+            rank_lists(s, ranking);
+        }
     }
     if let Some(download) = &s.download {
         // The kept file stays the pick, whatever the addons list.
         s.recommended = Some(download.clone());
     } else if !s.frozen {
-        // A plugin row is the pick only when no addon lists a version (the
-        // owner, 2026-11-02); the Archive's never is.
-        let pick_of =
-            |rows: &Ranked| preferred(&rows.rows, ranking).or_else(|| rows.best().cloned());
-        s.recommended = pick_of(&s.ranked).or_else(|| pick_of(&s.plugins_ranked));
+        s.recommended = pick_of(s);
         let screen = screen_class(params.caps.display_height);
         let pick = s.recommended.as_ref();
         s.smaller = pick.and_then(|p| smaller(&s.ranked.rows, p));
@@ -3051,17 +3077,44 @@ fn render(s: &State) -> VersionsSnapshot {
     }
 }
 
-/// The versions the cap hid in the three lists, once each.
+/// The versions Show them would add to the three lists, once each (one
+/// stream key or one release is one version, as the ranking folds them):
+/// none a listed row already holds, filed by quality as rows are, and
+/// direct when any of its hidden sources plays as a direct link.
 fn larger_hidden(s: &State, cap: u64) -> LargerHidden {
-    let hidden = (s.ranked.hidden.iter())
-        .chain(&s.archive_ranked.hidden)
-        .chain(&s.plugins_ranked.hidden)
+    use std::collections::HashSet;
+    let lists = [&s.ranked, &s.archive_ranked, &s.plugins_ranked];
+    let names = |st: &ParsedStream| [st.key.clone(), mq_streams::release_identity(st)];
+    let listed: HashSet<String> = (lists.iter())
+        .flat_map(|r| &r.rows)
+        .flat_map(|r| std::iter::once(&r.stream).chain(&r.failover))
+        .flat_map(names)
+        .collect();
+    let mut versions: Vec<(HashSet<String>, SectionQuality, bool)> = Vec::new();
+    let hidden = (lists.iter())
+        .flat_map(|r| &r.hidden)
         .filter(|h| h.reason == HideReason::OverCap)
         .map(|h| &h.stream);
-    let versions = mq_streams::versions(hidden);
+    for st in hidden {
+        let names = names(st);
+        if names.iter().any(|n| listed.contains(n)) {
+            continue;
+        }
+        let direct = kind_of(s, st) == SourceKind::Direct;
+        match versions
+            .iter_mut()
+            .find(|v| names.iter().any(|n| v.0.contains(n)))
+        {
+            Some(v) => {
+                v.0.extend(names);
+                v.2 |= direct;
+            }
+            None => versions.push((names.into_iter().collect(), section(st), direct)),
+        }
+    }
     let mut by_quality = QualityCounts::default();
-    for st in &versions {
-        *match section(st) {
+    for (_, section, _) in &versions {
+        *match section {
             SectionQuality::Uhd => &mut by_quality.uhd,
             SectionQuality::Fhd => &mut by_quality.fhd,
             SectionQuality::Hd => &mut by_quality.hd,
@@ -3072,9 +3125,7 @@ fn larger_hidden(s: &State, cap: u64) -> LargerHidden {
         count: versions.len() as u32,
         over_bytes: cap,
         by_quality,
-        direct: (versions.iter())
-            .filter(|st| kind_of(s, st) == SourceKind::Direct)
-            .count() as u32,
+        direct: versions.iter().filter(|v| v.2).count() as u32,
     }
 }
 
@@ -3243,6 +3294,7 @@ fn row_dto(r: &RankedRow, kept: Option<&str>, c: &Conditions) -> VersionRow {
     VersionRow {
         key: s.key.clone(),
         quality: quality_word(rel.resolution.height(), rel.quality),
+        section: section(s),
         features: features(rel),
         size_bytes: s.size_bytes,
         status: status(s),
@@ -4105,9 +4157,10 @@ mod tests {
         assert_eq!(view.snapshot().larger_hidden, None);
     }
 
-    /// 2.4.3: the cap hides only while a list the pick comes from keeps a
-    /// version; with none left it comes off. An Archive row landing later
-    /// never puts it back: the pick and the rows stay (no freeze here).
+    /// 2.4.3: the cap comes off only when every list would be empty. An
+    /// Archive row landing later puts it back on, but never hides the pick
+    /// (no freeze here): it stays the pick, its row pinned, and the rest of
+    /// the addons' rows are left out.
     #[tokio::test]
     async fn a_late_archive_row_never_hides_the_pick() {
         let core = Core::temporary("p").unwrap();
@@ -4132,9 +4185,82 @@ mod tests {
         let snap = render(&s);
         drop(s);
         assert_eq!(snap.archive.rows.len(), 1);
-        assert_eq!(snap.recommended.map(|r| r.key), Some(pick));
-        assert_eq!(snap.rows.len(), 2);
-        assert_eq!(snap.larger_hidden, None);
+        // An Archive row files under its quality as every row does.
+        assert_eq!(snap.archive.rows[0].section, SectionQuality::Hd);
+        assert_eq!(snap.recommended.map(|r| r.key), Some(pick.clone()));
+        let keys: Vec<String> = snap.rows.into_iter().map(|r| r.key).collect();
+        assert_eq!(keys, [pick], "the pick's row, pinned");
+        assert_eq!(snap.larger_hidden.map(|l| l.count), Some(1));
+    }
+
+    /// 2.4.4: the count is what Show them would add: a large source of a
+    /// version already listed adds nothing, and a hidden version is direct
+    /// when any of its sources plays as a direct link.
+    #[tokio::test]
+    async fn the_count_is_what_show_them_would_add() {
+        let core = Core::temporary("p").unwrap();
+        let big = sized('a', 400, "Movie.2020.2160p.BluRay.x265-BIG", 14.0);
+        let link = wire(&format!(
+            r#"{{"title":"Movie.2020.2160p.BluRay.x265-BIG","url":"https://a.example/big.mkv","behaviorHints":{{"videoSize":{}}}}}"#,
+            big.size_bytes.unwrap()
+        ));
+        let view = capped_view(
+            &core,
+            vec![
+                sized('d', 300, "Movie.2020.1080p.WEBRip.x264-FIT", 3.0),
+                // The same torrent, listed by another addon as a larger file.
+                sized('d', 300, "Movie.2020.1080p.WEBRip.x264-FIT", 14.0),
+                big,
+                link,
+            ],
+        );
+        let hidden = view.snapshot().larger_hidden.unwrap();
+        assert_eq!(
+            (hidden.count, hidden.by_quality.uhd, hidden.direct),
+            (1, 1, 1)
+        );
+    }
+
+    /// 2.4.3: a binge group pins its whole release, in every list: a source
+    /// of it outside the group, and its Archive copy, stay listed.
+    #[tokio::test]
+    async fn a_binge_group_pins_its_release_in_every_list() {
+        let core = Core::temporary("p").unwrap();
+        let mut binged = sized('a', 400, "Movie.2020.2160p.BluRay.x265-BIG", 14.0);
+        binged.binge_group = Some("big-4k".into());
+        let twin = wire(&format!(
+            r#"{{"title":"Movie.2020.2160p.BluRay.x265-BIG","url":"https://archive.example/big.mkv","behaviorHints":{{"videoSize":{}}}}}"#,
+            binged.size_bytes.unwrap()
+        ));
+        let view = capped_view(
+            &core,
+            vec![
+                binged,
+                sized('b', 90, "Movie.2020.2160p.BluRay.x265-BIG", 14.0),
+                sized('d', 300, "Movie.2020.1080p.WEBRip.x264-FIT", 3.0),
+            ],
+        );
+        let mut s = lock(&view.state);
+        s.archive = vec![twin];
+        let ranking = Arc::new(Ranking {
+            params: VersionsParams {
+                last_binge_group: Some("big-4k".into()),
+                ..film_params()
+            },
+            cap: Some(CAP),
+            kids: None,
+            item_id: "tt1".into(),
+            remembered: None,
+        });
+        rerank(&mut s, &ranking);
+        let over = |r: &Ranked| {
+            r.hidden
+                .iter()
+                .filter(|h| h.reason == HideReason::OverCap)
+                .count()
+        };
+        assert_eq!((over(&s.ranked), over(&s.archive_ranked)), (0, 0));
+        assert_eq!(s.archive_ranked.rows.len(), 1);
     }
 
     /// 2.4.3: a plugin row, which can be the pick, puts the cap back on.
