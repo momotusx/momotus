@@ -17,8 +17,11 @@ import type { ChildProcess } from "node:child_process";
 import { createServer, get, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Client, cleanup, LOADING_PORT, SHOTS, startBridge, startIfPaused } from "./core";
+import { drawnContrast, WHITE_PNG } from "./contrast";
+import { CREW, EPISODE, RECEPTION, view, WHERE } from "./deck-samples";
 import { patchedContext } from "./patch";
 import { NAME, startSource } from "./source";
+import type { DeckView } from "../src/core/generated/DeckView";
 
 // 800x310 with its drawn box at (196, 9), 417x292, as the frames' title logo (design/exploration/v3/src/data.ts).
 const LOGO =
@@ -122,19 +125,26 @@ type Form = "tv" | "desktop" | "phone";
 const VIEWPORTS = { tv: { width: 1920, height: 1080 }, desktop: { width: 1440, height: 900 }, phone: { width: 844, height: 390 } };
 
 /** A player page for `id` while its link holds; `starts` is every `start` the core sent, as sent. */
-async function open(browser: Browser, id: keyof typeof TITLES, form: Form, more: { reducedMotion?: "reduce"; patch?: (view: string, s: Record<string, unknown>) => unknown } = {}) {
+async function open(
+  browser: Browser,
+  id: keyof typeof TITLES,
+  form: Form,
+  more: { reducedMotion?: "reduce"; patch?: (view: string, s: Record<string, unknown>) => unknown; white?: boolean; query?: string } = {},
+) {
   const starts: Start[] = [];
-  const { context, repush } = await patchedContext(browser, LOADING_PORT, { viewport: VIEWPORTS[form], reducedMotion: more.reducedMotion ?? "no-preference" }, (view, s) => {
+  const { context, repush, opened } = await patchedContext(browser, LOADING_PORT, { viewport: VIEWPORTS[form], reducedMotion: more.reducedMotion ?? "no-preference" }, (view, s) => {
     if (view === "playback" && s?.start) starts.push(s.start as Start);
     return more.patch ? more.patch(view, s) : s;
   });
+  // The brightest still there is behind the loading layer (contrast).
+  if (more.white) await context.route("**/backdrop.svg", (r) => r.fulfill({ status: 200, contentType: "image/png", body: WHITE_PNG }));
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(`/play/movie/${id}/${id}?form=${form}`);
+  await page.goto(`/play/movie/${id}/${id}?form=${form}${more.query ?? ""}`);
   await mute(page);
   await expect(page.locator(".ld.on")).toBeVisible({ timeout: 30_000 });
-  return { context, page, repush, errors, starts };
+  return { context, page, repush, errors, starts, opened };
 }
 
 const mute = (page: Page) =>
@@ -472,7 +482,8 @@ test("Versions over a binge play: it shares the play's versions view, its order 
 test("a stall mid-play is told to the core; over a stalled frame the core's offer is one arrow away on TV, and Versions opens over the paused play", async ({ browser }) => {
   hold();
   let offer = false;
-  const { context, commands, repush } = await patchedContext(browser, LOADING_PORT, { viewport: VIEWPORTS.tv }, (view, s) => (view === "playback" && s ? { ...s, chooseAnother: offer } : s));
+  // A card in every snapshot (the core sends none over a stall; the page must not draw one either way).
+  const { context, commands, repush } = await patchedContext(browser, LOADING_PORT, { viewport: VIEWPORTS.tv }, (v, s) => (v === "playback" && s ? { ...s, chooseAnother: offer, deck: view(CREW, 0) } : s));
   const page = await context.newPage();
   await page.goto("/play/movie/mqlo/mqlo?form=tv");
   await mute(page);
@@ -489,6 +500,7 @@ test("a stall mid-play is told to the core; over a stalled frame the core's offe
   await expect.poll(() => stalls().at(-1)?.stalled).toBe(true);
   expect(stalls().at(-1)?.positionMs).toBeGreaterThanOrEqual(0);
   await expect(page.locator(".ld.on.stall")).toBeVisible({ timeout: 5_000 });
+  await expect(page.locator(".dk-card, .ld.deck, .ld-keys")).toHaveCount(0);
   const button = page.locator('[data-f="player:another"]');
   await expect(button).toBeHidden();
   // The core offers Choose another version over it: the first arrow shows the controls with it focused.
@@ -542,7 +554,7 @@ test("desktop and phone: over a stalled frame the core's offer stays in sight be
   for (const form of ["desktop", "phone"] as const) {
     hold();
     let offer = false;
-    const { context, repush } = await patchedContext(browser, LOADING_PORT, { viewport: VIEWPORTS[form] }, (view, s) => (view === "playback" && s ? { ...s, chooseAnother: offer } : s));
+    const { context, repush } = await patchedContext(browser, LOADING_PORT, { viewport: VIEWPORTS[form] }, (v, s) => (v === "playback" && s ? { ...s, chooseAnother: offer, deck: view(CREW, 0) } : s));
     const page = await context.newPage();
     await page.goto(`/play/movie/mqlo/mqlo?form=${form}`);
     await mute(page);
@@ -556,6 +568,7 @@ test("desktop and phone: over a stalled frame the core's offer stays in sight be
     repush("playback");
     const button = page.locator('[data-f="player:another"]');
     await expect(button).toBeVisible();
+    await expect(page.locator(".dk-card, .ld.deck")).toHaveCount(0);
     // The controls hide on their own; the offer and Back do not.
     await expect(page.locator(".player-scr.idle")).toHaveCount(1, { timeout: 15_000 });
     const seen = () =>
@@ -569,4 +582,174 @@ test("desktop and phone: over a stalled frame the core's offer stays in sight be
     release();
     await context.close();
   }
+});
+
+// The loading deck (plans/loading-deck-build.md): the core sends `deck` 8 s into a start and rotates it; the proxy
+// writes it here (the e2e core has no relay), as it writes `chooseAnother`.
+
+/** A held start whose core sends the card the test shows, and Choose another version when it says. */
+async function withDeck(browser: Browser, form: Form, more: { reducedMotion?: "reduce"; white?: boolean; query?: string } = {}) {
+  hold();
+  const core = { deck: null as DeckView | null, offer: false };
+  const opened = await open(browser, "mqlo", form, { ...more, patch: (v, s) => (v === "playback" && s ? { ...s, deck: core.deck, chooseAnother: core.offer } : s) });
+  const show = (deck: DeckView | null) => {
+    core.deck = deck;
+    opened.repush("playback");
+  };
+  const offer = () => {
+    core.offer = true;
+    opened.repush("playback");
+  };
+  return { ...opened, show, offer };
+}
+const boxOf = (page: Page, sel: string) =>
+  page.locator(sel).first().evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) };
+  });
+const focusedF = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.f ?? null);
+/** The deck is a picture with words: nothing in it takes the focus, and no live region reads it. */
+const quiet = (page: Page) =>
+  page.evaluate(() => ({
+    focusable: document.querySelectorAll(".dk a, .dk button, .dk input, .dk [tabindex]").length,
+    live: !!document.querySelector(".dk")?.closest("[aria-live], [role=status], [role=alert]"),
+  }));
+
+test("TV: from 8 s the core's card under the head at the top left; nothing takes the focus, the first arrow still reaches Choose another version, Back cancels", async ({ browser }) => {
+  const { context, page, errors, opened, show, offer } = await withDeck(browser, "tv");
+  // The page tells the core its form; a start by hand is no autoplay of the next episode.
+  expect(opened.find((o) => o.view === "playback")?.params).toMatchObject({ form: "tv", autoNext: false });
+  await expect(page.locator(".ld.on .ld-logo.ld-solid")).toBeVisible();
+  await expect(page.locator(".dk-card, .ld.deck, .ld-keys")).toHaveCount(0);
+  const centered = await boxOf(page, ".ld-body");
+  expect(centered.left).toBeGreaterThan(400);
+
+  // The core's 8 s: the head moves to the safe area's corner, the shade comes, the card shows under the head.
+  await page.waitForTimeout(8_000);
+  show(view(CREW, 0));
+  const card = page.locator(".ld.on.deck .dk-card");
+  await expect(card).toHaveCount(1);
+  await expect(card.locator(".dk-eyebrow").first()).toHaveText("Director");
+  await expect(card.locator(".dk-big")).toHaveText("Ridley Scott");
+  await expect(card.locator(".dk-chip")).toHaveText(["Nominated for the Saturn Award for Best Director, 1983"]);
+  await expect(card.locator(".dk-side .dk-list > div")).toHaveText([/Gladiator\s*2000/, /Alien\s*1979/, /The Martian\s*2015/]);
+  await expect.poll(async () => { const b = await boxOf(page, ".ld-body"); return [b.left, b.top]; }).toEqual([80, 60]);
+  expect((await boxOf(page, ".dk-card")).top).toBeGreaterThan((await boxOf(page, ".ld-body")).bottom);
+  await expect(page.locator(".ld-shade")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".ld-keys")).toHaveText(/^Back\s*Cancel$/);
+  await expect(page.locator(".dk-bar i")).toHaveCSS("animation-duration", "8.1s");
+  expect(await quiet(page)).toEqual({ focusable: 0, live: false });
+  await expect(page.locator('.player-scr > p.sr[role="status"]')).not.toContainText("Ridley");
+  expect(await focusedF(page)).toBeNull();
+  await shoot(page, "player-deck-tv");
+
+  // The next card crossfades in, the bar starts over with its time; once all were shown the bar goes.
+  show(view(RECEPTION, 1));
+  await expect(page.locator(".dk-card:not(.out) .dk-score")).toHaveCount(5);
+  await expect(page.locator(".dk-card")).toHaveCount(1);
+  await expect(page.locator(".dk-bar i")).toHaveCSS("animation-duration", "10s");
+  show(view(RECEPTION, 1, 4, true));
+  await expect(page.locator(".dk-bar")).toHaveCount(0);
+  await expect(page.locator(".dk-card")).toHaveCount(1);
+
+  // Choose another version keeps its rule: never focused by itself, the first arrow reaches it.
+  offer();
+  await expect(page.locator('[data-f="player:another"]')).toBeVisible();
+  expect(await focusedF(page)).toBeNull();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => focusedF(page)).toBe("player:another");
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/\/play\//);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("desktop and phone: the head starts right of the whole Back row; the card under it, at contrast over the brightest backdrop", async ({ browser }) => {
+  for (const [form, deck, shot] of [
+    ["desktop", view(WHERE, 2), "player-deck-desktop"],
+    ["phone", view(EPISODE, 0), "player-deck-phone"],
+  ] as const) {
+    const { context, page, errors, opened, show } = await withDeck(browser, form, { white: true });
+    expect(opened.find((o) => o.view === "playback")?.params).toMatchObject({ form, autoNext: false });
+    await expect(page.locator(".ld-bd.in")).toHaveCount(1);
+    show(deck);
+    await expect(page.locator(".ld.on.deck .dk-card")).toHaveCount(1);
+    if (form === "desktop") {
+      // The release order beside the map; the map's filming place and its dashed route.
+      await expect(page.locator(".dk-two[data-side='map'] .dk-facts dt")).toHaveText(["1. United States", "2. Sweden", "3. Denmark", "4. Germany"]);
+      await expect(page.locator(".dk-map svg circle.dk-pin")).toHaveCount(5);
+      await expect(page.locator(".dk-map svg .dk-route")).toHaveCount(1);
+      await expect(page.locator(".dk-map svg text")).toHaveText(["Filmed in Los Angeles", "1", "2", "3", "4"]);
+    } else {
+      await expect(page.locator(".dk-strip i")).toHaveCount(7);
+      await expect(page.locator(".dk-strip i.on")).toHaveCount(1);
+      await expect(page.locator(".dk-facts dt")).toHaveText(["First aired", "Written and directed by", "Cinematography"]);
+    }
+    // Right of Back and its Choose another version (laid out, hidden, through the wait), at the row's height.
+    const row = await boxOf(page, ".pback-row");
+    await expect.poll(async () => (await boxOf(page, ".ld-body")).left).toBeGreaterThan(row.right);
+    const head = await boxOf(page, ".ld-body");
+    expect(head.top).toBeLessThan(row.bottom);
+    await expect(page.locator(".ld-keys")).toHaveCount(0);
+    expect(await quiet(page)).toEqual({ focusable: 0, live: false });
+    await shoot(page, shot);
+    const measures = [
+      ...(await drawnContrast(page, ".dk", [".dk-eyebrow", ".dk-title", ".dk-facts dt", ".dk-facts dd"], [])),
+      ...(await drawnContrast(page, ".ld-body", [".ld-cap span"], [])),
+    ];
+    expect(measures.length).toBeGreaterThan(4);
+    for (const m of measures) expect(m.ratio, `${form} ${m.what}`).toBeGreaterThanOrEqual(m.floor);
+    // Back cancels.
+    await page.locator('[data-f="player:leave"]').click();
+    await expect(page).not.toHaveURL(/\/play\//);
+    expect(errors).toEqual([]);
+    await context.close();
+    release();
+  }
+});
+
+test("TV: the deck's words at contrast over the brightest backdrop", async ({ browser }) => {
+  const { context, page, show } = await withDeck(browser, "tv", { white: true });
+  await expect(page.locator(".ld-bd.in")).toHaveCount(1);
+  for (const deck of [view(CREW, 0), view(RECEPTION, 1)]) {
+    show(deck);
+    await expect(page.locator(".dk-card")).toHaveCount(1);
+    const measures = [
+      ...(await drawnContrast(page, ".dk", [".dk-eyebrow", ".dk-big", ".dk-body", ".dk-chip", ".dk-list span", ".dk-score b", ".dk-score span", ".dk-score small", ".dk-lines p"], [])),
+      ...(await drawnContrast(page, ".ld-body", [".ld-cap span"], [])),
+    ];
+    for (const m of measures) expect(m.ratio, `tv ${deck.card.kind} ${m.what}`).toBeGreaterThanOrEqual(m.floor);
+  }
+  await context.close();
+});
+
+test("reduced motion: the head moves and the cards change at once; the bar keeps the card's time", async ({ browser }) => {
+  for (const motion of ["reduce", "no-preference"] as const) {
+    const { context, page, show } = await withDeck(browser, "tv", motion === "reduce" ? { reducedMotion: "reduce" } : {});
+    show(view(CREW, 0));
+    await expect(page.locator(".dk-card")).toHaveCount(1);
+    const still = motion === "reduce";
+    await expect(page.locator(".ld-body")).toHaveCSS("transition-duration", still ? "0s, 0s, 0s" : "0.26s, 0.26s, 0.26s");
+    await expect(page.locator(".dk-card")).toHaveCSS("animation-duration", still ? "0s" : "0.26s");
+    await expect(page.locator(".dk-bar i")).toHaveCSS("animation-duration", "8.1s");
+    if (still) {
+      // A cut: the card before is gone at the next frame, the head already in its corner.
+      show(view(RECEPTION, 1));
+      await expect(page.locator(".dk-card:not(.out) .dk-score")).toHaveCount(5);
+      expect(await page.locator(".dk-card.out").evaluateAll((cs) => cs.every((c) => getComputedStyle(c).opacity === "0"))).toBe(true);
+      expect(await boxOf(page, ".ld-body")).toMatchObject({ left: 80, top: 60 });
+    }
+    await context.close();
+    release();
+  }
+});
+
+test("no deck in a zap: the title stays hidden, and so do its facts", async ({ browser }) => {
+  const { context, page, show } = await withDeck(browser, "tv", { query: "&zap=60000" });
+  show(view(CREW, 0));
+  await page.waitForTimeout(1_500);
+  await expect(page.locator(".ld.on")).toBeVisible();
+  await expect(page.locator(".dk-card, .ld.deck, .ld-keys")).toHaveCount(0);
+  await context.close();
+  release();
 });

@@ -522,7 +522,10 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 .ld-bd.in { opacity: .3; }
 .ld.stall .ld-bd { display: none; }
 [data-form="desktop"] .ld-bd, [data-form="phone"] .ld-bd { filter: blur(8px); }
-.ld-body { position: relative; display: grid; justify-items: center; gap: 40px; padding: 0 var(--safe-side); text-align: center; }
+/* Centered; with a fact card it moves to the top left (the house ease, --motion-panel: none under reduced motion). */
+.ld-body { position: absolute; left: 50%; top: 50%; width: max-content; max-width: 100%; transform: translate(-50%, -50%);
+  display: grid; justify-items: center; gap: 40px; padding: 0 var(--safe-side); text-align: center;
+  transition: left var(--motion-panel) var(--ease), top var(--motion-panel) var(--ease), transform var(--motion-panel) var(--ease); }
 /* The two copies stacked: the faint one whole, the solid one revealed from
  * the left by --p (0 to 1) through a mask twice its width plus the feather
  * (6% of the mark), easing to each new value. */
@@ -556,6 +559,117 @@ html[data-engine="mpv"] .player-scr.started .player-bd { opacity: 0; }
 .ld.on .ld-mark { animation: ld-pulse 2.4s ease-in-out infinite alternate; }
 @keyframes ld-pulse { from { opacity: 1; transform: none; } to { opacity: .78; transform: scale(1.025); } }
 @media (prefers-reduced-motion: reduce) { .ld.on .ld-mark { animation: none; } }
+
+/* The loading deck (plans/loading-deck-build.md, design/loading-ideas/deck.html): from 8 s into a start the head
+ * (mark, words, TV's Choose another version) moves to the top left, beside the Back row off the TV; a shade keeps
+ * the words at contrast over the backdrop; the core's card shows under the head with a thin bar for its time.
+ * Desktop is TV's layout on its scaled canvas; the phone has its own sizes. */
+.ld-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, .3), rgba(0, 0, 0, .55)); opacity: 0; transition: opacity .4s var(--ease); }
+.ld.deck .ld-shade { opacity: 1; }
+.ld.deck .ld-body { left: var(--ld-x, var(--safe-side)); top: var(--safe-top); transform: none; padding: 0; grid-template-columns: auto auto; gap: 12px 28px;
+  align-items: center; justify-items: start; text-align: left; }
+.ld.deck .ld-mark { grid-row: 1 / span 2; }
+.ld.deck .ld-mark:nth-last-child(2) { grid-row: 1; }
+.ld.deck .ld-cap { align-self: end; }
+.ld.deck .ld-cap:last-child { align-self: center; }
+.ld.deck .ld-act { grid-column: 2; align-self: start; }
+.ld-logo { transition: width var(--motion-panel) var(--ease); }
+.ld.deck .ld-logo { width: min(360px, calc(140px * var(--r, 2))); }
+.ld.deck .ld-name { max-width: 640px; font-size: 72px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+[data-form="phone"] .ld.deck .ld-body { top: calc(var(--safe-top) + env(safe-area-inset-top)); gap: 2px 14px; }
+[data-form="phone"] .ld.deck .ld-logo { width: min(150px, calc(48px * var(--r, 2))); }
+[data-form="phone"] .ld.deck .ld-name { max-width: 240px; font-size: 24px; }
+.dk { position: absolute; left: var(--safe-side); right: var(--safe-side); top: calc(var(--safe-top) + 190px); bottom: calc(var(--safe-bottom) + 70px); color: var(--text); }
+[data-form="phone"] .dk { left: calc(var(--safe-side) + env(safe-area-inset-left)); right: calc(var(--safe-side) + env(safe-area-inset-right)); top: 70px; bottom: 26px; }
+.dk-card { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; animation: dk-in var(--motion-panel) var(--ease) both; }
+.dk-card.out { animation: dk-out var(--motion-panel) var(--ease) both; }
+@keyframes dk-in { from { opacity: 0; } }
+@keyframes dk-out { to { opacity: 0; } }
+.dk-col > :first-child { margin-top: 0; }
+.dk-two { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 90px; align-items: center; }
+.dk-two[data-side="map"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+.dk-two[data-side="cover"] { grid-template-columns: minmax(0, 1fr) auto; gap: 80px; }
+.dk-eyebrow { font: 400 var(--type-callout) / 1.3 var(--font-text); color: var(--dim); }
+.dk-title { margin-top: 12px; font: 700 var(--type-title2) / 1.15 var(--font-display); letter-spacing: var(--tracking-display); max-width: 1100px; }
+.dk-big { margin-top: 12px; font: 700 var(--type-hero) / 1.08 var(--font-display); letter-spacing: var(--tracking-display); }
+.dk-body { margin-top: 24px; font: 400 var(--type-body) / 1.4 var(--font-text); color: var(--muted); max-width: 1100px; }
+.dk-chips { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 24px; }
+.dk-chip { display: inline-flex; align-items: center; font: 400 var(--type-callout) / 1.3 var(--font-text); background: var(--fill); border-radius: var(--radius-pill); padding: 10px 22px; }
+.dk-list { display: grid; gap: 14px; margin-top: 14px; }
+.dk-list .dk-eyebrow { margin-bottom: 0; }
+.dk-list div { display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); padding-top: 14px; font: 400 var(--type-body) / 1.3 var(--font-text); color: var(--muted); }
+.dk-list div span:last-child { color: var(--dim); white-space: nowrap; }
+.dk-scores { display: flex; flex-wrap: wrap; gap: 64px; margin-top: 26px; }
+.dk-score { display: grid; align-content: start; }
+.dk-score b { font: 700 64px / 1 var(--font-display); letter-spacing: -.02em; }
+.dk-score span { margin-top: 10px; font: 600 var(--type-callout) / 1.3 var(--font-text); }
+.dk-score small { margin-top: 2px; font: 400 var(--type-caption) / 1.3 var(--font-text); color: var(--dim); }
+.dk-lines { display: grid; gap: 10px; margin-top: 34px; }
+.dk-lines p { font: 400 var(--type-body) / 1.35 var(--font-text); color: var(--muted); max-width: 1100px; }
+.dk-lines b { font-weight: 600; color: var(--text); }
+.dk-lines.lead { gap: 18px; }
+.dk-lines.lead p { font-size: var(--type-title3); line-height: 1.3; font-weight: 700; color: var(--text); }
+.dk-strip { display: flex; gap: 16px; margin-top: 30px; max-width: 1100px; }
+.dk-strip i { flex: 1; height: 10px; border-radius: var(--radius-pill); background: rgba(255, 255, 255, .18); }
+.dk-strip i.on { background: var(--text); }
+.dk-facts { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 24px 70px; margin-top: 40px; }
+.dk-facts dt { font: 400 var(--type-caption) / 1.3 var(--font-text); color: var(--dim); }
+.dk-facts dd { margin: 4px 0 0; font: 600 var(--type-headline) / 1.3 var(--font-text); }
+/* Beside a map or a list the facts are a trail: a place or a name, then its date or role (the release order). */
+.dk-two .dk-facts { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 22px; }
+.dk-two .dk-facts div { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 16px; }
+.dk-two .dk-facts dt { font: 600 var(--type-body) / 1.3 var(--font-text); color: var(--text); }
+.dk-two .dk-facts dd { margin: 0; font: 400 var(--type-body) / 1.3 var(--font-text); color: var(--muted); }
+.dk-cover { width: 330px; aspect-ratio: 2 / 3; border-radius: 6px 14px 14px 6px; background: #E9E4D8; color: #1C1C1E; padding: 30px; display: flex; flex-direction: column; justify-content: space-between;
+  box-shadow: inset 10px 0 0 rgba(0, 0, 0, .12), 0 30px 60px rgba(0, 0, 0, .5); }
+.dk-cover b { font: 700 36px / 1.12 var(--font-display); }
+.dk-cover span { font: 500 22px / 1.2 var(--font-text); color: #48484A; }
+.dk-map { position: relative; width: 100%; border-radius: var(--radius-card); overflow: hidden; background: rgba(0, 0, 0, .35); }
+.dk-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dk-land { fill: rgba(255, 255, 255, .1); stroke: rgba(255, 255, 255, .22); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.dk-route { fill: none; stroke: rgba(255, 255, 255, .45); stroke-width: 1.5; stroke-dasharray: 5 5; vector-effect: non-scaling-stroke; }
+.dk-halo { fill: rgba(255, 255, 255, .18); }
+.dk-pin { fill: rgba(255, 255, 255, .7); }
+.dk-pin.main { fill: #fff; }
+.dk-map text { fill: var(--text); font-weight: 600; font-family: var(--font-text); }
+/* The card's time: restarts with each card; gone once every card has been shown. It runs under reduced motion too. */
+.dk-bar { position: absolute; left: 0; bottom: -24px; width: 120px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, .18); }
+.dk-bar i { display: block; height: 100%; background: rgba(255, 255, 255, .6); transform-origin: 0 0; animation: dk-time linear both; }
+@keyframes dk-time { from { transform: scaleX(0); } }
+.ld-keys { position: absolute; left: var(--safe-side); bottom: var(--safe-bottom); display: flex; gap: 12px; align-items: center; font: 400 var(--type-caption) / 1 var(--font-text); color: var(--dim); }
+.ld-keys kbd { display: inline-grid; place-items: center; height: 44px; padding: 0 10px; border-radius: 10px; border: 2px solid var(--line-strong); font: 600 20px / 1 var(--font-text); color: var(--muted); }
+[data-form="phone"] .dk-eyebrow { font-size: 13px; }
+[data-form="phone"] .dk-title { margin-top: 6px; }
+[data-form="phone"] .dk-big { margin-top: 6px; font-size: 30px; }
+[data-form="phone"] .dk-body, [data-form="phone"] .dk-lines p, [data-form="phone"] .dk-list div { font-size: 15px; }
+[data-form="phone"] .dk-body { margin-top: 10px; max-width: 520px; }
+[data-form="phone"] .dk-chips { gap: 8px; margin-top: 10px; }
+[data-form="phone"] .dk-chip { font-size: 13px; padding: 4px 10px; }
+[data-form="phone"] .dk-two { gap: 22px; }
+[data-form="phone"] .dk-list { gap: 6px; margin-top: 6px; }
+[data-form="phone"] .dk-list div { padding-top: 6px; }
+[data-form="phone"] .dk-scores { gap: 22px; margin-top: 10px; }
+[data-form="phone"] .dk-score b { font-size: 24px; }
+[data-form="phone"] .dk-score span { margin-top: 4px; font-size: 13px; }
+[data-form="phone"] .dk-lines { gap: 4px; margin-top: 12px; }
+[data-form="phone"] .dk-lines.lead p { font-size: 20px; }
+[data-form="phone"] .dk-strip { gap: 6px; margin-top: 12px; max-width: 520px; }
+[data-form="phone"] .dk-strip i { height: 4px; }
+[data-form="phone"] .dk-facts { gap: 8px 22px; margin-top: 14px; }
+[data-form="phone"] .dk-facts dd { font-size: 15px; margin-top: 2px; }
+[data-form="phone"] .dk-two .dk-facts { gap: 6px; margin-top: 10px; }
+[data-form="phone"] .dk-two .dk-facts div { grid-template-columns: minmax(0, 150px) minmax(0, 1fr); gap: 8px; }
+[data-form="phone"] .dk-two .dk-facts dt, [data-form="phone"] .dk-two .dk-facts dd { margin: 0; font-size: 15px; }
+[data-form="phone"] .dk-cover { width: 120px; padding: 11px; }
+[data-form="phone"] .dk-cover b { font-size: 13px; }
+[data-form="phone"] .dk-cover span { font-size: 10px; }
+[data-form="phone"] .dk-bar { bottom: -12px; width: 50px; height: 2px; }
+/* A phone held upright has no room beside the Back row: the head goes under it, the card's columns stack. */
+@media (orientation: portrait) {
+  [data-form="phone"] .ld.deck .ld-body { left: calc(var(--safe-side) + env(safe-area-inset-left)); top: calc(var(--safe-top) + env(safe-area-inset-top) + 60px); }
+  [data-form="phone"] .dk { top: calc(var(--safe-top) + env(safe-area-inset-top) + 150px); bottom: calc(var(--safe-bottom) + env(safe-area-inset-bottom) + 30px); }
+  [data-form="phone"] .dk-two, [data-form="phone"] .dk-two[data-side] { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
 /* Until the first frame the loading screen has Back alone (off the TV). */
 .player-scr.loading .ptitle > :not(.pback-row), .player-scr.loading .clock, .player-scr.loading .osd-top, .player-scr.loading .osd-bot { visibility: hidden; }
 

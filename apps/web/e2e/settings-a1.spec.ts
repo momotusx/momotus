@@ -469,3 +469,32 @@ test("About shows the version and the licences", async ({ page }) => {
   await expect(about).toContainText("SIL Open Font License 1.1");
   await expect(about).toContainText("not endorsed or certified by TMDB");
 });
+
+test("Playback: Facts while a title starts turns the loading deck off and on in the profile's prefs", async ({ browser }) => {
+  const c = new Client(`ws://127.0.0.1:${PORTS.bridge}/ws`);
+  const was = (await prefsNow(c)).deckWhileLoading;
+  try {
+    await c.req("setPrefs", { patch: { deckWhileLoading: true } });
+    const { context, page } = await open(browser, "desktop");
+    await page.goto("/settings/playback?form=desktop");
+    const group = page.locator('[data-fgroup="pref-deck"]');
+    const on = page.locator('[data-f="pref-deck:true"]');
+    const off = page.locator('[data-f="pref-deck:false"]');
+    // One row under Up next.
+    await expect(on).toHaveAttribute("aria-checked", "true", { timeout: 30_000 });
+    await expect(group).toHaveAttribute("aria-label", "Facts while a title starts");
+    expect(await page.evaluate(() => document.querySelector('[data-fgroup="pref-next"]')?.nextElementSibling?.getAttribute("data-fgroup"))).toBe("pref-deck");
+    await off.click();
+    await expect.poll(async () => (await prefsNow(c)).deckWhileLoading).toBe(false);
+    await expect(off).toHaveAttribute("aria-checked", "true");
+    // Kept: a new load reads it back from the core.
+    await page.reload();
+    await expect(off).toHaveAttribute("aria-checked", "true", { timeout: 30_000 });
+    await on.click();
+    await expect.poll(async () => (await prefsNow(c)).deckWhileLoading).toBe(true);
+    await context.close();
+  } finally {
+    await c.req("setPrefs", { patch: { deckWhileLoading: was } });
+    c.close();
+  }
+});

@@ -129,6 +129,8 @@ export default function Player() {
   const startOver = () => (location.state as { startOver?: unknown } | null)?.startOver === true;
   // Opened on Versions that was opened on the title page.
   const viaTitle = () => (location.state as { viaTitle?: unknown } | null)?.viaTitle === true;
+  // Opened by the app's own autoplay of the next episode: the loading deck shows that episode's card only.
+  const autoNext = () => (location.state as { autoNext?: unknown } | null)?.autoNext === true;
   // Try again on a title that could not be opened: the page opens anew.
   const [attempt, setAttempt] = createSignal(0);
   // A zap's play (plans/zap.md 2.2): its start, its auto zaps so far and Discover's kind ride in the address.
@@ -143,6 +145,7 @@ export default function Player() {
         chosen: chosen(),
         startOver: startOver(),
         viaTitle: viaTitle(),
+        autoNext: autoNext(),
         binge: typeof query.binge === "string" ? query.binge : undefined,
         retry: () => setAttempt((n) => n + 1),
         zapAt: zapAt(),
@@ -161,6 +164,7 @@ function PlayerPage(props: {
   chosen: string | null;
   startOver: boolean;
   viaTitle: boolean;
+  autoNext: boolean;
   binge?: string;
   retry: () => void;
   zapAt: number | null;
@@ -303,6 +307,9 @@ function PlayerPage(props: {
         season: ctx.ref?.season ?? undefined,
         episode: ctx.ref?.episode,
         zapAt: props.zapAt ?? undefined,
+        // The loading deck's trims and reading times are the form's; an autoplayed episode shows its own card only.
+        form: form(),
+        autoNext: props.autoNext,
       }, false, "url"),
     );
   });
@@ -565,6 +572,18 @@ function PlayerPage(props: {
   let cuesEl: HTMLDivElement | undefined;
   let topEl: HTMLDivElement | undefined;
   let titleEl: HTMLElement | undefined;
+  // Where the loading head starts once a fact card shows (desktop, phone): right of the whole Back row, whose
+  // Choose another version keeps its room through the wait.
+  const [headAt, setHeadAt] = createSignal<number | undefined>(undefined);
+  const backRow = (row: HTMLDivElement) => {
+    const measure = () => titleEl && setHeadAt(titleEl.offsetLeft + row.offsetLeft + row.offsetWidth + (parseFloat(getComputedStyle(row).columnGap) || 0));
+    const seen = new ResizeObserver(measure);
+    seen.observe(row);
+    onCleanup(() => {
+      seen.disconnect();
+      setHeadAt(undefined);
+    });
+  };
   // The profile's two-line settings (plans/dual-subtitles.md 4): how they draw, and the second only when paused.
   const layout = () => prefs.state.data?.subtitleLayout ?? "stacked";
   const onPause = () => !!prefs.state.data?.secondOnPause;
@@ -1369,7 +1388,7 @@ function PlayerPage(props: {
     report();
     const href = nextHref();
     // Never from under Versions: the viewer is choosing what plays.
-    if (href && prefs.state.data?.autoplayNext && !stopped() && !layer()) navigate(href, { replace: true, state: carried() });
+    if (href && prefs.state.data?.autoplayNext && !stopped() && !layer()) navigate(href, { replace: true, state: { ...carried(), autoNext: true } });
     else {
       setOsd(false);
       setEnded(true);
@@ -1806,6 +1825,9 @@ function PlayerPage(props: {
         background={hidden() ? undefined : ctx.details()?.background}
         lines={waitLines()}
         action={form() === "tv" ? anotherButton() : undefined}
+        deck={zapping() ? null : snap()?.deck}
+        headAt={form() === "tv" ? undefined : headAt()}
+        keys={form() === "tv"}
       />
       <p class="sr" aria-live="polite">
         {another() && !zapping() ? nextVersion.anotherReady : ""}
@@ -1821,7 +1843,7 @@ function PlayerPage(props: {
         {/* A remote has Back; a desktop and a phone have it here, in every state. */}
         <Show when={form() !== "tv"}>
           {/* Choose another version sits beside Back here (under the stage line on TV): Tab reaches it after Back. */}
-          <div class="pback-row">
+          <div class="pback-row" ref={backRow}>
             <button class="pback" data-f="player:leave" aria-label="Back" onClick={goBack}>
               <ArrowLeft aria-hidden />
             </button>
