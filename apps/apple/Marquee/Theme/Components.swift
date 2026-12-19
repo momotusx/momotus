@@ -99,6 +99,11 @@ extension ArtLoader {
         guard let url = url.flatMap(URL.init(string:)) else { return nil }
         return await image(url, maxPixels: maxPixels)
     }
+
+    /// The decoded art for a core URL string already in memory, or nil.
+    nonisolated func cached(_ url: String?, maxPixels: Int) -> DecodedArt? {
+        url.flatMap(URL.init(string:)).flatMap { cached($0, maxPixels: maxPixels) }
+    }
 }
 
 /// A short fade for art that had to load; none for memory hits.

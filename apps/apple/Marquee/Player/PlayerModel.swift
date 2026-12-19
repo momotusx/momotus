@@ -369,7 +369,8 @@ final class PlayerModel {
     var loadingArt: LoadingArt {
         let details = titleView.header?.details
         return LoadingRules.art(
-            logo: details?.logo, backdrop: details?.background, known: details != nil || titleView.failure != nil,
+            logo: details?.logo, backdrop: details?.background,
+            known: LoadingRules.known(header: titleView.header?.state, details: details != nil, failed: titleView.failure != nil),
             nameShown: nameShown)
     }
 
@@ -930,6 +931,8 @@ final class PlayerModel {
     /// Try again on the card for a view that could not open: open it again.
     func reopen() {
         openError = nil
+        // A hand retry of an autoplayed episode is a press: the deck no longer hears autoplay.
+        route.autoNext = false
         opens += 1
     }
 

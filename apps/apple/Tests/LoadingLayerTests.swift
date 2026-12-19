@@ -40,6 +40,20 @@ private func source(_ path: String) throws -> String {
     #expect(LoadingRules.mark(known: true, logo: nil, loaded: false, done: true) == .name)
 }
 
+/// A title the meta addon no longer serves settles as failed or not allowed with no details: that is an answer, so
+/// the mark falls to the play target's name instead of waiting for a logo that never comes.
+@Test func aSettledHeaderWithNoDetailsIsKnown() {
+    #expect(!LoadingRules.known(header: nil, details: false, failed: false), "no header yet")
+    #expect(!LoadingRules.known(header: .loading, details: false, failed: false))
+    #expect(LoadingRules.known(header: .loading, details: true, failed: false))
+    #expect(LoadingRules.known(header: .ready, details: true, failed: false))
+    #expect(LoadingRules.known(header: .failed(reason: "gone"), details: false, failed: false))
+    #expect(LoadingRules.known(header: .notAllowed, details: false, failed: false))
+    #expect(LoadingRules.known(header: nil, details: false, failed: true), "the view itself failed")
+    let art = LoadingRules.art(logo: nil, backdrop: nil, known: true, nameShown: true)
+    #expect(LoadingRules.mark(known: art.known, logo: art.logo, loaded: false, done: true) == .name)
+}
+
 /// The logo is sized from its drawn box: ArtLoader's scan crops the transparent margins as it decodes, so a wide
 /// canvas with a small logo in it fills by the logo's own shape.
 @Test func theLogoIsTrimmedToItsDrawnBoxAndSizedByItsShape() throws {
@@ -116,7 +130,12 @@ private func source(_ path: String) throws -> String {
     #expect(overlay.contains(".id(model.route.id)"), "a next episode's start fills on from the last one")
     // The controls wait for the picture: the layer's Back is the one control, and on the TV nothing takes focus.
     #expect(try body(of: "private var controlsShown: Bool", in: screen).contains("&& !starting"))
-    #expect(screen.contains("if !controls, !starting, model.playback?.phase != \"failed\", !model.showEndCard {"))
+    // On the TV the invisible catcher stays over a start (Menu cancels, the first press reaches the pill) and brings
+    // nothing back until the picture shows.
+    #expect(screen.contains("if !controls, model.playback?.phase != \"failed\", !model.showEndCard {"))
+    #expect(screen.contains("Button { if !starting { touched(toggle: false) } } label: {"))
+    #expect(screen.contains(".onMoveCommand { _ in if !starting { touched(toggle: false) } }"))
+    #expect(try body(of: "private func backButton(", in: try source("Player/LoadingLayer.swift")).contains(".accessibilitySortPriority(1)"), "VoiceOver reaches Back first")
     let layerFile = try source("Player/LoadingLayer.swift")
     #expect(layerFile.contains(".modifier(Pulse(on: !reduceMotion))"), "the pulse runs under reduced motion")
     #expect(layerFile.contains("ArtLoader.shared.image(logo, maxPixels: ArtSize.logo)"), "the logo skips the loader's trim")

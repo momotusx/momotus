@@ -124,14 +124,15 @@ struct PlayerScreen: View {
                 #if os(tvOS)
                 // A remote has no picture to tap: with the controls hidden this
                 // invisible target holds focus, and a click or any move brings
-                // them back (Play/Pause is on the whole screen, below).
-                if !controls, !starting, model.playback?.phase != "failed", !model.showEndCard {
-                    Button { touched(toggle: false) } label: {
+                // them back (Play/Pause is on the whole screen, below). Over a start it stays, so Menu cancels and nothing
+                // else takes focus by itself, but it brings nothing back: the controls wait for the first frame.
+                if !controls, model.playback?.phase != "failed", !model.showEndCard {
+                    Button { if !starting { touched(toggle: false) } } label: {
                         Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                     }
                     .buttonStyle(BareStyle())
                     .focused($catcherFocused)
-                    .onMoveCommand { _ in touched(toggle: false) }
+                    .onMoveCommand { _ in if !starting { touched(toggle: false) } }
                     .onAppear { if model.segment == nil && !model.showNext { catcherFocused = true } }
                     .ignoresSafeArea()
                     .accessibilityLabel("Show controls")
