@@ -48,6 +48,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -56,7 +57,9 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,9 +77,11 @@ import app.marquee.core.views.ViewStatus
 import app.marquee.design.BadgeLook
 import app.marquee.design.BadgeRow
 import app.marquee.design.Chip
+import app.marquee.design.FocusInk
 import app.marquee.design.Form
 import app.marquee.design.Icons
 import app.marquee.design.Marquee
+import app.marquee.design.MarqueeFonts
 import app.marquee.design.MqIcon
 import app.marquee.design.MqText
 import app.marquee.design.RoundButton
@@ -297,7 +302,8 @@ fun VersionsPanel(
         Box(film.pointerInput(Unit) { detectTapGestures { onClose() } })
         Column(
             place
-                .background(Marquee.colors.glassStrong)
+                // On a phone the panel is opaque: the bar and the lines under it would show through and meet its foot.
+                .background(if (tv) Marquee.colors.glassStrong else Marquee.colors.bg)
                 // A remote's Back while the focus is in the panel: it closes, the player never sees it.
                 .onPreviewKeyEvent { e ->
                     if (e.key != Key.Back) return@onPreviewKeyEvent false
@@ -338,7 +344,8 @@ fun VersionsPanel(
             Filters(filters, filter, chip) { chosen = it }
             failure?.let { MqText(it, role = TextRole.Callout, color = Marquee.colors.muted, maxLines = 2) }
             // An upright sheet has no room for the header; each row says its columns.
-            if (!sheet) Header()
+            val starts = startsWidth(panelRows(snapshot))
+            if (!sheet) Header(starts)
             val list = rememberLazyListState(rows.indexOfFirst { it.key == playing }.coerceAtLeast(0))
             val foot = StreamChoiceCopy.largerFoot(snapshot, hideCap)
             val emptied = emptiedLine(snapshot, filter)
@@ -350,6 +357,7 @@ fun VersionsPanel(
                         row.key == playing,
                         { play(row.key) },
                         if (entry) Modifier.focusRequester(first) else Modifier,
+                        starts,
                     )
                 }
             }
@@ -456,15 +464,37 @@ private fun Filters(
 
 /** The column header (2.3.4). */
 @Composable
-private fun Header() {
+private fun Header(starts: Dp) {
     val c = StreamChoiceCopy.Columns
     Columns(Modifier.clearAndSetSemantics {}.padding(bottom = 4.dp), quiet = true) { ink ->
         MqText(c.FEATURES, Modifier.weight(1f), role = TextRole.Caption, color = ink, maxLines = 1)
         Cell(c.SHARED_BY, widths().shared, ink, end = true)
-        Cell(c.STARTS, widths().starts, ink)
+        Cell(c.STARTS, starts, ink)
         Cell(c.SIZE, widths().size, ink, end = true)
         Spacer(Modifier.width(widths().playing))
     }
+}
+
+/**
+ * The Starts column: its form's width, or its longest line whole when that is wider (a larger text size, "Should
+ * start quickly"), so no row's line is cut short while the release column has room; up to 1.6 times the form's width,
+ * so the release column keeps its badges. An upright sheet keeps its width: its release column has no room to give.
+ */
+@Composable
+private fun startsWidth(rows: List<VersionRow>): Dp {
+    val tv = Marquee.form == Form.Tv
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(fontSize = Marquee.type.callout, fontFamily = MarqueeFonts.text)
+    val lines = rows.map { StreamChoiceCopy.rowLine(it).text }.distinct()
+    val longest =
+        remember(lines, style) {
+            lines.maxOfOrNull { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width } ?: 0
+        }
+    // The tone's icon and its gap before the words, as ToneWord draws them.
+    val icon = if (tv) 36.dp else 24.dp
+    val base = widths().starts
+    if (uprightPhone()) return base
+    return (with(LocalDensity.current) { longest.toDp() } + icon + 1.dp).coerceIn(base, base * STARTS_GROWTH)
 }
 
 /** The fixed columns' widths, by form. */
@@ -528,13 +558,13 @@ private fun PanelRow(
     playing: Boolean,
     onPlay: () -> Unit,
     modifier: Modifier,
+    starts: Dp,
 ) {
     val tv = Marquee.form == Form.Tv
     var focused by remember { mutableStateOf(false) }
     val lit = tv && focused
     val colors = if (lit) Marquee.colors.inverted() else Marquee.colors
     val line = StreamChoiceCopy.rowLine(row)
-    val w = widths()
     Box(
         modifier
             .fillMaxWidth()
@@ -555,35 +585,49 @@ private fun PanelRow(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Columns { _ ->
-            BadgeRow(
-                VersionsCopy.badges(row).map { it.text to badgeLook(it.look) },
-                Modifier.weight(1f),
-            )
-            Cell(
-                sharedBy(row),
-                w.shared,
-                if (row.status is VersionStatus.Torrent) colors.text else colors.muted,
-                end = true,
-            )
-            ToneWord(line.text, tone(line.tone), Modifier.width(w.starts), maxLines = 1)
-            Cell(row.sizeBytes?.let(Format::bytes).orEmpty(), w.size, colors.text, end = true, weight = FontWeight.Bold)
-            Row(
-                Modifier.width(w.playing),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (playing) MqIcon(Icons.Check, tint = colors.text, size = if (tv) 22.dp else 14.dp)
-                if (playing && w.playing > WORD_ROOM) {
-                    MqText(
-                        StreamChoiceCopy.PLAYING,
-                        role = TextRole.Caption,
-                        color = colors.text,
-                        weight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
+        // A lit row's words, badges and status draw in its dark ink, never white on its white fill.
+        FocusInk(colors) { RowCells(row, playing, line, starts) }
+    }
+}
+
+@Composable
+private fun RowCells(
+    row: VersionRow,
+    playing: Boolean,
+    line: StreamChoiceCopy.Line,
+    starts: Dp,
+) {
+    val colors = Marquee.colors
+    val tv = Marquee.form == Form.Tv
+    val w = widths()
+    Columns { _ ->
+        BadgeRow(
+            VersionsCopy.badges(row).map { it.text to badgeLook(it.look) },
+            Modifier.weight(1f),
+        )
+        Cell(
+            sharedBy(row),
+            w.shared,
+            if (row.status is VersionStatus.Torrent) colors.text else colors.muted,
+            end = true,
+        )
+        ToneWord(line.text, tone(line.tone), Modifier.width(starts), maxLines = 1)
+        Cell(row.sizeBytes?.let(Format::bytes).orEmpty(), w.size, colors.text, end = true, weight = FontWeight.Bold)
+        Row(
+            Modifier.width(w.playing),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (playing) MqIcon(Icons.Check, tint = colors.text, size = if (tv) 22.dp else 14.dp)
+            if (playing && w.playing > WORD_ROOM) {
+                MqText(
+                    StreamChoiceCopy.PLAYING,
+                    role = TextRole.Caption,
+                    color = colors.text,
+                    weight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }
@@ -625,6 +669,9 @@ private const val PHONE_SHARE = 640f / 844f
 
 /** The panel, for tests. */
 const val VERSIONS_PANEL_TAG = "versions-panel"
+
+/** How far the Starts column may grow past its form's width for its longest line. */
+private const val STARTS_GROWTH = 1.6f
 
 /** The least room for the Playing word beside its check. */
 private val WORD_ROOM = 40.dp
