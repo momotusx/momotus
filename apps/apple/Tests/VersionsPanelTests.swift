@@ -45,6 +45,25 @@ private let fourKHidden = PanelFixtures.fourKHidden
     #expect(Rules.filters(torrents, in: s).first { $0.filter == .section("other") }?.count == 0)
 }
 
+/// The four qualities always show (the design's B11); one listing none is dimmed and passed over by the focus, unless
+/// the size filter emptied it, which then opens on why. Direct links shows when the size filter hid one too.
+@Test func anEmptyQualityIsDimmedUnlessTheSizeFilterEmptiedIt() throws {
+    let s = try snapshot(hidden: #"{"count": 4, "overBytes": 10737418240, "byQuality": {"uhd": 3, "fhd": 0, "hd": 0, "other": 0}, "direct": 1}"#)
+    // No 4K, 720p or direct link listed: 4K and Direct links were emptied by the cap, 720p and below has none at all.
+    let listed = Rules.rows(s).filter { !["d", "c", "e"].contains($0.key) }
+    let chips = Rules.filters(listed, in: s)
+    #expect(chips.map(\.label) == ["All", "4K", "1080p", "720p and below", "Other", "Direct links"])
+    #expect(chips.map(\.dimmed) == [false, false, false, true, true, false])
+    #expect(Rules.filters(Rules.rows(s), in: s).allSatisfy { !$0.dimmed })
+    // Left and Right pass the dimmed ones by, and hold at the ends.
+    #expect(Rules.move(.filter(2), .right, filters: 6, dimmed: [3, 4], rows: 0, show: false, selected: 2) == .filter(5))
+    #expect(Rules.move(.filter(5), .left, filters: 6, dimmed: [3, 4], rows: 0, show: false, selected: 5) == .filter(2))
+    #expect(Rules.move(.filter(2), .right, filters: 4, dimmed: [3], rows: 0, show: false, selected: 2) == .filter(2))
+    let panel = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Versions/VersionsPanel.swift"), encoding: .utf8)
+    #expect(panel.contains(".disabled(chip.dimmed)\n                    .opacity(chip.dimmed ? 0.4 : 1)"))
+    #expect(panel.contains("dimmed: Set(chips.indices.filter { chips[$0].dimmed })"))
+}
+
 @Test func aRowTheSectionsDoNotListSortsByItsQuality() throws {
     let s = try snapshot()
     let plugin = try JSONDecoder().decode(VersionRow.self, from: Data(row("p", "4K").utf8))
@@ -107,6 +126,10 @@ private let fourKHidden = PanelFixtures.fourKHidden
     #expect(Rules.emptied(.section("hd"), shown: 0, s) == nil)
     #expect(Rules.emptied(.all, shown: 0, s) == nil)
     #expect(Rules.emptied(.section("uhd"), shown: 0, try snapshot()) == nil)
+    // Direct links and Other say their word in lower case, Direct links in the singular.
+    let links = try snapshot(hidden: #"{"count": 5, "overBytes": 10737418240, "byQuality": {"uhd": 0, "fhd": 0, "hd": 0, "other": 2}, "direct": 3}"#)
+    #expect(Rules.emptied(.direct, shown: 0, links) == "All 3 direct link versions are over 10 GB")
+    #expect(Rules.emptied(.section("other"), shown: 0, links) == "All 2 other versions are over 10 GB")
 }
 
 @Test func theFootNamesTheCountAndTheCap() throws {
