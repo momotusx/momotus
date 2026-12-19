@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +80,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -1167,7 +1169,7 @@ fun BadgeRow(
     // The badge line keeps its height with no badge in it, so a row whose quality is not stated is one height too.
     Row(
         modifier.heightIn(min = if (tv) 31.dp else 13.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(badgeGap(tv)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for ((text, look) in badges) {
@@ -1183,28 +1185,12 @@ fun BadgeRow(
                     // TV keeps Apple's measured 31, its text drawn on the fixed point canvas.
                     .then(if (tv) Modifier.height(31.dp) else Modifier.heightIn(min = 13.dp))
                     .then(box)
-                    .padding(
-                        horizontal =
-                            if (look == BadgeLook.Plain) {
-                                0.dp
-                            } else if (tv) {
-                                8.dp
-                            } else {
-                                3.dp
-                            },
-                        vertical = if (tv) 0.dp else 1.dp,
-                    ),
+                    .padding(horizontal = badgePad(look, tv), vertical = if (tv) 0.dp else 1.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(
                     text,
-                    style =
-                        TextStyle(
-                            color = if (look == BadgeLook.Filled) Marquee.colors.surface else ink,
-                            fontSize = if (tv) 23.sp else 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = MarqueeFonts.text,
-                        ),
+                    style = badgeStyle(tv).copy(color = if (look == BadgeLook.Filled) Marquee.colors.surface else ink),
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -1212,6 +1198,41 @@ fun BadgeRow(
         }
     }
 }
+
+/**
+ * The width [BadgeRow] draws [badges] in, on a TV or a phone: each word at its size, each badge's padding, the gaps
+ * between. A column that keeps its badges whole gives up no less.
+ */
+fun badgeRowWidth(
+    badges: List<Pair<String, BadgeLook>>,
+    tv: Boolean,
+    measurer: TextMeasurer,
+    density: Density,
+): Dp {
+    if (badges.isEmpty()) return 0.dp
+    val words =
+        badges.sumOf { (text, _) ->
+            measurer.measure(text, badgeStyle(tv), maxLines = 1, softWrap = false).size.width
+        }
+    return with(density) { words.toDp() } + badges.fold(0.dp) { sum, (_, look) -> sum + badgePad(look, tv) * 2 } +
+        badgeGap(tv) * (badges.size - 1)
+}
+
+private fun badgeStyle(tv: Boolean) =
+    TextStyle(fontSize = if (tv) 23.sp else 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = MarqueeFonts.text)
+
+private fun badgePad(
+    look: BadgeLook,
+    tv: Boolean,
+) = if (look == BadgeLook.Plain) {
+    0.dp
+} else if (tv) {
+    8.dp
+} else {
+    3.dp
+}
+
+private fun badgeGap(tv: Boolean) = if (tv) 14.dp else 8.dp
 
 /** A version's language when it is not the viewer's ("Turkish"): a quiet tag on the `raised` fill beside its quality. */
 @Composable

@@ -1,5 +1,6 @@
 package app.marquee.player
 
+import androidx.compose.ui.unit.dp
 import app.marquee.core.StreamChoiceCopy
 import app.marquee.core.StreamChoiceCopy.LargerFoot
 import app.marquee.core.model.Group
@@ -206,5 +207,17 @@ class VersionsPanelTest {
         assertNull(StreamChoiceCopy.largerFoot(snapshot(), 10 * gib))
         assertNull(StreamChoiceCopy.largerFoot(snapshot(larger.copy(count = 0)), 10 * gib))
         assertNull(StreamChoiceCopy.largerFoot(null, 10 * gib))
+    }
+
+    @Test
+    fun `the Starts column takes its longest line whole from the Picture column's room, never under its own width`() {
+        // The Pixel walk sideways (816 dp): a 577 dp row, "Plays without storing the whole file" 197 dp, badges 91 dp.
+        assertEquals(222.dp, startsColumn(197.dp, 91.dp, 577.dp, tv = false, upright = false))
+        // Short lines keep the form's width.
+        assertEquals(128.dp, startsColumn(80.dp, 91.dp, 577.dp, tv = false, upright = false))
+        // With no room past the badges the line is cut at the room left, never into the badges.
+        assertEquals(150.dp, startsColumn(197.dp, 179.dp, 577.dp, tv = false, upright = false))
+        // Upright the sheet has no room: the form's width.
+        assertEquals(120.dp, startsColumn(197.dp, 91.dp, 354.dp, tv = false, upright = true))
     }
 }

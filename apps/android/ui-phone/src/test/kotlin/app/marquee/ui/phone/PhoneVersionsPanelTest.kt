@@ -142,8 +142,8 @@ class PhoneVersionsPanelTest {
                     row("u1", "4K", 10),
                     row("f1", "1080p", 900),
                     row("f2", "1080p", 800),
-                    // The longest line a row says, whole sideways.
-                    row("f3", "1080p", 700, ReasonLine.Should(700, 2 * gib)),
+                    // The longest line a row says, whole sideways (the Pixel walk's "Plays without storing the wh...").
+                    row("f3", "1080p", 700, ReasonLine.Buffer(700, 2 * gib, 5, gib)),
                 ),
             hidden = HiddenSummary(0),
             done = true,

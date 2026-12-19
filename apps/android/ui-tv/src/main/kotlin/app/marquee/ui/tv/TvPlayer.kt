@@ -205,6 +205,9 @@ fun TvPlayer(
     var menuBox by remember { mutableStateOf<Rect?>(null) }
     val ended = stage == Stage.Ended
     val showControls = osd && live && !ended && !opening
+    // The bar at the foot gives way to the versions panel, as on a phone: under its glass it would meet the panel's
+    // foot. The rest of the controls (the title, the focus they hold) stay as they are, for its close.
+    val bar = showControls && !versionsOpen
     // The loading screen over the paused picture while it waits for data.
     val stalled = stage == Stage.Buffering && controller.picture
     // Choose another version when the core offers it, on the loading screen (20 s into the start) and over a stalled
@@ -535,7 +538,7 @@ fun TvPlayer(
             controller.player,
             Modifier.fillMaxSize(),
             controller.subtitleSize,
-            subtitleLift = if (showControls) controlsHeight + stripCover else 0.dp,
+            subtitleLift = if (bar) controlsHeight + stripCover else 0.dp,
             addonCues = { controller.addonCues() }.takeIf { controller.addonOn },
             videoRatio = controller.videoRatio,
             secondCues = { controller.secondCues() }.takeIf { controller.secondOn },
@@ -569,7 +572,7 @@ fun TvPlayer(
         // Scrims run edge to edge (no box with an edge to see), so the words over bright pictures hold their
         // contrast; the foot's top follows an open strip (section 5, scrim).
         AnimatedVisibility(
-            visible = showControls,
+            visible = bar,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(),
             exit = fadeOut(),
@@ -638,7 +641,7 @@ fun TvPlayer(
         }
 
         AnimatedVisibility(
-            visible = showControls,
+            visible = bar,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(),
             exit = fadeOut(),
@@ -668,7 +671,7 @@ fun TvPlayer(
         }
 
         // The strips over the bar's ends (section 5); Down from one goes back to its pill.
-        if (showControls) {
+        if (bar) {
             // Over Skip or Up Next when one shows in the corner: a strip opened then never meets it (D23).
             val cardLift = if (showSkip || (showNext && !ended && next != null)) cardHeight + stripLift() else 0.dp
             val placed =
@@ -790,7 +793,7 @@ fun TvPlayer(
                     modifier =
                         Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(end = safe.side, bottom = if (showControls) controlsHeight + CARD_GAP else 96.dp)
+                            .padding(end = safe.side, bottom = if (bar) controlsHeight + CARD_GAP else 96.dp)
                             .onSizeChanged { cardHeight = with(density) { it.height.toDp() } },
                 )
             }
