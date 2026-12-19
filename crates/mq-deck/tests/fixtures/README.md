@@ -1,0 +1,1 @@
+Recorded 2026-12-19 by `cargo run -p mq-deck --features fetch --example record` from Wikidata's Action API, TVmaze and Cinemeta (Wikidata CC0, TVmaze CC BY-SA 4.0). Each `answers.json` holds only the parts of each answer the build reads; `facts.json` is what the build made of them.

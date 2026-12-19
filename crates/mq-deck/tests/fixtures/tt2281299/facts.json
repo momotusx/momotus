@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "complete": true,
+  "name": "Invertigo",
+  "year": 2014,
+  "ratio": null,
+  "genres": [
+    "horror film",
+    "science fiction film"
+  ],
+  "crew": [
+    {
+      "role": "director",
+      "names": [
+        "D.J. Caruso"
+      ],
+      "other": [
+        {
+          "title": "Eagle Eye",
+          "year": 2008,
+          "sitelinks": 41
+        },
+        {
+          "title": "xXx Return of Xander Cage",
+          "year": 2017,
+          "sitelinks": 39
+        },
+        {
+          "title": "Disturbia",
+          "year": 2007,
+          "sitelinks": 37
+        }
+      ],
+      "won": [],
+      "nominated": [],
+      "filmography": [
+        "tt0235737",
+        "tt0364045",
+        "tt0417217",
+        "tt0486822",
+        "tt1059786",
+        "tt2014254",
+        "tt1464540",
+        "tt1905042",
+        "tt2281299",
+        "tt2364897",
+        "tt1293847",
+        "tt11365186",
+        "tt10131024",
+        "tt32084246"
+      ]
+    },
+    {
+      "role": "screenplay",
+      "names": [
+        "Ehren Kruger"
+      ],
+      "other": [],
+      "won": [],
+      "nominated": [],
+      "filmography": []
+    }
+  ],
+  "music": null,
+  "place": {
+    "filming": [
+      {
+        "name": "New York City",
+        "lat": 40.71277777777778,
+        "lon": -74.00611111111111
+      }
+    ],
+    "countries": [],
+    "releases": []
+  },
+  "page": null,
+  "career": {
+    "director": {
+      "name": "D.J. Caruso",
+      "before": [
+        {
+          "title": "Eagle Eye",
+          "year": 2008,
+          "sitelinks": 41
+        },
+        {
+          "title": "I Am Number Four",
+          "year": 2011,
+          "sitelinks": 36
+        }
+      ]
+    },
+    "lead": null
+  },
+  "follows": null,
+  "reception": {
+    "scores": [],
+    "wins": [],
+    "academy_nominations": 0,
+    "budget_usd": null
+  },
+  "series": null,
+  "episode": null
+}

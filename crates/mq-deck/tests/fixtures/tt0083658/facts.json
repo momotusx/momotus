@@ -1,0 +1,373 @@
+{
+  "version": 1,
+  "complete": true,
+  "name": "Blade Runner",
+  "year": 1982,
+  "ratio": "2.35:1",
+  "genres": [
+    "tech noir",
+    "cyberpunk",
+    "thriller film",
+    "neo-noir",
+    "dystopian film",
+    "film noir",
+    "science fiction film",
+    "drama film",
+    "action film",
+    "crime film",
+    "crime drama film",
+    "crime thriller film"
+  ],
+  "crew": [
+    {
+      "role": "director",
+      "names": [
+        "Ridley Scott"
+      ],
+      "other": [
+        {
+          "title": "Gladiator",
+          "year": 2000,
+          "sitelinks": 108
+        },
+        {
+          "title": "Alien",
+          "year": 1979,
+          "sitelinks": 84
+        },
+        {
+          "title": "The Martian",
+          "year": 2015,
+          "sitelinks": 72
+        }
+      ],
+      "won": [],
+      "nominated": [
+        {
+          "award": "Saturn Award for Best Director",
+          "year": 1983,
+          "who": [
+            "Ridley Scott"
+          ]
+        }
+      ],
+      "filmography": [
+        "tt0075968",
+        "tt0078748",
+        "tt0083658",
+        "tt0089469",
+        "tt0094008",
+        "tt0096933",
+        "tt0103074",
+        "tt0103594",
+        "tt0118158",
+        "tt0119173",
+        "tt0172495",
+        "tt0212985",
+        "tt0265086",
+        "tt0325805",
+        "tt0320661",
+        "tt0411098",
+        "tt0401445",
+        "tt0765429",
+        "tt0758774",
+        "tt0955308",
+        "tt1446714",
+        "tt2193215",
+        "tt1528100",
+        "tt3659388",
+        "tt5294550",
+        "tt2316204",
+        "tt4244994",
+        "tt11214590",
+        "tt13287846",
+        "tt9218128",
+        "tt21285562"
+      ]
+    },
+    {
+      "role": "screenplay",
+      "names": [
+        "Hampton Fancher",
+        "David Peoples"
+      ],
+      "other": [],
+      "won": [],
+      "nominated": [],
+      "filmography": []
+    },
+    {
+      "role": "cinematography",
+      "names": [
+        "Jordan Cronenweth"
+      ],
+      "other": [
+        {
+          "title": "Peggy Sue Got Married",
+          "year": 1986,
+          "sitelinks": 41
+        },
+        {
+          "title": "The Front Page",
+          "year": 1974,
+          "sitelinks": 31
+        },
+        {
+          "title": "The Adventures of Buckaroo Banzai Across the 8th Dimension",
+          "year": 1984,
+          "sitelinks": 25
+        }
+      ],
+      "won": [
+        {
+          "award": "Los Angeles Film Critics Association Award for Best Cinematography",
+          "year": 1982,
+          "who": [
+            "Jordan Cronenweth"
+          ]
+        },
+        {
+          "award": "BAFTA Award for Best Cinematography",
+          "year": 1983,
+          "who": [
+            "Jordan Cronenweth"
+          ]
+        }
+      ],
+      "nominated": [],
+      "filmography": []
+    },
+    {
+      "role": "editor",
+      "names": [
+        "Terry Rawlings"
+      ],
+      "other": [
+        {
+          "title": "Alien",
+          "year": 1979,
+          "sitelinks": 84
+        },
+        {
+          "title": "GoldenEye",
+          "year": 1995,
+          "sitelinks": 68
+        },
+        {
+          "title": "Chariots of Fire",
+          "year": 1981,
+          "sitelinks": 61
+        }
+      ],
+      "won": [],
+      "nominated": [
+        {
+          "award": "BAFTA Award for Best Editing",
+          "year": 1983,
+          "who": [
+            "Terry Rawlings"
+          ]
+        }
+      ],
+      "filmography": []
+    },
+    {
+      "role": "productionDesign",
+      "names": [
+        "Lawrence G. Paull"
+      ],
+      "other": [
+        {
+          "title": "Man of the House",
+          "year": 1995,
+          "sitelinks": 14
+        }
+      ],
+      "won": [
+        {
+          "award": "BAFTA Award for Best Production Design",
+          "year": 1983,
+          "who": [
+            "Lawrence G. Paull"
+          ]
+        }
+      ],
+      "nominated": [
+        {
+          "award": "Academy Award for Best Production Design",
+          "year": 1983,
+          "who": [
+            "Lawrence G. Paull",
+            "David Snyder",
+            "Linda DeScenna"
+          ]
+        }
+      ],
+      "filmography": []
+    }
+  ],
+  "music": {
+    "name": "Vangelis",
+    "other": [
+      {
+        "title": "Chariots of Fire",
+        "year": 1981,
+        "sitelinks": 61
+      },
+      {
+        "title": "Alexander",
+        "year": 2004,
+        "sitelinks": 59
+      },
+      {
+        "title": "1492 – Conquest of Paradise",
+        "year": 1992,
+        "sitelinks": 43
+      }
+    ],
+    "won": [],
+    "nominated": [
+      {
+        "award": "BAFTA Award for Best Original Music",
+        "year": 1983,
+        "who": [
+          "Vangelis"
+        ]
+      },
+      {
+        "award": "Golden Globe Award for Best Original Score",
+        "year": 1983,
+        "who": [
+          "Vangelis"
+        ]
+      }
+    ],
+    "top": {
+      "award": "Academy Award for Best Original Score",
+      "year": 1982,
+      "work": "Chariots of Fire"
+    }
+  },
+  "place": {
+    "filming": [
+      {
+        "name": "Los Angeles",
+        "lat": 34.05223,
+        "lon": -118.24368
+      }
+    ],
+    "countries": [
+      "United States",
+      "Hong Kong"
+    ],
+    "releases": [
+      {
+        "date": "1982-06-25",
+        "country": "United States",
+        "lat": 39.828175,
+        "lon": -98.5795
+      },
+      {
+        "date": "1982-09-10",
+        "country": "Sweden",
+        "lat": 61.0,
+        "lon": 15.0
+      },
+      {
+        "date": "1982-09-24",
+        "country": "Denmark",
+        "lat": 56.0,
+        "lon": 10.0
+      },
+      {
+        "date": "1982-10-14",
+        "country": "Germany",
+        "lat": 51.0,
+        "lon": 10.0
+      }
+    ]
+  },
+  "page": {
+    "title": "Do Androids Dream of Electric Sheep?",
+    "author": "Philip K. Dick",
+    "year": 1968,
+    "kind": "literary work"
+  },
+  "career": {
+    "director": {
+      "name": "Ridley Scott",
+      "before": [
+        {
+          "title": "The Duellists",
+          "year": 1977,
+          "sitelinks": 27
+        },
+        {
+          "title": "Alien",
+          "year": 1979,
+          "sitelinks": 84
+        }
+      ]
+    },
+    "lead": {
+      "name": "Harrison Ford",
+      "age": 39,
+      "prev": {
+        "title": "Raiders of the Lost Ark",
+        "year": 1981,
+        "sitelinks": 80
+      }
+    }
+  },
+  "follows": null,
+  "reception": {
+    "scores": [
+      {
+        "source": "Metacritic",
+        "value": "84/100",
+        "count": 15,
+        "date": "2026-01-15",
+        "of": null
+      },
+      {
+        "source": "Rotten Tomatoes",
+        "value": "89%",
+        "count": 132,
+        "date": "2026-01-15",
+        "of": null
+      }
+    ],
+    "wins": [
+      {
+        "award": "Los Angeles Film Critics Association Award for Best Cinematography",
+        "year": 1982,
+        "who": [
+          "Jordan Cronenweth"
+        ]
+      },
+      {
+        "award": "BAFTA Award for Best Cinematography",
+        "year": 1983,
+        "who": [
+          "Jordan Cronenweth"
+        ]
+      },
+      {
+        "award": "BAFTA Award for Best Production Design",
+        "year": 1983,
+        "who": [
+          "Lawrence G. Paull"
+        ]
+      },
+      {
+        "award": "Hugo Award for Best Dramatic Presentation",
+        "year": 1983,
+        "who": []
+      }
+    ],
+    "academy_nominations": 2,
+    "budget_usd": 28000000
+  },
+  "series": null,
+  "episode": null
+}

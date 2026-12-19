@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "complete": true,
+  "name": "Breaking Bad",
+  "year": 2008,
+  "ratio": "16:9",
+  "genres": [
+    "crime television series",
+    "drama television series",
+    "thriller television series",
+    "black comedy television series",
+    "contemporary Western film"
+  ],
+  "crew": [],
+  "music": null,
+  "place": null,
+  "page": null,
+  "career": null,
+  "follows": null,
+  "reception": {
+    "scores": [],
+    "wins": [],
+    "academy_nominations": 0,
+    "budget_usd": null
+  },
+  "series": {
+    "creators": [
+      "Vince Gilligan"
+    ],
+    "composers": [
+      "Dave Porter"
+    ],
+    "filming": [
+      {
+        "name": "Albuquerque",
+        "lat": 35.08444444444444,
+        "lon": -106.65027777777776
+      }
+    ],
+    "season_episodes": [
+      7,
+      13,
+      13,
+      13,
+      16
+    ],
+    "first_aired": "2008-01-20",
+    "last_aired": "2013-09-29",
+    "network": "AMC"
+  },
+  "episode": null
+}
