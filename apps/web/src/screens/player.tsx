@@ -647,10 +647,12 @@ function PlayerPage(props: {
       const r = document.querySelector<HTMLElement>(`.player-scr ${sel}`)?.getBoundingClientRect();
       return r && local(r);
     };
-    // The subtitle menu stands over the bar at the right: the lines keep to its left, over the bar as usual.
+    // The subtitle menu or the versions panel covers the picture's right: the lines center in the part left in sight.
+    // Its laid-out left, not its rect, so a panel still sliding in is measured where it lands.
     const box = local(screen);
-    const menu = rect(".smenu");
-    setCueRight(menu && !upright() ? box.right - menu.left + 12 : null);
+    const cover = upright() ? null : document.querySelector<HTMLElement>(".player-scr .smenu, .vpanel");
+    const coverLeft = cover?.offsetParent && local(cover.offsetParent.getBoundingClientRect()).left + cover.offsetLeft;
+    setCueRight(coverLeft ? box.right - coverLeft + 12 : null);
     const scale = video.videoWidth && video.videoHeight ? Math.min(box.width / video.videoWidth, box.height / video.videoHeight) : 0;
     setPicture(scale ? video.videoHeight * scale : box.height);
     const bar = rect(".osd");
