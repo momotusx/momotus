@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -178,7 +179,8 @@ fun SubtitleMenu(
     val onFile = shown.any { lang -> lang.key == open && lang.options.any { it.selected } }
     Column(
         modifier
-            .widthIn(max = if (tv) 450.dp else 440.dp)
+            // The design's C3 widths: 900 of a TV's 1920, 440 on a phone.
+            .widthIn(max = if (tv) 900.dp else 440.dp)
             .fillMaxWidth()
             .heightIn(max = maxHeight)
             .clip(RoundedCornerShape(if (tv) 15.dp else 18.dp))
@@ -197,6 +199,8 @@ fun SubtitleMenu(
         }
         Column(
             Modifier
+                // Two rows at least stay in sight above Timing, however tall the foot grows (Style open).
+                .heightIn(min = if (tv) 112.dp else 96.dp)
                 .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
         ) {
@@ -470,7 +474,14 @@ private fun MenuFoot(
         // On a TV and an upright phone the chips wrap, so All subtitle options is never cut off at the menu's edge;
         // sideways a phone's menu has no height to spare and they scroll instead (a flow row never wraps in a scroll).
         FlowRow(
-            if (tv || uprightPhone()) Modifier else Modifier.horizontalScroll(rememberScrollState()),
+            when {
+                // A ghost chip's text in line with Timing's, as far as the menu's edge lets its focused fill go.
+                tv -> Modifier.offset(x = -CHIP_INSET)
+
+                uprightPhone() -> Modifier
+
+                else -> Modifier.horizontalScroll(rememberScrollState())
+            },
             horizontalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 4.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
@@ -511,6 +522,9 @@ fun menuOpensOn(rows: List<TrackChoice>): String? = subtitleLanguages(rows).firs
 @Composable
 fun uprightPhone(): Boolean =
     Marquee.form == Form.Phone && LocalWindowInfo.current.containerSize.let { it.height > it.width }
+
+/** How far the TV foot's chips move left: the room between Timing's text and the menu's edge. */
+private val CHIP_INSET = 17.dp
 
 /** The most of the screen's height a sheet takes on an upright phone; the picture keeps the rest. */
 const val SHEET_SHARE = 0.5f

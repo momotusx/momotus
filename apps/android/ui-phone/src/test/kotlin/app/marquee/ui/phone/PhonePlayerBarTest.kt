@@ -151,7 +151,7 @@ class PhonePlayerBarTest {
     }
 
     @Test
-    fun `Subtitles opens the menu, Back closes Style, then the open language, then the menu, as its pill does`() {
+    fun `Subtitles opens the menu, Back closes Style, then the open language, then the menu`() {
         playing()
         openMenu()
         // Search, Off, then every language; nothing on, so none is open.
@@ -184,26 +184,25 @@ class PhonePlayerBarTest {
         compose.waitForIdle()
         assertTrue(!menu(), "the menu stayed")
         compose.onNodeWithContentDescription("Back 10 seconds").assertExists()
-        // The pill again closes it too.
-        openMenu()
-        compose.onNodeWithContentDescription("Subtitles, Off, 2 languages").performClick()
-        compose.waitForIdle()
-        assertTrue(!menu(), "the pill did not close the menu")
     }
 
     /** A small phone across (640 dp): the menu stays whole on screen, its list scrolling inside it. */
     @Test
     @Config(qualifiers = "w640dp-h360dp")
-    fun `the menu stays on screen on a small phone, over the bar and clear of the title`() {
+    fun `the menu stays on screen on a small phone, the full height at the right, the bar's left half in sight`() {
         playing()
         openMenu()
         compose.onNodeWithContentDescription("English, 1 file").performClick()
         compose.waitForIdle()
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
         val box = compose.onNode(hasTestTag(SUBTITLE_MENU_TAG)).fetchSemanticsNode().boundsInRoot
-        val bar = compose.onNodeWithContentDescription("Position").fetchSemanticsNode().boundsInRoot
-        assertTrue(box.left >= root.left && box.right <= root.right && box.top >= root.top, "$box in $root")
-        assertTrue(box.bottom <= bar.top, "the menu covers the bar: $box, $bar")
+        val speed = compose.onNodeWithContentDescription("Speed", substring = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            box.left >= root.left && box.right <= root.right && box.top >= root.top && box.bottom <= root.bottom,
+            "$box in $root",
+        )
+        assertTrue(box.height >= root.height * 0.8f, "the menu $box does not take the height of $root")
+        assertTrue(speed.right <= box.left, "the menu covers the bar's left half: $box, $speed")
         compose.onNodeWithText("All subtitle options").assertExists()
     }
 
@@ -330,17 +329,14 @@ class PhonePlayerBarTest {
         assertTrue(!menu(), "the menu stayed")
         compose.onNodeWithContentDescription("Back 10 seconds").assertExists()
         compose.runOnIdle { assertEquals(60_000L, play.player.currentPosition) }
-        // Play, Back 10 and Forward 10 count as outside too: the first press only closes the strip (D21).
-        for (press in listOf("Play", "Back 10 seconds", "Forward 10 seconds")) {
-            openMenu()
-            compose.onNodeWithContentDescription(press).performClick()
-            compose.waitForIdle()
-            assertTrue(!menu(), "$press left the menu open")
-            compose.runOnIdle {
-                assertEquals(60_000L, play.player.currentPosition, "$press seeked")
-                assertEquals(PlaybackController.Stage.Paused, controller.stage, "$press played")
-            }
+        // The transport in the middle gives way to the menu, which would meet it, and comes back with it closed.
+        openMenu()
+        for (gone in listOf("Play", "Back 10 seconds", "Forward 10 seconds")) {
+            assertTrue(compose.onAllNodesWithContentDescription(gone).fetchSemanticsNodes().isEmpty(), "$gone shows")
         }
+        back()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Play").assertExists()
     }
 
     @Test
