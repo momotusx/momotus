@@ -11,6 +11,8 @@ struct SubtitleMenuPanel: View {
     var upright = false
     /// The menu's tallest; its list scrolls inside.
     var maxHeight: CGFloat = 560
+    /// The window's room across: an upright phone is narrower than the menu.
+    var maxWidth: CGFloat = .infinity
     /// Today's full picker, on its first line or (`second`) its Second line tab.
     let allOptions: (_ second: Bool) -> Void
     let close: () -> Void
@@ -50,11 +52,10 @@ struct SubtitleMenuPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             if state == .list { searchField }
             list
-            Rectangle().fill(Theme.Palette.line).frame(height: 1).padding(.horizontal, 10).accessibilityHidden(true)
-            footView
+            if !compact { footRule; footView }
         }
         .padding(menuPadding)
-        .frame(width: menuWidth)
+        .frame(width: min(menuWidth, maxWidth))
         .frame(maxHeight: maxHeight)
         .fixedSize(horizontal: false, vertical: true)
         .foregroundStyle(Theme.Palette.text)
@@ -87,6 +88,13 @@ struct SubtitleMenuPanel: View {
             panelFocused = true
             #endif
         }
+    }
+
+    /// Short of room (a phone held across): the foot scrolls with the list, so the languages keep their room.
+    private var compact: Bool { maxHeight < 400 }
+
+    private var footRule: some View {
+        Rectangle().fill(Theme.Palette.line).frame(height: 1).padding(.horizontal, 10).accessibilityHidden(true)
     }
 
     private var menuWidth: CGFloat {
@@ -152,6 +160,10 @@ struct SubtitleMenuPanel: View {
                             Text(w.menu.noMatch).textFont(Theme.type.callout, relativeTo: .callout).foregroundStyle(Theme.Palette.muted).padding(10)
                         }
                     }
+                    if compact {
+                        footRule.padding(.vertical, 6)
+                        footView
+                    }
                 }
             }
             .scrollIndicators(.hidden)
@@ -201,12 +213,15 @@ struct SubtitleMenuPanel: View {
 
     private func fileRow(id: Int, title: String, badges: [SubtitleMenuRules.Badge], selected: Bool) -> some View {
         MenuRow(lit: lit(.option(id)), selected: selected, indent: true) {
-            Text(title).textFont(Theme.type.callout, weight: selected ? .bold : .medium, relativeTo: .callout)
+            // The name and its badges on one line where they fit, else the badges under the name: the name stays whole.
+            let name = Text(title).textFont(Theme.type.callout, weight: selected ? .bold : .medium, relativeTo: .callout)
                 .lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 8)
-            HStack(spacing: 4) { ForEach(badges, id: \.text) { BadgeView(badge: $0) } }
-                .fixedSize()
-                .layoutPriority(1)
+            let marks = HStack(spacing: 4) { ForEach(badges, id: \.text) { BadgeView(badge: $0) } }.fixedSize()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { name.fixedSize(); Spacer(minLength: 8); marks }
+                VStack(alignment: .leading, spacing: 4) { name; marks }.padding(.vertical, 6)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } action: { run(.turnOn(option(id))) }
         .focused($focus, equals: .option(id))
         .id(Row.option(id))

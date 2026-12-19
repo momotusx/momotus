@@ -23,6 +23,13 @@ enum VersionsPanelRules {
     /// iPad about as much as a phone, held between 560 and 880.
     enum Form { case tv, phone, wide }
 
+    /// An upright phone: the panel is a sheet over the screen's lower half, the film above it (as on Android and the
+    /// web), its filters wrapped, no column head, and the playing row its check alone.
+    static func sheet(window: CGSize, form: Form) -> Bool { form == .phone && window.height > window.width }
+    static let sheetShare: CGFloat = 0.5
+    /// A sheet's fixed columns (Shared by, Starts, Size, Playing), Android's; the badges take the rest.
+    static let sheetColumns: (sharedBy: CGFloat, starts: CGFloat, size: CGFloat, playing: CGFloat) = (68, 120, 56, 18)
+
     static let qualities = ["uhd", "fhd", "hd", "other"]
 
     private static var words: StreamChoiceWords { StreamChoice.words }

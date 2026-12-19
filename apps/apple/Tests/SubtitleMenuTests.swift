@@ -149,3 +149,17 @@ private let all = TrackPicker.languages([en1, en2, tr1, de1, fr1], file: [])
     #expect(p.subtitles.map(\.language) == ["en", "en", "tr", "de", "fr"])
     #expect(p.subtitles[0].hashMatch == true && p.url == nil)
 }
+
+/// Seen in the shots: a phone held across left the languages no room under the foot, an upright phone is narrower than
+/// the menu, and the badges cut a file's name to "En...1".
+@Test func theMenuFitsAPhoneAndKeepsAFilesName() throws {
+    let player = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Player")
+    let menu = try String(contentsOf: player.appending(path: "SubtitleMenuPanel.swift"), encoding: .utf8)
+    #expect(menu.contains("private var compact: Bool { maxHeight < 400 }"))
+    #expect(menu.contains("if !compact { footRule; footView }"))
+    #expect(menu.contains("if compact {\n                        footRule.padding(.vertical, 6)\n                        footView"))
+    #expect(menu.contains(".frame(width: min(menuWidth, maxWidth))"))
+    #expect(menu.contains("HStack(spacing: 8) { name.fixedSize(); Spacer(minLength: 8); marks }"))
+    let controls = try String(contentsOf: player.appending(path: "PlayerControls.swift"), encoding: .utf8)
+    #expect(controls.contains("maxWidth: windowWidth > 0 ? windowWidth - 2 * Theme.Space.m : .infinity,"))
+}
