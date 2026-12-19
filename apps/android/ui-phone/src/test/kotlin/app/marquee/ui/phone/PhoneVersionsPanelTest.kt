@@ -203,7 +203,8 @@ class PhoneVersionsPanelTest {
                 .resources.displayMetrics.density
         val rows = compose.onAllNodes(hasContentDescription("Shared by", substring = true)).fetchSemanticsNodes()
         assertTrue(rows.isNotEmpty())
-        for (row in rows) assertTrue(row.boundsInRoot.height >= 48 * density - 1, "a row is ${row.boundsInRoot}")
+        // Its own height, not the part the scrolling list shows.
+        for (row in rows) assertTrue(row.size.height >= 48 * density - 1, "a row is ${row.size}")
     }
 
     @Test
