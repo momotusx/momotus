@@ -38,16 +38,20 @@ import Testing
 
     for (name, size, upright) in [("tv", CGSize(width: 1920, height: 1080), false), ("phone-across", CGSize(width: 844, height: 390), false),
                                   ("phone-upright", CGSize(width: 390, height: 844), true)] {
-        let menu = SubtitleMenuPanel(model: player, upright: upright, maxHeight: max(240, min(560, size.height - 120)),
-                                     allOptions: { _ in }, close: {})
+        // The bar's room as PlayerControls leaves it, and the window's width less its margins.
+        let menu = SubtitleMenuPanel(model: player, upright: upright, maxHeight: max(240, min(560, size.height - 150)),
+                                     maxWidth: size.width - 2 * Theme.Space.m, allOptions: { _ in }, close: {})
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(white: 0.16)))
         try await shots.take("menu-\(name)", size) {
             menu.padding(.trailing, size.width > size.height ? size.width * 0.06 : 0).padding(.bottom, 96)
         }
     }
-    for (name, size) in [("tv", CGSize(width: 1920, height: 1080)), ("phone-upright", CGSize(width: 390, height: 844))] {
+    // The panel in each form's own sizes: the TV's share, a phone held across, an upright phone's sheet.
+    for (name, size, form) in [("tv", CGSize(width: 1920, height: 1080), VersionsPanelRules.Form.tv),
+                               ("phone-across", CGSize(width: 844, height: 390), .phone), ("phone-upright", CGSize(width: 390, height: 844), .phone)] {
         try await shots.take("panel-\(name)", size, alignment: .center) {
-            VersionsPanel(model: versions, heading: target.title, playingKey: "a", cap: 10 * 1_073_741_824, choose: { _ in }, close: {})
+            VersionsPanel(model: versions, heading: target.title, playingKey: "a", cap: 10 * 1_073_741_824, choose: { _ in }, close: {},
+                          form: form)
         }
     }
     try await shots.take("looks", CGSize(width: 760, height: 900), picture: false, alignment: .top) {

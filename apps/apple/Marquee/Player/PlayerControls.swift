@@ -236,6 +236,7 @@ struct PlayerControls: View {
         SubtitleMenuPanel(
             model: model, upright: Self.phone && !landscape,
             maxHeight: max(240, min(560, windowHeight - barHeight - footPadding - Theme.Space.l)),
+            maxWidth: windowWidth > 0 ? windowWidth - 2 * Theme.Space.m : .infinity,
             allOptions: allOptions, close: closeStrip)
     }
 

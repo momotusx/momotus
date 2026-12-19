@@ -131,6 +131,9 @@ private func source(_ path: String) throws -> String {
     #expect(chooser.contains("Text(w.name)\n                        .textFont(Theme.type.callout, weight: .semibold"))
     #expect(chooser.contains(".accessibilityLabel(\"\\(w.name), \\(w.text)\")"))
     #expect(!chooser.contains("Text(w.text)"))
+    // The still fills a 16:9 box of the tile's width: laid out alone, a filled image took its own width and the
+    // tiles overlapped (seen in the shots).
+    #expect(chooser.contains("Color.clear\n                    .aspectRatio(16 / 9, contentMode: .fit)\n                    .background { LookStill() }"))
     #expect(chooser.contains("forResource: \"subtitle-look-still\", withExtension: \"jpg\""))
     #expect(try String(contentsOf: app.appending(path: "../project.yml"), encoding: .utf8).contains("- path: ../shared/subtitle-look-still.jpg"))
     // Larger than life: the design's 3.6 times the look's share of the still.

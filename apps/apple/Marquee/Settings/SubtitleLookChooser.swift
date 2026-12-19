@@ -38,8 +38,10 @@ struct SubtitleLookChooser: View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
         return Button { choose(look) } label: {
             VStack(alignment: .leading, spacing: 8) {
-                LookStill()
+                // The tile's width at 16:9, the still filling it: a filled image laid out alone takes its own width.
+                Color.clear
                     .aspectRatio(16 / 9, contentMode: .fit)
+                    .background { LookStill() }
                     .overlay {
                         GeometryReader { geo in
                             SubtitleBlock(

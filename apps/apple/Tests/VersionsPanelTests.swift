@@ -156,6 +156,21 @@ private let fourKHidden = PanelFixtures.fourKHidden
     #expect(Rules.width(window: CGSize(width: 500, height: 700), form: .wide) == 500)
 }
 
+/// An upright phone: a sheet over the lower half, the film above; filters wrap, no column head, the playing row its
+/// check alone; held across, or on a TV or a Mac, the panel at the right.
+@Test func anUprightPhoneTakesTheLowerHalf() throws {
+    #expect(Rules.sheet(window: CGSize(width: 390, height: 844), form: .phone))
+    #expect(!Rules.sheet(window: CGSize(width: 844, height: 390), form: .phone))
+    #expect(!Rules.sheet(window: CGSize(width: 700, height: 1000), form: .wide))
+    #expect(!Rules.sheet(window: CGSize(width: 1920, height: 1080), form: .tv))
+    #expect(Rules.sheetShare == 0.5)
+    let panel = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee/Versions/VersionsPanel.swift"), encoding: .utf8)
+    #expect(panel.contains("height: sheet ? geo.size.height * Rules.sheetShare : nil)"))
+    #expect(panel.contains("if !sheet { columnHead }"))
+    #expect(panel.contains("FlowRow(spacing: 8, middle: true) { chipButtons }"))
+    #expect(panel.contains("if !sheet { Text(words.page.playing).fontWeight(.semibold) }"))
+}
+
 /// SwiftUI's wiring is not run here: these pin the lines that hand the rules to the player and the page.
 @Test func everyWayIntoVersionsFromThePlayerOpensThePanel() throws {
     let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee")
