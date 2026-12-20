@@ -3,6 +3,7 @@ package app.marquee.player
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.Util
+import androidx.media3.exoplayer.upstream.Loader
 import app.marquee.core.StreamChoiceCopy
 import app.marquee.core.model.Attempt
 import app.marquee.core.model.EmptyKind
@@ -298,9 +299,10 @@ fun statusWords(status: Int): String =
  * A player error's cause as the class name the core keeps for a report (it takes letters only and wants a name ending
  * in Exception or Error). Read from the binary name, not `simpleName`: R8 drops the inner class attribute, so a nested
  * cause such as `HttpDataSource.HttpDataSourceException` would come out as `HttpDataSource$HttpDataSourceException`.
+ * Media3's `UnexpectedLoaderException` only wraps what a loader threw that was no IOException: that is named instead.
  */
 fun causeName(cause: Throwable?): String? =
-    cause
+    (if (cause is Loader.UnexpectedLoaderException) cause.cause ?: cause else cause)
         ?.javaClass
         ?.name
         ?.substringAfterLast('.')
