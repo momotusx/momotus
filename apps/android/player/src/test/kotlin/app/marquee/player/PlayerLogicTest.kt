@@ -2,6 +2,7 @@ package app.marquee.player
 
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
+import androidx.media3.exoplayer.upstream.Loader
 import app.marquee.core.model.Segment
 import app.marquee.core.model.SegmentKind
 import app.marquee.core.model.SubtitleTrack
@@ -68,6 +69,9 @@ class PlayerLogicTest {
         assertEquals("SourceException", causeName(Source.SourceException()))
         assertEquals("SocketTimeoutException", causeName(java.net.SocketTimeoutException()))
         assertNull(causeName(null))
+        // Media3 wraps what a loader threw that was no IOException: the report names what was thrown.
+        assertEquals("IllegalStateException", causeName(Loader.UnexpectedLoaderException(IllegalStateException())))
+        assertEquals("OutOfMemoryError", causeName(Loader.UnexpectedLoaderException(OutOfMemoryError())))
     }
 
     @Test

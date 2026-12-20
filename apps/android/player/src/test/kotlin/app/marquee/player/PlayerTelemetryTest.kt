@@ -174,6 +174,20 @@ class PlayerTelemetryTest {
     }
 
     @Test
+    fun a_first_frame_is_said_once_per_attempt() {
+        val t = PlayerTelemetry { 0L }
+        // Media3 renders a first frame again after each seek and stall: only the first is the startup.
+        t.addFirstFrame(1, "under2s")
+        t.add(1, "appState", w = "buffering")
+        t.addFirstFrame(1, "over15s")
+        t.addFirstFrame(1, "over15s")
+        val words = t.take(1, null)!!["events"]!!.jsonArray.map { it.jsonObject["w"]!!.jsonPrimitive.content }
+        assertEquals(listOf("under2s", "buffering"), words)
+        t.addFirstFrame(2, "s2to5")
+        assertEquals(1, t.take(2, null)!!["events"]!!.jsonArray.size)
+    }
+
+    @Test
     fun progress_carries_it_at_most_every_30_seconds() {
         var now = 0L
         val t = PlayerTelemetry { now }
