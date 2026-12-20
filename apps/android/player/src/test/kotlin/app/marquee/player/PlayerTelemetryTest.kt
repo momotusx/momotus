@@ -183,6 +183,9 @@ class PlayerTelemetryTest {
         t.addFirstFrame(1, "over15s")
         val words = t.take(1, null)!!["events"]!!.jsonArray.map { it.jsonObject["w"]!!.jsonPrimitive.content }
         assertEquals(listOf("under2s", "buffering"), words)
+        // A seek after the ring was sent is still no first frame.
+        t.addFirstFrame(1, "over15s")
+        assertNull(t.take(1, null))
         t.addFirstFrame(2, "s2to5")
         assertEquals(1, t.take(2, null)!!["events"]!!.jsonArray.size)
     }

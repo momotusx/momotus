@@ -69,6 +69,21 @@ class PlayerTelemetry(
         add(attempt, "appFormat", w = word)
     }
 
+    private var firstFrameAttempt: Long? = null
+
+    /**
+     * The `appFirstFrame` of [attempt], once: Media3 renders a first frame again after every seek and every stall, and
+     * each would say a startup bucket counted from the open and push the failures out of the ring.
+     */
+    fun addFirstFrame(
+        attempt: Long?,
+        word: String,
+    ) {
+        if (attempt == null || attempt == firstFrameAttempt) return
+        firstFrameAttempt = attempt
+        add(attempt, "appFirstFrame", w = word)
+    }
+
     /** One event from the source of [attempt] (none when the item carries no attempt). */
     fun add(
         attempt: Long?,

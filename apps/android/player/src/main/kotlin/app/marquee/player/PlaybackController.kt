@@ -537,11 +537,7 @@ class PlaybackController(
                 at: AnalyticsListener.EventTime,
                 output: Any,
                 renderTimeMs: Long,
-            ) = telemetry.add(
-                attemptOf(at),
-                "appFirstFrame",
-                w = startupWord(SystemClock.elapsedRealtime() - openedAtMs),
-            )
+            ) = telemetry.addFirstFrame(attemptOf(at), startupWord(SystemClock.elapsedRealtime() - openedAtMs))
         }
 
     private val listener =
