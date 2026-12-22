@@ -739,7 +739,8 @@ struct State {
     first: Vec<ParsedStream>,
     /// A first play's start: its first attempt's add (the budget's origin,
     /// `START_BUDGET`) and the attempts begun in it. Cleared once a source
-    /// played past its start, and for a "Try again" run (its own budget).
+    /// played past its start or is left after it played, and for a "Try
+    /// again" run (its own budget).
     start_at: Option<mq_rt::Instant>,
     tries: u32,
     /// When the loading screen began: `choose_another` after `CHOOSE_AFTER`.
@@ -1201,6 +1202,13 @@ impl State {
     /// sat through all of them), at least `STALL_REPORT`.
     fn episode(&mut self, own: Duration) -> Duration {
         (self.held() + own).max(STALL_REPORT)
+    }
+
+    /// The start is over: a later move begins one of its own.
+    fn end_budget(&mut self) {
+        self.start_at = None;
+        self.tries = 0;
+        self.snapshot.start_budget_ends_at = None;
     }
 
     /// The source playing now: the candidate the last start took.
@@ -1693,6 +1701,11 @@ impl PlaybackView {
             s.run += 1;
             let local = s.local_open;
             let progressed = s.progressed;
+            // It played, however briefly: what follows is a start of its own.
+            // One that never played stays within the first start's budget.
+            if s.played_ms > 0 {
+                s.end_budget();
+            }
             // The source that failed, before a starved swarm moves the
             // cursor past its other sources (review r1).
             let failed = s
@@ -1702,7 +1715,7 @@ impl PlaybackView {
                 .cloned();
             #[cfg(feature = "torrent")]
             {
-                starved = swarm_starved(&mut s, fault);
+                starved = swarm_starved(&mut s, kind.map(|k| (k, status)));
             }
             release_all(&mut s);
             if local && s.next >= s.candidates.len() {
@@ -2241,10 +2254,7 @@ impl PlaybackView {
                     }
                 }
                 s.progressed = true;
-                // A later move begins a start of its own.
-                s.start_at = None;
-                s.tries = 0;
-                s.snapshot.start_budget_ends_at = None;
+                s.end_budget();
                 s.failed_as = None;
             }
             // A reopened source that played on: its reopens are over, and
@@ -2814,15 +2824,16 @@ async fn reachable(
     false
 }
 
-/// A torrent whose player read waited on the swarm (`Lease::starved`, which
-/// `fail_over` reads as `timeout`): the swarm's, never the version's
-/// (plans/pace-at-ready.md v2). Before it played, as one that did not start;
+/// A torrent whose player read waited on the swarm: `Lease::starved`, which
+/// `fail_over` reads as `timeout`, or the player's own `timeout` (its reads
+/// come from this device's stream server, so only the swarm is slow). The
+/// swarm's, never the version's (plans/pace-at-ready.md v2). Before it played, as one that did not start;
 /// once it played, as a stall the player gave up on: the next version from
 /// where it stood, as `move_stalled` does. Either way the same swarm is
 /// skipped. Its hash, to be remembered as slow outside the view's lock.
 #[cfg(feature = "torrent")]
-fn swarm_starved(s: &mut State, fault: Option<(&str, Option<u16>)>) -> Option<String> {
-    if fault != Some(("timeout", None)) {
+fn swarm_starved(s: &mut State, failure: Option<(&str, Option<u16>)>) -> Option<String> {
+    if failure != Some(("timeout", None)) {
         return None;
     }
     let Some(Some(hash)) = s.network.clone() else {
@@ -2913,6 +2924,9 @@ fn move_stalled(m: &Mover, state: &Arc<Mutex<State>>, stall: Stalled) {
             return;
         }
         s.stall_moved = true;
+        // It played, if less than `PLAYED_PAST_START` in a stutter: the next
+        // version is not cut by what the first one's start has used up.
+        s.end_budget();
         s.play.source_left("stalled");
         // The stall that moved the version on is over for the stutter count
         // too; it is reported here, once.
@@ -4689,10 +4703,11 @@ fn within_budget(state: &Mutex<State>, wait: Duration) -> Duration {
 /// A first play's start budget (plans/play-every-version.md 2e): from the
 /// first attempt's add, every attempt and every move to another version
 /// ends within it, and the player shows why nothing played at its end,
-/// never later. From bench/torrent/start-latency.jsonl (333 healthy runs):
-/// Ready p50 8.2 s, p90 20.3 s, max 64.3 s; first unchoke p50 2.4 s, p90
-/// 7.3 s, p99 27.9 s. Every swarm dead: attempts at 0, 20, 32, 44, 56 and
-/// 68 s, the last running to 90 s.
+/// never later. A source that played ends it: leaving that one for a stall
+/// or a failure begins a new one. From bench/torrent/start-latency.jsonl
+/// (333 healthy runs): Ready p50 8.2 s, p90 20.3 s, max 64.3 s; first
+/// unchoke p50 2.4 s, p90 7.3 s, p99 27.9 s. Every swarm dead: attempts at
+/// 0, 20, 32, 44, 56 and 68 s, the last running to 90 s.
 const START_BUDGET: Duration = Duration::from_secs(90);
 /// An attempt with no unchoke this long after its add is a dead swarm: the
 /// first attempt (cuts 3.5 % of healthy starts, 12 s would cut 6.0 %), then
@@ -10160,6 +10175,172 @@ mod tests {
         s.pick = Some(versions.pick(&first).handle);
         s.tried = vec![first];
         assert!(move_on(&mut s), "the next version follows");
+    }
+
+    /// Nightly 2026-12-22 (d112333dd6c570c0): a source that stutters plays
+    /// less than `PLAYED_PAST_START` in the start's 90 s. The stall that
+    /// leaves it opens the next version with a budget of its own, and does
+    /// not end the play as one that did not start.
+    #[tokio::test]
+    async fn a_stall_move_after_the_starts_budget_opens_the_next_version() {
+        let core = Core::temporary("default").unwrap();
+        let versions = crate::views::versions::VersionsView::open(
+            &core,
+            crate::views::versions::film_params(),
+        );
+        let link = |name: &str, n: u32| {
+            stream(&format!(
+                r#"{{"title":"{name}","url":"http://127.0.0.1:9/{n}.mkv"}}"#
+            ))
+        };
+        let rows = crate::views::versions::rank_for_tests(vec![
+            link("Movie.2020.1080p.WEB-DL.x264-FIRST", 1),
+            link("Movie.2020.720p.WEB-DL.x264-NEXT", 2),
+        ]);
+        let (first, next) = (rows[0].stream.clone(), rows[1].stream.key.clone());
+        while !versions.snapshot().done {
+            mq_rt::sleep(Duration::from_millis(10)).await;
+        }
+        versions.rows_for_tests(rows);
+        versions.recommend_first_for_tests();
+
+        let view = PlaybackView::open(&core, Vec::new(), PlayTarget::default());
+        let stall = {
+            let mut s = lock(&view.state);
+            // Any resolve of the empty view stands down.
+            s.run += 1;
+            s.pick = Some(versions.pick(&first.key).handle);
+            s.tried = vec![first.key.clone()];
+            s.candidates = vec![first];
+            s.next = 1;
+            s.snapshot.phase = PlaybackPhase::Ready;
+            s.snapshot.empty = None;
+            s.start_at = Some(mq_rt::Instant::now() - START_BUDGET - Duration::from_secs(1));
+            s.tries = 1;
+            s.snapshot.start_budget_ends_at = Some(1);
+            s.played_ms = 25_000;
+            Stalled {
+                generation: s.stall,
+                at: 25_000,
+                steady: true,
+                wait: Duration::from_secs(4),
+            }
+        };
+        let mover = Mover {
+            core: view.core.clone(),
+            target: view.target.clone(),
+            plays: view.plays.clone(),
+            state: Arc::downgrade(&view.state),
+            snapshot: view.snapshot.clone(),
+            task: view.task.clone(),
+        };
+        move_stalled(&mover, &view.state, stall);
+        let begun = mq_rt::Instant::now();
+        while view.snapshot().phase != PlaybackPhase::Failed && begun.elapsed().as_secs() < 30 {
+            mq_rt::sleep(Duration::from_millis(10)).await;
+        }
+        // Its link answers nothing, so the play ends on that version's own
+        // failure.
+        let s = view.snapshot();
+        assert!(
+            s.attempts.iter().any(|a| a.key == next),
+            "the next version was not tried: {:?} {:?}",
+            s.empty,
+            s.attempts
+        );
+    }
+
+    /// Nightly 2026-12-22 (f7f56107, 9eef3f87): a source that played, if
+    /// only for seconds, and dropped after the start's 90 s is followed by
+    /// the next one. One that never played keeps the start's budget.
+    #[tokio::test]
+    async fn a_drop_after_the_starts_budget_goes_on_only_from_a_source_that_played() {
+        let core = Core::temporary("default").unwrap();
+        let link = |n: u32| stream(&format!(r#"{{"url":"http://127.0.0.1:9/{n}.mkv"}}"#));
+        for (played_ms, goes_on) in [(5_000, true), (0, false)] {
+            let view = PlaybackView::open(&core, Vec::new(), PlayTarget::default());
+            let next = link(2).key.clone();
+            {
+                let mut s = lock(&view.state);
+                // Any resolve of the empty view stands down.
+                s.run += 1;
+                s.candidates = vec![link(1), link(2)];
+                s.next = 1;
+                s.snapshot.phase = PlaybackPhase::Ready;
+                s.snapshot.empty = None;
+                s.start_at = Some(mq_rt::Instant::now() - START_BUDGET - Duration::from_secs(1));
+                s.tries = 1;
+                s.played_ms = played_ms;
+            }
+            view.fail_over(None, Some("timeout"), None, "timeout");
+            let begun = mq_rt::Instant::now();
+            while view.snapshot().phase != PlaybackPhase::Failed && begun.elapsed().as_secs() < 30 {
+                mq_rt::sleep(Duration::from_millis(10)).await;
+            }
+            let s = view.snapshot();
+            assert_eq!(
+                s.attempts.iter().any(|a| a.key == next),
+                goes_on,
+                "played {played_ms} ms: {:?} {:?}",
+                s.empty,
+                s.attempts
+            );
+            assert_eq!(s.empty == Some(EmptyKind::NotStarted), !goes_on);
+        }
+    }
+
+    /// Nightly 2026-12-22 (16dc6947, cc493577): Android's player gives a
+    /// starved torrent up as `timeout` in its own words after about 35 s.
+    /// The next version follows, as when the core sees the swarm starve.
+    #[cfg(feature = "torrent")]
+    #[tokio::test]
+    async fn a_torrent_the_player_timed_out_on_moves_to_the_next_version() {
+        let core = Core::temporary("default").unwrap();
+        let versions = crate::views::versions::VersionsView::open(
+            &core,
+            crate::views::versions::film_params(),
+        );
+        let link = |name: &str, n: u32| {
+            stream(&format!(
+                r#"{{"title":"{name}","url":"http://127.0.0.1:9/{n}.mkv"}}"#
+            ))
+        };
+        let rows = crate::views::versions::rank_for_tests(vec![
+            link("Movie.2020.1080p.WEB-DL.x264-FIRST", 1),
+            link("Movie.2020.720p.WEB-DL.x264-NEXT", 2),
+        ]);
+        let (first, next) = (rows[0].stream.clone(), rows[1].stream.key.clone());
+        while !versions.snapshot().done {
+            mq_rt::sleep(Duration::from_millis(10)).await;
+        }
+        versions.rows_for_tests(rows);
+        versions.recommend_first_for_tests();
+
+        let view = PlaybackView::open(&core, Vec::new(), PlayTarget::default());
+        {
+            let mut s = lock(&view.state);
+            // Any resolve of the empty view stands down.
+            s.run += 1;
+            s.pick = Some(versions.pick(&first.key).handle);
+            s.tried = vec![first.key.clone()];
+            s.candidates = vec![first];
+            s.next = 1;
+            s.network = Some(Some("AB".repeat(20)));
+            s.snapshot.phase = PlaybackPhase::Ready;
+            s.snapshot.empty = None;
+        }
+        view.fail_over(None, Some("timeout"), None, "timeout");
+        let begun = mq_rt::Instant::now();
+        while view.snapshot().phase != PlaybackPhase::Failed && begun.elapsed().as_secs() < 30 {
+            mq_rt::sleep(Duration::from_millis(10)).await;
+        }
+        let s = view.snapshot();
+        assert!(
+            s.attempts.iter().any(|a| a.key == next),
+            "the next version was not tried: {:?} {:?}",
+            s.empty,
+            s.attempts
+        );
     }
 
     /// Plans/swarm-speed.md v2: a start that ran `LIVE` from its add marks
