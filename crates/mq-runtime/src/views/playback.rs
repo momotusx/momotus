@@ -11328,13 +11328,21 @@ mod tests {
         ));
         mq_rt::sleep(Duration::from_millis(1000)).await;
         assert_eq!(*lock(&asked), 1, "its own turn asked the swarm again");
-        run.await.unwrap();
+        // Once it plays, the run lives on for the playback's subtitles: Ready
+        // is what this waits for, never the run's end.
+        let began = mq_rt::Instant::now();
+        while lock(&state).snapshot.phase == PlaybackPhase::Resolving
+            && began.elapsed() < Duration::from_secs(30)
+        {
+            mq_rt::sleep(Duration::from_millis(20)).await;
+        }
         {
             let s2 = lock(&state);
             assert_eq!(s2.snapshot.phase, PlaybackPhase::Ready, "{:?}", s2.snapshot);
             assert!(s2.ahead.is_empty(), "the taken entry stays");
             s2.closing.cancel();
         }
+        run.abort();
         mq_rt::sleep(Duration::from_millis(500)).await;
         let torrent = mq_rt::timeout(
             Duration::from_millis(200),
