@@ -2538,6 +2538,19 @@ const SLOW_LINE: Stutter = Stutter {
     pause_after: None,
 };
 
+/// The loop of the 2026-12-22 reports (010a4348fbfb1f1f, 64 stalls): bursts
+/// too short for a single progress report between the stalls.
+const SHORT_BURSTS: Stutter = Stutter {
+    play: Duration::from_millis(3_200),
+    stall: Duration::from_millis(4_000),
+    stalls: 14,
+    pause_after: None,
+};
+
+/// How long the apps play unbroken before each progress report; a stall
+/// starts the count over.
+const REPORT_EVERY: Duration = Duration::from_secs(5);
+
 /// Plays `loop_` on `p` from position `from` as a player reports it, in
 /// real time: the stall during which the version moved or "Choose another
 /// version" showed, with the playback it began after; none if neither.
@@ -2545,9 +2558,15 @@ async fn stutter(p: &mq_runtime::PlaybackView, from: u64, loop_: Stutter) -> Opt
     let key = p.snapshot().key;
     let mut at = from;
     for n in 1..=loop_.stalls {
-        tokio::time::sleep(loop_.play).await;
-        at += loop_.play.as_millis() as u64;
-        p.report_progress(at, 600_000, false);
+        let mut left = loop_.play;
+        while left >= REPORT_EVERY {
+            tokio::time::sleep(REPORT_EVERY).await;
+            at += REPORT_EVERY.as_millis() as u64;
+            left -= REPORT_EVERY;
+            p.report_progress(at, 600_000, false);
+        }
+        tokio::time::sleep(left).await;
+        at += left.as_millis() as u64;
         p.stalled(true, at);
         let ends = Instant::now() + loop_.stall;
         while Instant::now() < ends {
@@ -2623,6 +2642,35 @@ async fn a_sintel_stutter_moves_on_at_about_45s_of_play() {
     assert_eq!(stutter(&p, 12_000, SINTEL).await, Some((6, 45_000)));
     until("the move", || p.snapshot().key.as_ref() == Some(&keys[1])).await;
     moved_for_a_stall(&p, &keys, 57_000);
+}
+
+/// Bursts of play shorter than the apps' 5 s between reports count too: the
+/// 8th 4 s stall makes 30 s. Without the stalls' own positions the core
+/// lost the playhead after 15 s and the loop never ended.
+#[tokio::test]
+async fn a_stutter_of_bursts_too_short_to_report_moves_on() {
+    let (core, _server, keys) = three_versions().await;
+    let view = versions_for(&core, DeviceCaps::basic_1080p()).await;
+    let p = play(&core, &view, &keys[0]);
+    playing(&p).await;
+    assert_eq!(stutter(&p, 12_000, SHORT_BURSTS).await, Some((8, 25_600)));
+    until("the move", || p.snapshot().key.as_ref() == Some(&keys[1])).await;
+    moved_for_a_stall(&p, &keys, 37_600);
+}
+
+/// The same after a seek far ahead, which no progress report followed: the
+/// seek's own stall and the one after it do not count, the rest do.
+#[tokio::test]
+async fn a_stutter_of_short_bursts_after_a_seek_moves_on() {
+    let (core, _server, keys) = three_versions().await;
+    let view = versions_for(&core, DeviceCaps::basic_1080p()).await;
+    let p = play(&core, &view, &keys[0]);
+    playing(&p).await;
+    p.stalled(true, 300_000);
+    p.stalled(false, 300_000);
+    assert_eq!(stutter(&p, 300_000, SHORT_BURSTS).await, Some((9, 28_800)));
+    until("the move", || p.snapshot().key.as_ref() == Some(&keys[1])).await;
+    moved_for_a_stall(&p, &keys, 328_800);
 }
 
 /// Test 3, why the window counts playback: on wall-clock time no 60 s of
