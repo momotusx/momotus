@@ -42,7 +42,8 @@ default_targets() {
 hooks_targets() {
   printf '%s\n' "-p mq-engine --features test-hooks --lib" "-p mq-engine --features test-hooks --test keeper" \
     "-p mq-engine --features test-hooks --test hold" "-p mq-engine --features test-hooks --test loopback" \
-    "-p mq-engine --features test-hooks --test window" "-p mq-runtime --features test-hooks --test playback" \
+    "-p mq-engine --features test-hooks --test window" "-p mq-runtime --features test-hooks --lib" \
+    "-p mq-runtime --features test-hooks --test playback" \
     "-p mq-runtime --features test-hooks --test stream_choice" "-p mq-runtime --features test-hooks --test kids_play" \
     "-p mq-server --features test-hooks --test torrent"
 }
