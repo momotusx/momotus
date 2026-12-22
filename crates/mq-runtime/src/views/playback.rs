@@ -759,9 +759,10 @@ struct State {
     /// a resume point is not playback, code review 2026-10-20 r2 P3-1).
     reported_ms: Option<u64>,
     played_ms: u64,
-    /// When that position was reported, and the rate the player last said
-    /// it plays at (film ms per wall ms).
-    reported_at: Option<Instant>,
+    /// Where the player last said it is and when, by a report or by a stall
+    /// (`State::stalls_at`).
+    playhead: Option<(u64, Instant)>,
+    /// The rate the player last said it plays at (film ms per wall ms).
     rate: Option<f64>,
     /// When a "Try again" run gives up, however many sources are left
     /// (code review 2026-10-20 r3 P3-11); none once a source plays.
@@ -1068,7 +1069,7 @@ impl State {
             progressed: false,
             reported_ms: None,
             played_ms: 0,
-            reported_at: None,
+            playhead: None,
             rate: None,
             retry_until: None,
             lease: None,
@@ -1209,6 +1210,47 @@ impl State {
         self.start_at = None;
         self.tries = 0;
         self.snapshot.start_budget_ends_at = None;
+    }
+
+    /// The player stopped for data at `position_ms`; whether the play was
+    /// going on until then (a stall right after a seek or a pause was not).
+    /// The apps report only after 5 s of unbroken play, so in a stutter of
+    /// shorter bursts only the stalls say how far it played.
+    fn stalls_at(&mut self, position_ms: u64) -> bool {
+        let now = Instant::now();
+        let Some((before, at)) = self.playhead.replace((position_ms, now)) else {
+            return false;
+        };
+        // A reopen goes on from here, not from a report before the stutter.
+        if self.reported_ms.is_some() {
+            self.reported_ms = Some(position_ms);
+        }
+        let near = position_ms
+            .checked_sub(before)
+            .filter(|&step| step <= PLAYED_STEP.as_millis() as u64);
+        let steady = self.advancing && near.is_some();
+        let wall = now.saturating_duration_since(at);
+        match near {
+            Some(0) => {}
+            Some(step) if steps_on(step, wall, self.rate.or(Some(1.0))) => {
+                self.advancing = true;
+                self.plays(step);
+            }
+            _ => self.advancing = false,
+        }
+        steady
+    }
+
+    /// The playing source played `step` ms further.
+    fn plays(&mut self, step: u64) {
+        self.played_ms += step;
+        if self.zap_held {
+            self.zap_played_ms += step;
+        }
+        let ready = self.snapshot.phase == PlaybackPhase::Ready;
+        if let Some(r) = self.recover.as_mut().filter(|r| r.adopted && ready) {
+            r.played += step;
+        }
     }
 
     /// The source playing now: the candidate the last start took.
@@ -2155,11 +2197,11 @@ impl PlaybackView {
         let mut released: Option<(ParsedStream, Option<(usize, u64)>)> = None;
         let due = {
             let mut s = lock(&self.state);
-            let step = s
-                .reported_ms
-                .filter(|&before| position_ms > before)
-                .map(|before| position_ms - before)
-                .filter(|&step| step <= PLAYED_STEP.as_millis() as u64);
+            // The first report is where the source starts, not play.
+            let before = s.playhead.filter(|_| s.reported_ms.is_some());
+            let step = before
+                .and_then(|(before, _)| position_ms.checked_sub(before))
+                .filter(|&step| step > 0 && step <= PLAYED_STEP.as_millis() as u64);
             if let Some(step) = step {
                 s.played_ms += step;
                 if s.zap_held {
@@ -2179,10 +2221,8 @@ impl PlaybackView {
             // row 17: the web's 5 s report after a stall ended its watcher).
             let frozen = s.stall_on == Some(s.stall) && position_ms <= s.stall_at;
             let now = Instant::now();
-            let on = s
-                .reported_ms
-                .filter(|&before| position_ms > before)
-                .zip(s.reported_at)
+            let on = before
+                .filter(|&(before, _)| position_ms > before)
                 .is_some_and(|(before, at)| {
                     steps_on(
                         position_ms - before,
@@ -2191,7 +2231,7 @@ impl PlaybackView {
                     )
                 });
             s.advancing = on && !paused && !frozen;
-            s.reported_at = Some(now);
+            s.playhead = Some((position_ms, now));
             // A paused network play holds no download; playing on holds
             // them again.
             if let Some(torrent) = &s.network {
@@ -2357,10 +2397,7 @@ impl PlaybackView {
         }
         // A stall right after a seek or a pause waits for data it had no
         // reason to have (bench EW-3: 17.2 s after a seek).
-        let steady = s.advancing
-            && s.reported_ms.is_some_and(|was| {
-                position_ms >= was && position_ms - was <= PLAYED_STEP.as_millis() as u64
-            });
+        let steady = s.stalls_at(position_ms);
         s.stall_on = Some(s.stall);
         s.stall_at = position_ms;
         // A new stall: nothing of it is reported yet (a non-steady one too).
@@ -3790,7 +3827,7 @@ fn adopt(s: &mut State, run: u64, lease: Lease) -> bool {
         s.played_ms = 0;
         s.play.new_source();
     }
-    s.reported_at = None;
+    s.playhead = None;
     // A source plays: the "Try again" run is over, its patience and its
     // budget with it (code review 2026-10-20 r4 P3-2).
     s.retry_until = None;
@@ -8488,6 +8525,23 @@ pub(crate) fn kept_stream(core: &Core, item_id: &str, key: &str) -> Option<Parse
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stutter too short for a report between its stalls: a drop then opens
+    /// the source again where it stopped, and what it played counts once.
+    #[test]
+    fn a_reopen_after_unreported_play_goes_on_from_the_last_stall() {
+        let mut s = State::new(Vec::new(), None);
+        s.reported_ms = Some(12_000);
+        s.playhead = Instant::now()
+            .checked_sub(Duration::from_secs(7))
+            .map(|at| (12_000, at));
+        assert!(!s.stalls_at(15_000), "nothing said it played on before");
+        assert_eq!((s.advancing, s.played_ms), (true, 3_000));
+        assert!(s.stalls_at(15_500));
+        assert_eq!(s.played_ms, 3_500);
+        begin_reopen(&mut s, 0, true, "network");
+        assert_eq!(s.snapshot.resume_ms, Some(15_500));
+    }
 
     /// plans/telemetry-v2-2026-12-13.md 3: a drop that a reopen played on
     /// leaves a session that says so, in listed words, with its source.
