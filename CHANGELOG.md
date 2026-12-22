@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/momotusx/momotus/compare/v0.18.0...v0.18.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **core:** a slow torrent moves on to the next version ([410885c](https://github.com/momotusx/momotus/commit/410885cc20aed230a213aa8faedd3cbd83dbae14))
+
 ## [0.18.0](https://github.com/momotusx/momotus/compare/v0.17.1...v0.18.0) (2026-12-20)
 
 
