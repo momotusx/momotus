@@ -5,7 +5,6 @@ import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
@@ -26,7 +25,7 @@ import app.marquee.design.SoundPrefs
  * - subtitles start off (the viewer picks, as on the web player), and the file's own draw with their
  *   track's delay ([DelayedTextRenderer]);
  * - audio focus and "becoming noisy" are handled, the screen and Wi-Fi stay awake while playing;
- * - playback starts after one second of buffer, a rebuffer waits three.
+ * - playback starts after one second of buffer, a rebuffer waits three, and more when stalls repeat ([Refill]).
  *
  * Video goes to a SurfaceView (see [PlayerVideo]); a TextureView would tone-map HDR to SDR.
  */
@@ -38,6 +37,11 @@ class PlayerHost(
 
     /** The subtitle delay of the track that is on, which the file's own tracks read as they draw. */
     val subtitleDelay = SubtitleDelay()
+
+    private val refill = Refill()
+
+    /** What the stall on now fills before play goes on; the loading screen fills to it. */
+    val refillMs: Int get() = refill.targetMs
 
     private val session: MediaSession
 
@@ -62,20 +66,11 @@ class PlayerHost(
                         .apply { audioLanguage?.let(::setPreferredAudioLanguage) },
                 )
             }
-        val loadControl =
-            DefaultLoadControl
-                .Builder()
-                .setBufferDurationsMs(
-                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                    START_BUFFER_MS,
-                    REBUFFER_MS,
-                ).build()
         player =
             ExoPlayer
                 .Builder(context, renderers)
                 .setTrackSelector(selector)
-                .setLoadControl(loadControl)
+                .setLoadControl(RefillLoadControl(refill))
                 .setAudioAttributes(
                     AudioAttributes
                         .Builder()
@@ -174,6 +169,5 @@ internal class MarqueeRenderers(
     }
 }
 
-/** Media held before the first frame plays, and before play goes on after a stall; the loading screen fills to them. */
+/** Media held before the first frame plays; the loading screen fills to it. */
 internal const val START_BUFFER_MS = 1_000
-internal const val REBUFFER_MS = 3_000

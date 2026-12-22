@@ -102,6 +102,8 @@ class PlaybackController(
     revealed: Boolean = true,
     /** The device's free memory, last trim and network for an error report ([envOf] without the buffer). */
     private val device: () -> DeviceEnv = { DeviceEnv() },
+    /** What the stall on now fills to ([PlayerHost.refillMs]). */
+    private val refillMs: () -> Int = { REBUFFER_MS },
     /** An addon subtitle file from its loopback address ([fetchSubtitle]); last, so tests pass it as a trailing lambda. */
     private val fetch: suspend (String) -> ByteArray = ::fetchSubtitle,
 ) {
@@ -1119,7 +1121,7 @@ class PlaybackController(
             sendDuration()
             bufferedMs = player.bufferedPosition.coerceAtLeast(0L)
             if (stage == Stage.Buffering) {
-                val threshold = if (picture) REBUFFER_MS else START_BUFFER_MS
+                val threshold = if (picture) refillMs() else START_BUFFER_MS
                 loadingFill = maxOf(loadingFill, bufferFill(fillBase, bufferedMs - positionMs, threshold.toLong()))
             }
             val waiting =
