@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.18.2](https://github.com/momotusx/momotus/compare/v0.18.1...v0.18.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **android:** repeated stalls fill more before play goes on ([2733356](https://github.com/momotusx/momotus/commit/27333565cef6d8f573c52515c331d4a65f3f47e5))
+* **core:** a stutter of short bursts moves to the next version ([5f8dc55](https://github.com/momotusx/momotus/commit/5f8dc557839a73050fdbab3fc09022ff0d014136))
+
 ## [0.18.1](https://github.com/momotusx/momotus/compare/v0.18.0...v0.18.1) (2026-12-22)
 
 
