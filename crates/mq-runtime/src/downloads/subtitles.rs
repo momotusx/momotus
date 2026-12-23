@@ -229,22 +229,13 @@ fn choose(mut listed: Vec<Listed>, wanted: &[String]) -> Vec<Listed> {
 /// Fetches one track through the scope of the source that listed it, as
 /// WebVTT into `to`. False when it does not come or is no subtitle.
 async fn fetch(core: &Core, l: &Listed, to: &Path) -> bool {
-    let scope = l
-        .transport_url
-        .host_str()
-        .map(mq_http::local_addrs)
-        .unwrap_or_default();
     let opts = mq_http::RequestOptions {
         timeout: Duration::from_secs(20),
         max_bytes: MAX_BYTES,
         ..Default::default()
     };
-    let Ok(answer) = core
-        .http()
-        .scoped(&scope)
-        .get(l.wire.url.as_str(), &opts)
-        .await
-    else {
+    let http = mq_server::upstream_http(core.http(), Some(&l.transport_url));
+    let Ok(answer) = http.get(l.wire.url.as_str(), &opts).await else {
         return false;
     };
     let Some(vtt) = mq_server::to_vtt(&answer.body, &l.wire.lang) else {

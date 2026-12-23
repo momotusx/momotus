@@ -187,14 +187,15 @@ pub fn archive_hops() -> HopRule {
 /// The handle one playback's requests go out on, its body, ahead-reads, HLS
 /// children and subtitles alike: scoped to the listing install's host, and
 /// for the Archive source held to `archive_hops` on every hop. Plugin
-/// (`mq-plugin:`) and addon links get no hop rule.
+/// (`mq-plugin:`) and addon links get no hop rule, and may redirect to plain
+/// http.
 pub fn upstream_http(http: &HttpClient, addon_url: Option<&Url>) -> HttpClient {
     let scoped = http.scoped(&scope(addon_url));
     match addon_url {
         // The Archive is the one built-in source: any `mq-builtin:` link
         // keeps to archive.org rather than going anywhere.
         Some(link) if link.scheme() == "mq-builtin" => scoped.with_hops(archive_hops()),
-        _ => scoped,
+        _ => scoped.to_plain_http(),
     }
 }
 

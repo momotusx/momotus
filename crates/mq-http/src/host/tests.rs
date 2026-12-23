@@ -272,6 +272,27 @@ async fn downgrades_foreign_hops_and_long_chains_are_refused() {
 }
 
 #[tokio::test]
+async fn a_stream_follows_a_redirect_to_plain_http() {
+    host(
+        &[("a.example", &[PUBLIC_A]), ("b.example", &[PUBLIC_B])],
+        |r| match url_of(r) {
+            "https://a.example/v" => moved(302, "http://b.example/v"),
+            _ => ok("video"),
+        },
+    );
+    let opts = RequestOptions {
+        headers: vec![("X-Token".into(), "secret".into())],
+        ..Default::default()
+    };
+    let http = client().to_plain_http();
+    let response = get(&http, "https://a.example/v", &opts).await.unwrap();
+    assert_eq!(response.final_url.as_str(), "http://b.example/v");
+    let sent = requests();
+    assert_eq!(header(&sent[0], "x-token").as_deref(), Some("secret"));
+    assert_eq!(header(&sent[1], "x-token"), None);
+}
+
+#[tokio::test]
 async fn a_hop_gets_the_time_left_and_a_timeout_is_a_timeout() {
     host(
         &[("a.example", &[PUBLIC_A])],

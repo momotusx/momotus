@@ -419,6 +419,8 @@ pub struct HttpClient {
     scope: Option<Arc<[IpAddr]>>,
     /// Set by `with_hops`: where every hop of a scoped handle may go.
     hops: Option<Arc<HopRule>>,
+    /// Set by `to_plain_http`: a scoped redirect may lead from https to http.
+    plain_http: bool,
 }
 
 /// Where a handle's requests may go, hop by hop, checked before each one
@@ -1247,6 +1249,7 @@ impl HttpClient {
             scopes: Arc::new(Scopes::new(config)),
             scope: None,
             hops: None,
+            plain_http: false,
         })
     }
 
@@ -1290,6 +1293,18 @@ impl HttpClient {
         };
         handle.hops = Some(Arc::new(rule));
         handle
+    }
+
+    /// This scoped handle, following a redirect from https to plain http too:
+    /// for a stream, a download or a subtitle, whose link may be plain http to
+    /// begin with. The target is what the source chose to send; headers and
+    /// sign-in still go only to their owner's origin (`headers_for`). Every
+    /// other request keeps the refusal.
+    pub fn to_plain_http(&self) -> HttpClient {
+        HttpClient {
+            plain_http: true,
+            ..self.clone()
+        }
     }
 
     /// The torrent engine's destination rule: the one `scoped` applies to
@@ -1619,12 +1634,14 @@ impl HttpClient {
                 return Ok((response, permit));
             }
             // Under a hop rule a downgrade to http is the rule's refusal too.
-            let next = next_hop(status, response.headers().get(LOCATION), &req.url).map_err(
-                |e| match self.hops {
-                    Some(_) => HttpError::BlockedPrivate(OUT_OF_HOPS.into()),
-                    None => e,
-                },
-            )?;
+            let location = response.headers().get(LOCATION);
+            let next =
+                next_hop(status, location, &req.url, self.plain_http).map_err(|e| {
+                    match self.hops {
+                        Some(_) => HttpError::BlockedPrivate(OUT_OF_HOPS.into()),
+                        None => e,
+                    }
+                })?;
             let Some(next) = next else {
                 return Ok((response, permit));
             };
@@ -1726,11 +1743,12 @@ fn literal(url: &Url) -> Option<IpAddr> {
 
 /// Where a scoped hop's answer leads; `None` returns it as it is. Only 301,
 /// 302, 303, 307 and 308 with a `Location` naming an http or https URL lead
-/// on, and never from https to http.
+/// on, and from https to http only with `plain_http`.
 fn next_hop(
     status: u16,
     location: Option<&HeaderValue>,
     from: &Url,
+    plain_http: bool,
 ) -> Result<Option<Url>, HttpError> {
     if !matches!(status, 301 | 302 | 303 | 307 | 308) {
         return Ok(None);
@@ -1740,7 +1758,7 @@ fn next_hop(
         .and_then(|l| std::str::from_utf8(l.as_bytes()).ok())
         .and_then(|l| from.join(l).ok());
     match next {
-        Some(next) if downgrades(from, &next) => {
+        Some(next) if !plain_http && downgrades(from, &next) => {
             Err(HttpError::Network("redirect from https to http".into()))
         }
         Some(next) if matches!(next.scheme(), "http" | "https") => Ok(Some(next)),
@@ -2058,6 +2076,7 @@ mod tests {
             302,
             Some(&HeaderValue::from_static("http://a.example/f")),
             &Url::parse("https://a.example/f").unwrap(),
+            false,
         );
         assert_eq!(down.unwrap_err().reach(), "downgrade");
         assert_eq!(HttpError::Timeout(Duration::from_secs(5)).reach(), "silent");
@@ -2276,25 +2295,29 @@ mod tests {
     #[test]
     fn a_redirect_never_downgrades_or_leaves_http() {
         let from = Url::parse("https://cdn.example/a/v.mkv").unwrap();
-        let to = |status: u16, location: &str| {
-            next_hop(
-                status,
-                Some(&HeaderValue::from_str(location).unwrap()),
-                &from,
-            )
+        let hop = |status: u16, location: &str, plain_http: bool| {
+            let location = HeaderValue::from_str(location).unwrap();
+            next_hop(status, Some(&location), &from, plain_http)
         };
+        let to = |status: u16, location: &str| hop(status, location, false);
         let next = to(302, "../b/v.mkv").unwrap().expect("followed");
         assert_eq!(next.as_str(), "https://cdn.example/b/v.mkv");
         let err = to(301, "http://cdn.example/v.mkv").expect_err("downgrade");
         assert!(err.to_string().contains("https to http"), "{err}");
+        let plain = hop(301, "http://cdn.example/v.mkv", true);
+        assert_eq!(
+            plain.unwrap().expect("followed").as_str(),
+            "http://cdn.example/v.mkv"
+        );
         for location in ["file:///etc/passwd", "ftp://cdn.example/v.mkv", "data:,x"] {
             assert!(to(302, location).unwrap().is_none(), "{location}");
+            assert!(hop(302, location, true).unwrap().is_none(), "{location}");
         }
-        assert!(next_hop(302, None, &from).unwrap().is_none());
+        assert!(next_hop(302, None, &from, false).unwrap().is_none());
         assert!(to(300, "/x").unwrap().is_none());
         // A UTF-8 file name, as some servers send it, is followed encoded.
         let utf8 = HeaderValue::from_bytes("../b/Amélie.mkv".as_bytes()).unwrap();
-        let next = next_hop(302, Some(&utf8), &from)
+        let next = next_hop(302, Some(&utf8), &from, false)
             .unwrap()
             .expect("followed");
         assert_eq!(next.as_str(), "https://cdn.example/b/Am%C3%A9lie.mkv");
