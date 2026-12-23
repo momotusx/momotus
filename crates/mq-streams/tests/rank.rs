@@ -3422,3 +3422,26 @@ fn a_small_file_with_many_seeders_does_not_pass_one_its_swarm_holds() {
     ]);
     assert_eq!(release(&ranked), "Show.S01E03.1080p.WEB-DL.x264-FULL");
 }
+
+/// Four times the wanted seeders are counted on for any file, one fewer only
+/// for what the race's swarms held.
+#[test]
+fn at_the_saturation_point_a_swarm_is_counted_on_for_any_file() {
+    for (min_seeders, saturated) in [(10, 80), (20, 80), (50, 200)] {
+        let pick = |seeds| {
+            let mbps = 2.44 / 19.0 * f64::from(saturated) + 1.0;
+            let ranked = carry_case(22, min_seeders, Some(400.0)).rank(vec![
+                seeded(
+                    1,
+                    "Show.S01E03.1080p.WEB-DL.x264-HEAVY",
+                    seeds,
+                    gb_at(mbps, 22),
+                ),
+                seeded(2, "Show.S01E03.1080p.WEB-DL.x264-HELD", 900, gb_at(3.4, 22)),
+            ]);
+            release(&ranked).to_owned()
+        };
+        assert!(pick(saturated).ends_with("HEAVY"), "{min_seeders}");
+        assert!(pick(saturated - 1).ends_with("HELD"), "{min_seeders}");
+    }
+}

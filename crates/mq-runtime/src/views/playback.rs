@@ -1773,8 +1773,9 @@ impl PlaybackView {
             let local = s.local_open;
             let progressed = s.progressed;
             // What follows, this version's or another's, goes on from here.
+            // A drop near the end too: only a new play begins anew there.
             if s.played_ms > 0
-                && let Some(at) = played_to(&s)
+                && let Some((at, _)) = (s.last).filter(|&(_, dur)| !off_runtime(s.runtime_s, dur))
             {
                 s.snapshot.resume_ms = Some(at);
             }
@@ -2328,13 +2329,15 @@ impl PlaybackView {
                     .subtitles()
                     .report_playhead(position_ms, s.advancing, s.rate);
             }
-            if s.played_ms >= PLAYED_PAST_START.as_millis() as u64 {
+            // Only while it plays: an app may still report a source that
+            // failed, and what is tried after it has not played.
+            if s.snapshot.phase == PlaybackPhase::Ready
+                && s.played_ms >= PLAYED_PAST_START.as_millis() as u64
+            {
                 if !s.progressed {
                     kept_up = s.network.clone().flatten();
                     // "Try again" starts with it.
-                    if s.snapshot.phase == PlaybackPhase::Ready {
-                        s.last_played = s.playing().cloned();
-                    }
+                    s.last_played = s.playing().cloned();
                 }
                 s.progressed = true;
                 s.end_budget();
@@ -4279,11 +4282,8 @@ async fn resolve_next(
                         // A format or a copy protection the player cannot
                         // play is the version's, never the source's reach.
                         Err(e) => {
-                            #[cfg(not(target_arch = "wasm32"))]
-                            let e = {
-                                *lock(&open_why) = Some(e.why);
-                                e.words
-                            };
+                            *lock(&open_why) = Some(e.why);
+                            let e = e.words;
                             let words = [mq_server::FORMAT_NOT_HERE, mq_server::COPY_PROTECTED];
                             if words.contains(&e.as_str()) {
                                 not_here(&state);
@@ -4879,7 +4879,9 @@ fn may_cut_early(s: &State) -> bool {
 /// card's offer when the user picked the version by hand. Whether a version
 /// is next comes from the Versions view, read now.
 fn move_on(s: &mut State) -> bool {
-    let unsaid = if s.progressed { STALLED } else { NOT_STARTED };
+    // What is tried next has not played.
+    let played = std::mem::take(&mut s.progressed);
+    let unsaid = if played { STALLED } else { NOT_STARTED };
     let why = s.version_failed.take().unwrap_or(unsaid);
     let Some(next) = s.next_version() else {
         return false;
@@ -12235,7 +12237,8 @@ mod tests {
     // A version whose sources are all spent moves on, whatever the reason.
 
     /// A host that answers by path: `/ok*` plays, `/503*` and `/404*` refuse,
-    /// `/hang*` never answers; anything else is a 404.
+    /// `/hang*` never answers, `/slow*` is a 404 after a while; anything else
+    /// is a 404.
     async fn host(bind: &str, name: &str) -> String {
         let listener = tokio::net::TcpListener::bind(bind).await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -12246,7 +12249,11 @@ mod tests {
                     let mut buf = [0u8; 4096];
                     let n = socket.read(&mut buf).await.unwrap_or(0);
                     let head = String::from_utf8_lossy(&buf[..n]).into_owned();
-                    let status = match head.split(' ').nth(1).unwrap_or("") {
+                    let path = head.split(' ').nth(1).unwrap_or("");
+                    if path.starts_with("/slow") {
+                        mq_rt::sleep(Duration::from_millis(100)).await;
+                    }
+                    let status = match path {
                         p if p.starts_with("/hang") => return std::future::pending().await,
                         p if p.starts_with("/ok") => {
                             "206 Partial Content\r\nContent-Range: bytes 0-0/10\r\nContent-Length: 1"
@@ -12524,6 +12531,65 @@ mod tests {
         assert_eq!(s.attempts.len(), 21, "{:?}", s.attempts);
     }
 
+    /// The web player's 5 s report goes on after its source failed: it is no
+    /// play of what is tried next.
+    #[tokio::test]
+    async fn reports_of_a_failed_source_give_no_moves_back() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let slow = (1..14).map(|n| format!("slow-{n}"));
+        let rows = rows_on(&base, std::iter::once("ok".to_owned()).chain(slow));
+        let p = play_row(&core, rows, 0).await;
+        drop_attempt(&p.view, 1, 35_000).await;
+        let s = when(&p.view, "over", |s| {
+            p.view.report_progress(635_000, 3_600_000, false);
+            s.phase == PlaybackPhase::Failed
+        })
+        .await;
+        assert_eq!(s.attempts.len(), 11, "{:?}", s.attempts);
+    }
+
+    /// The row after the drop, when the first row's host gave a 503 and the
+    /// second played `played_ms`: the first host's other row, or the last.
+    async fn after_a_play_of(played_ms: u64) -> usize {
+        let core = Core::temporary("default").unwrap();
+        let busy = local().await;
+        let second = host("127.0.0.1:0", "localhost").await;
+        let third = host("[::1]:0", "[::1]").await;
+        let rows = vec![
+            listed("1080p", 1, &format!("{busy}/503"), &busy),
+            listed("1080p", 2, &format!("{second}/ok"), &second),
+            listed("720p", 3, &format!("{busy}/ok"), &busy),
+            listed("480p", 4, &format!("{third}/ok"), &third),
+        ];
+        let p = play_row(&core, rows, 0).await;
+        drop_attempt(&p.view, 1, played_ms).await;
+        let s = when(&p.view, "on the next", |s| s.attempt == 2).await;
+        p.keys
+            .iter()
+            .position(|k| Some(k) == s.key.as_ref())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_busy_host_is_asked_again_after_thirty_seconds_of_play() {
+        assert_eq!(after_a_play_of(5_000).await, 3);
+        assert_eq!(after_a_play_of(35_000).await, 2);
+    }
+
+    /// A version that was refused "did not start", also after "Try again",
+    /// whatever played before it.
+    #[tokio::test]
+    async fn what_is_tried_after_a_play_has_not_played() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let p = play_row(&core, rows_on(&base, ["ok-a".into(), "404".into()]), 0).await;
+        drop_attempt(&p.view, 1, 35_000).await;
+        let s = ended(&p.view).await;
+        assert_eq!(s.phase, PlaybackPhase::Failed, "{s:?}");
+        assert!(!lock(&p.view.state).progressed);
+    }
+
     #[tokio::test]
     async fn two_dead_hosts_leave_the_sound_version() {
         let core = Core::temporary("default").unwrap();
@@ -12569,20 +12635,23 @@ mod tests {
         assert!(moved.ends_with(STALLED), "{moved}");
     }
 
+    /// In the last part of a file too, where a new play would begin anew.
     #[tokio::test]
     async fn a_5xx_after_play_resumes_on_the_next_version() {
-        let core = Core::temporary("default").unwrap();
-        let base = local().await;
-        let rows = rows_on(&base, ["ok-a".into(), "ok-b".into()]);
-        let p = play_row(&core, rows, 0).await;
-        when(&p.view, "ready", |s| s.phase == PlaybackPhase::Ready).await;
-        for at in [600_000, 605_000, 610_000] {
-            p.view.report_progress(at, 3_600_000, false);
+        for from in [600_000, 3_400_000] {
+            let core = Core::temporary("default").unwrap();
+            let base = local().await;
+            let rows = rows_on(&base, ["ok-a".into(), "ok-b".into()]);
+            let p = play_row(&core, rows, 0).await;
+            when(&p.view, "ready", |s| s.phase == PlaybackPhase::Ready).await;
+            for at in [from, from + 5_000, from + 10_000] {
+                p.view.report_progress(at, 3_600_000, false);
+            }
+            p.view.fail_over(None, Some("http"), Some(503), "busy");
+            let s = when(&p.view, "on the next", |s| s.attempt == 2).await;
+            assert_eq!(s.key.as_ref(), Some(&p.keys[1]));
+            assert_eq!(s.resume_ms, Some(from + 10_000));
         }
-        p.view.fail_over(None, Some("http"), Some(503), "busy");
-        let s = when(&p.view, "on the next", |s| s.attempt == 2).await;
-        assert_eq!(s.key.as_ref(), Some(&p.keys[1]));
-        assert_eq!(s.resume_ms, Some(610_000));
     }
 }
 

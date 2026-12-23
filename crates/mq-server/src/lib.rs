@@ -941,7 +941,6 @@ impl OpenError {
         Self::of(PAGE, OpenWhy::Page)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn format() -> Self {
         Self::of(FORMAT_NOT_HERE, OpenWhy::Format)
     }
