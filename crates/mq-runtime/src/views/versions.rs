@@ -2200,9 +2200,9 @@ async fn collect(
                 }
                 // Asked as each addon answers, alongside the others still
                 // on the way.
-                let swarms = live_asks(&core, &parsed, &mut s.scraped);
-                if !swarms.is_empty() {
-                    live.spawn(live_check(core.clone(), swarms));
+                let packets = live_asks(&core, &parsed, &mut s.scraped);
+                for (n, swarms) in packets.into_iter().enumerate() {
+                    live.spawn(live_check(core.clone(), swarms, n == 0));
                     s.counting += 1;
                 }
                 s.streams.extend(parsed);
@@ -2415,18 +2415,20 @@ const LIVE_WAIT: Duration = Duration::from_secs(10);
 /// The pause before asking again when no tracker answered at all.
 const LIVE_RETRY: Duration = Duration::from_secs(1);
 
-/// Swarms asked at most per answer: one UDP scrape packet.
-// ponytail: an addon's first 70 swarms, in its order; rank first and ask
-// the top ones if an addon lists more and the live ones sit past 70.
+/// Swarms in one UDP scrape packet.
 const LIVE_MAX: usize = 70;
+/// Packets asked at most per answer, all at once.
+// ponytail: an answer's first 280 swarms, in its order, a guard against a
+// huge one; rank first and ask the top ones if live ones sit past them.
+const LIVE_PACKETS: usize = 4;
 
 /// The swarms of `streams` the engine would fetch (no service has them
-/// ready) and no one asked about yet, with their trackers.
+/// ready) and no one asked about yet, with their trackers, a packet each.
 fn live_asks(
     core: &Core,
     streams: &[ParsedStream],
     scraped: &mut HashSet<String>,
-) -> Vec<(String, Vec<String>)> {
+) -> Vec<Vec<(String, Vec<String>)>> {
     if !core.counts_swarms() {
         return Vec::new();
     }
@@ -2435,7 +2437,7 @@ fn live_asks(
         let Some(hash) = info_hash(s) else {
             continue;
         };
-        if asks.len() == LIVE_MAX || !scraped.insert(hash.clone()) {
+        if asks.len() == LIVE_MAX * LIVE_PACKETS || !scraped.insert(hash.clone()) {
             continue;
         }
         let trackers = match &s.source {
@@ -2444,18 +2446,20 @@ fn live_asks(
         };
         asks.push((hash, trackers));
     }
-    asks
+    asks.chunks(LIVE_MAX).map(<[_]>::to_vec).collect()
 }
 
 /// One scrape of the trackers: an ask takes at most 10 s, and one that
-/// answers nothing at all is asked again a second later, so counts can come
-/// up to about 21 s after an answer; `done` holds for them at most
+/// answers nothing at all is asked again a second later when `again` (an
+/// answer's first packet; a later one of dead swarms is all `None` often, and
+/// would only hold `done`), so counts can come up to about 21 s after an
+/// answer; `done` holds for them at most
 /// `SIDE_WAIT` once the rest is in, and later ones rank the rows again. A
 /// swarm no answer told anything about keeps the addon's number: the
 /// engine gives no count for a default tracker's 0/0, the answer for a
 /// swarm it does not track, and gives a zero that a tracker counting
 /// leechers, or the stream's own tracker, reported (`Engine::scrape`).
-async fn live_check(core: Core, swarms: Vec<(String, Vec<String>)>) -> Side {
+async fn live_check(core: Core, swarms: Vec<(String, Vec<String>)>, again: bool) -> Side {
     let ask = || async {
         let counts = mq_rt::timeout(LIVE_WAIT, core.live_seeders(&swarms)).await;
         counts.unwrap_or_else(|_| vec![None; swarms.len()])
@@ -2464,7 +2468,7 @@ async fn live_check(core: Core, swarms: Vec<(String, Vec<String>)>) -> Side {
     // yet) can come back with no answer at all: ask once more a moment
     // later (Android walk EW-1, the first open after an install).
     let mut counts = ask().await;
-    if counts.iter().all(Option::is_none) {
+    if again && counts.iter().all(Option::is_none) {
         mq_rt::sleep(LIVE_RETRY).await;
         counts = ask().await;
     }
@@ -3548,6 +3552,23 @@ pub(crate) fn rank_for_tests(streams: Vec<ParsedStream>) -> Vec<RankedRow> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every listed torrent is asked about once, in packets of 70.
+    #[test]
+    fn two_hundred_swarms_are_asked_in_three_packets() {
+        let core = Core::temporary("p").unwrap();
+        core.set_live_seeders(HashMap::new());
+        let streams: Vec<ParsedStream> = (0..200)
+            .map(|n| wire(&format!(r#"{{"infoHash":"{n:040x}","fileIdx":0}}"#)))
+            .collect();
+        let mut scraped = HashSet::new();
+        let packets = live_asks(&core, &streams, &mut scraped);
+        let sizes: Vec<usize> = packets.iter().map(Vec::len).collect();
+        assert_eq!(sizes, [70, 70, 60]);
+        let asked: HashSet<&String> = packets.iter().flatten().map(|(h, _)| h).collect();
+        assert_eq!((asked.len(), scraped.len()), (200, 200));
+        assert!(live_asks(&core, &streams, &mut scraped).is_empty());
+    }
 
     /// Core backlog C35: a release with audio description carries the AD
     /// feature, after the picture and sound ones; one without carries none.
