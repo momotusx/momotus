@@ -1143,7 +1143,7 @@ fn score(stream: ParsedStream, class: SourceClass, input: &RankInput<'_>) -> Sco
     // audit, 16 of 16): the 4 x band is said in the line, not ranked on.
     if matches!(class, SourceClass::Swarm | SourceClass::Unknown) {
         key.start = key.start.min(2);
-        if !download && s.seeders.is_some_and(|n| !holds(bitrate, n, input.prefs)) {
+        if !download && s.seeders.is_some_and(|n| !holds(bitrate, n, input)) {
             key.start = key.start.min(1);
         }
     }
@@ -1163,12 +1163,13 @@ fn score(stream: ParsedStream, class: SourceClass, input: &RankInput<'_>) -> Sco
 /// Whether a swarm of `seeders` can be counted on for its file: past the
 /// saturation point always, under it only a known bitrate within what the
 /// race's swarms held. An unknown one does not hold, else a row that hides
-/// its size would pass one that states it.
-fn holds(bitrate: Option<f32>, seeders: u32, prefs: &StreamPrefs) -> bool {
+/// its size would pass one that states it; with no runtime no row has one,
+/// and none is held back.
+fn holds(bitrate: Option<f32>, seeders: u32, input: &RankInput<'_>) -> bool {
     let n = seeders as f32;
-    let saturated = SATURATE_WANTED * prefs.min_seeders.max(HELD_WANTED_FLOOR) as f32;
+    let saturated = SATURATE_WANTED * input.prefs.min_seeders.max(HELD_WANTED_FLOOR) as f32;
     let held = THIN_HELD_MBPS * n / THIN_HELD_SEEDERS * (n / HELD_IN_FULL_SEEDERS).min(1.0);
-    n >= saturated || bitrate.is_some_and(|b| b <= held)
+    n >= saturated || bitrate.map_or(runtime(input).is_none(), |b| b <= held)
 }
 
 /// The first line that applies, bad before warn before ok (3.7).
