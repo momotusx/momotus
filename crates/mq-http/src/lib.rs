@@ -1297,9 +1297,9 @@ impl HttpClient {
 
     /// This scoped handle, following a redirect from https to plain http too:
     /// for a stream, a download or a subtitle, whose link may be plain http to
-    /// begin with. The target is what the source chose to send; headers and
-    /// sign-in still go only to their owner's origin (`headers_for`). Every
-    /// other request keeps the refusal.
+    /// begin with. The target is what the source chose to send; sign-in and
+    /// every header off the safe list still go only to their owner's origin
+    /// (`headers_for`). Every other request keeps the refusal.
     pub fn to_plain_http(&self) -> HttpClient {
         HttpClient {
             plain_http: true,
