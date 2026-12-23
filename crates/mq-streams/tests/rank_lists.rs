@@ -418,8 +418,10 @@ fn the_ranking_lists_meet_the_bars_of_section_5() {
     // step down on the Fire TV class (R.J. Decker S1E1, shipped list: a
     // 480p over thin 1080p rows, ETHEL held back by the thin floor, rule 2,
     // MeGusta HEVC of unstated depth, rule 7). fresh4 is 38 of 45 (5.7).
+    // A swarm that cannot hold its file starts behind one that can: 15 to
+    // 17 (Shawshank in both lists) and fresh `a` 11 to 12.
     assert_eq!(pairs, 26);
-    assert_eq!(ok, 15, "saved set: the owner's Mac, of 26");
+    assert_eq!(ok, 17, "saved set: the owner's Mac, of 26");
     assert_eq!(steps, 1, "step downs on the default or Fire TV profile");
     // With 10-bit HEVC (the Fire TV 4K class) that cell's MeGusta HEVC
     // plays natively and R.J. Decker S1E1 is a 1080p in both lists.
@@ -429,7 +431,7 @@ fn the_ranking_lists_meet_the_bars_of_section_5() {
         vec![13, 12, 13],
         "fresh4 (5.7: phone 13, Fire TV 12, mobile data 13)"
     );
-    assert_eq!(by("fresh"), vec![11, 12, 4], "fresh");
+    assert_eq!(by("fresh"), vec![12, 12, 4], "fresh");
     assert_eq!(by("fresh2"), vec![12, 12, 12], "fresh2");
     assert_eq!(by("fresh3"), vec![2, 5, 9], "fresh3");
 }

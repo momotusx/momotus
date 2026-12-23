@@ -3328,3 +3328,97 @@ fn a_pinned_version_and_the_binge_group_stay_over_the_cap() {
     let binge = capped(vec![binged, big(4), fit], &[], Some("grp-4k"));
     assert_eq!(over_cap(&binge), 0, "the binge release's other source");
 }
+
+// Under the saturation point a swarm starts as safe only when it
+// holds its own bitrate.
+
+/// The size that gives `mbps` over `minutes`, as addons print it (base 1024).
+fn gb_at(mbps: f64, minutes: u32) -> f64 {
+    mbps * 1e6 * f64::from(minutes * 60) / 8.0 / GIB
+}
+
+/// An episode of `minutes`, the wanted seeders at `min_seeders`, the torrent
+/// line measured at `line` Mbit/s or not at all.
+fn carry_case(minutes: u32, min_seeders: u32, line: Option<f32>) -> Case {
+    let mut case = episode_case(engine().clone());
+    case.conditions.runtime_s = Some(minutes * 60);
+    case.prefs.min_seeders = min_seeders;
+    if let Some(mbps) = line {
+        case.conditions.p2p = Speed { mbps, samples: 3 };
+    }
+    case
+}
+
+fn release(ranked: &Ranked) -> &str {
+    first_line(ranked.best().unwrap())
+}
+
+#[test]
+fn a_swarm_that_holds_its_file_goes_before_a_heavier_thinner_one() {
+    let at = |i, name: &str, seeds, mbps| seeded(i, name, seeds, gb_at(mbps, 47));
+    for min_seeders in [20, 10] {
+        for line in [Some(5.0), Some(17.0), Some(30.0), None] {
+            let ranked = carry_case(47, min_seeders, line).rank(vec![
+                at(1, "Show.S01E03.1080p.WEB-DL.x264-HEAVY", 42, 5.4),
+                at(2, "Show.S01E03.1080p.WEB-DL.x264-HELD", 156, 3.4),
+                at(3, "Show.S01E03.1080p.WEB-DL.x264-THIN", 31, 2.3),
+            ]);
+            assert_eq!(
+                release(&ranked),
+                "Show.S01E03.1080p.WEB-DL.x264-HELD",
+                "min_seeders {min_seeders}, line {line:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_720p_with_many_seeders_stays_under_a_heavy_1080p() {
+    for line in [Some(30.0), None] {
+        let ranked = carry_case(47, 20, line).rank(vec![
+            seeded(1, "Show.S01E03.720p.WEB-DL.x264-MANY", 900, gb_at(2.0, 47)),
+            seeded(2, "Show.S01E03.1080p.WEB-DL.x264-HEAVY", 42, gb_at(5.4, 47)),
+        ]);
+        assert_eq!(release(&ranked), "Show.S01E03.1080p.WEB-DL.x264-HEAVY");
+    }
+}
+
+#[test]
+fn a_row_with_no_size_does_not_hold() {
+    let ranked = carry_case(47, 20, None).rank(vec![
+        json!({ "name": "Torrentio", "title": "Show.S01E03.1080p.BluRay.x264-NOSIZE\n👤 55",
+                "infoHash": format!("{:040x}", 0x201), "fileIdx": 0 }),
+        seeded(2, "Show.S01E03.1080p.WEBRip.x264-SIZED", 90, gb_at(6.0, 47)),
+    ]);
+    assert_eq!(release(&ranked), "Show.S01E03.1080p.WEBRip.x264-SIZED");
+}
+
+/// A download is judged by what it keeps: the smaller file, though its 40 or
+/// 60 seeders are under the saturation point.
+#[test]
+fn a_download_keeps_the_smaller_torrent_whatever_its_swarm_holds() {
+    for seeds in [60, 40] {
+        let mut case = Case::stick();
+        case.prefs.min_seeders = 20;
+        case.conditions.download = true;
+        case.conditions.runtime_s = Some(100 * 60);
+        let ranked = case.rank(vec![
+            seeded(1, "Movie.2020.1080p.WEB-DL.x264-LARGE", 250, 4.8),
+            seeded(2, "Movie.2020.1080p.WEB-DL.x264-SMALL", seeds, 3.0),
+        ]);
+        assert_eq!(
+            release(&ranked),
+            "Movie.2020.1080p.WEB-DL.x264-SMALL",
+            "{seeds}"
+        );
+    }
+}
+
+#[test]
+fn a_small_file_with_many_seeders_does_not_pass_one_its_swarm_holds() {
+    let ranked = carry_case(22, 20, None).rank(vec![
+        seeded(1, "Show.S01E03.1080p.WEB-DL.x264-TINY", 422, 0.33),
+        seeded(2, "Show.S01E03.1080p.WEB-DL.x264-FULL", 51, 0.76),
+    ]);
+    assert_eq!(release(&ranked), "Show.S01E03.1080p.WEB-DL.x264-FULL");
+}
