@@ -1504,6 +1504,7 @@ impl PlaybackView {
             s.snapshot.empty = None;
             s.hops = 0;
             s.moves = 0;
+            s.progressed = false;
             s.down_hosts.clear();
             s.unanswered = None;
             s.next = 0;
@@ -10187,6 +10188,7 @@ mod tests {
             s.start_at = Some(mq_rt::Instant::now());
             s.tries = 3;
             s.snapshot.start_budget_ends_at = Some(1);
+            s.snapshot.phase = PlaybackPhase::Ready;
         }
         for at in (0..=30_000).step_by(10_000) {
             view.report_progress(at, 600_000, false);
@@ -12577,8 +12579,7 @@ mod tests {
         assert_eq!(after_a_play_of(35_000).await, 2);
     }
 
-    /// A version that was refused "did not start", also after "Try again",
-    /// whatever played before it.
+    /// A version that was refused "did not start", whatever played before it.
     #[tokio::test]
     async fn what_is_tried_after_a_play_has_not_played() {
         let core = Core::temporary("default").unwrap();
@@ -12587,6 +12588,23 @@ mod tests {
         drop_attempt(&p.view, 1, 35_000).await;
         let s = ended(&p.view).await;
         assert_eq!(s.phase, PlaybackPhase::Failed, "{s:?}");
+        assert!(!lock(&p.view.state).progressed);
+    }
+
+    /// Nor has what "Try again" tries, when the run ended with no move.
+    #[tokio::test]
+    async fn after_try_again_nothing_has_played() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let p = play_row(&core, rows_on(&base, ["ok-a".into(), "ok-b".into()]), 0).await;
+        core.downloads().set_link(crate::downloads::Link {
+            offline: true,
+            ..Default::default()
+        });
+        drop_attempt(&p.view, 1, 35_000).await;
+        let s = ended(&p.view).await;
+        assert_eq!(s.phase, PlaybackPhase::Failed, "{s:?}");
+        p.view.retry();
         assert!(!lock(&p.view.state).progressed);
     }
 
