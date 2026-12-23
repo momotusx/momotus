@@ -941,7 +941,6 @@ impl OpenError {
         Self::of(PAGE, OpenWhy::Page)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn format() -> Self {
         Self::of(FORMAT_NOT_HERE, OpenWhy::Format)
     }
@@ -1110,6 +1109,7 @@ impl StreamServer {
     /// declared one that is not a playlist, and DASH, fail. The token exists
     /// only once all that is done: dropping this future first leaves none,
     /// and stops the reads. A player that plays HLS only: see `open_for`.
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn open(
         &self,
         upstream: Upstream,

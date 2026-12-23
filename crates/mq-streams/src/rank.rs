@@ -55,6 +55,12 @@ const METERED_SAFE_MBPS: f32 = 1.5 * 1_073_741_824.0 * 8.0 / 3600.0 / 1e6;
 /// (bench/m13/race.jsonl), counted per seeder with no margin.
 const THIN_HELD_MBPS: f32 = 2.44;
 const THIN_HELD_SEEDERS: f32 = 19.0;
+/// Under this many seeders a swarm is counted on for less than the race's
+/// per seeder figure, in proportion: tuned on the saved lists.
+const HELD_IN_FULL_SEEDERS: f32 = 60.0;
+/// The least wanted count the held check covers up to its saturation point,
+/// so a viewer who asks for few seeders still has it.
+const HELD_WANTED_FLOOR: u32 = 20;
 
 /// What the ranking derives for one stream that passed the gates.
 struct Scored {
@@ -1137,6 +1143,9 @@ fn score(stream: ParsedStream, class: SourceClass, input: &RankInput<'_>) -> Sco
     // audit, 16 of 16): the 4 x band is said in the line, not ranked on.
     if matches!(class, SourceClass::Swarm | SourceClass::Unknown) {
         key.start = key.start.min(2);
+        if !download && s.seeders.is_some_and(|n| !holds(bitrate, n, input)) {
+            key.start = key.start.min(1);
+        }
     }
     if s.release.quality == Quality::Remux {
         key.start = key.start.min(1);
@@ -1149,6 +1158,18 @@ fn score(stream: ParsedStream, class: SourceClass, input: &RankInput<'_>) -> Sco
         line,
         bitrate,
     }
+}
+
+/// Whether a swarm of `seeders` can be counted on for its file: past the
+/// saturation point always, under it only a known bitrate within what the
+/// race's swarms held. An unknown one does not hold, else a row that hides
+/// its size would pass one that states it; with no runtime no row has one,
+/// and none is held back.
+fn holds(bitrate: Option<f32>, seeders: u32, input: &RankInput<'_>) -> bool {
+    let n = seeders as f32;
+    let saturated = SATURATE_WANTED * input.prefs.min_seeders.max(HELD_WANTED_FLOOR) as f32;
+    let held = THIN_HELD_MBPS * n / THIN_HELD_SEEDERS * (n / HELD_IN_FULL_SEEDERS).min(1.0);
+    n >= saturated || bitrate.map_or(runtime(input).is_none(), |b| b <= held)
 }
 
 /// The first line that applies, bad before warn before ok (3.7).
