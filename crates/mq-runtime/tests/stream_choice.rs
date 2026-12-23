@@ -1572,10 +1572,9 @@ async fn relearn_ranks_with_a_speed_measured_since_the_view_opened() {
     assert_eq!(view.snapshot().recommended.unwrap().key, keys[1]);
 }
 
-/// plans/stream-ranking.md 4.5 and 4.6, torrents: the line is the higher of
-/// the last two p2p samples, so one slow torrent play (40 then 1 Mbit/s)
-/// leaves the pick where it is (that swarm is kept back by the failure
-/// memory, not the line); a second slow play moves it.
+/// Torrents: a sample is min(line, swarm), so the line is the highest of the
+/// kept five. Slow plays leave the pick where it is (such a swarm is kept back
+/// by the failure memory, not the line) until the fast sample has left them.
 #[cfg(feature = "torrent")]
 #[tokio::test]
 async fn relearn_after_one_slow_torrent_play_keeps_the_line() {
@@ -1620,9 +1619,11 @@ async fn relearn_after_one_slow_torrent_play_keeps_the_line() {
         view.snapshot().recommended.unwrap().key
     };
     assert_eq!(play_at(40), one, "40 Mbit/s measured");
-    assert_eq!(play_at(1), one, "40 then 1: the line is still 40");
-    // 1 and 1: the line is 1, the 1080p cannot keep up, the 720p pauses least.
-    assert_eq!(play_at(1), two, "a second slow play");
+    for slow in 1..=4 {
+        assert_eq!(play_at(1), one, "slow play {slow}: the 40 is still kept");
+    }
+    // The line is 1, the 1080p cannot keep up, the 720p pauses least.
+    assert_eq!(play_at(1), two, "the 40 has left the kept five");
 }
 
 /// Code review 2026-10-20 r2 P3-3: a torrent file that is not the version
