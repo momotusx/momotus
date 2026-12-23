@@ -12271,10 +12271,12 @@ mod tests {
 
     const DEAD: &str = "http://127.0.0.1:9";
 
-    /// A link of its own release, listed by the addon at `addon`.
+    /// A link of its own release (a group of letters first: the parser reads
+    /// no group in `G1`, and rows without one fold into one version), listed
+    /// by the addon at `addon`.
     fn listed(res: &str, group: u32, url: &str, addon: &str) -> ParsedStream {
         let mut s = stream(&format!(
-            r#"{{"title":"Movie.2020.{res}.WEB-DL.x264-G{group}","url":"{url}"}}"#
+            r#"{{"title":"Movie.2020.{res}.WEB-DL.x264-GRP{group}","url":"{url}"}}"#
         ));
         s.addon_url = Some(format!("{addon}/manifest.json").parse().unwrap());
         s
