@@ -31,6 +31,12 @@ pub enum TvdbMiss {
     Unreached(String),
 }
 
+/// A title as addons are asked about it: its kind and id.
+pub(crate) type TitleKey = (String, String);
+
+/// A title's kept details and whether they are still fresh (`Core::kept_metas`).
+pub(crate) type KeptMeta = (TitleKey, Option<(MetaItem, bool)>);
+
 /// Why no addon gave a title's details (`Core::fetch_meta_or_miss`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MetaMiss {
@@ -38,6 +44,9 @@ pub(crate) struct MetaMiss {
     pub reason: String,
     /// No addon answered at all, as with `TvdbMiss::Unreached`.
     pub unreached: bool,
+    /// Every addon that could know the title said it has no details, so
+    /// details kept from earlier no longer stand.
+    pub gone: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -272,6 +281,47 @@ impl Drop for Playing {
         self.0.send_modify(|n| *n -= 1);
     }
 }
+
+fn meta_path(kind: &str, id: &str) -> ResourcePath {
+    ResourcePath {
+        resource: "meta".into(),
+        r#type: kind.to_owned(),
+        id: id.to_owned(),
+        extra: vec![],
+    }
+}
+
+/// The details in a meta answer for title `id` of `kind`, or why there are
+/// none. A kids profile takes only that very title, with its own videos.
+fn usable_meta(body: &[u8], kind: &str, id: &str, kids: bool) -> Result<MetaItem, &'static str> {
+    match decode_meta(body) {
+        Ok(ResourceResponse::Meta { meta })
+            if kids && (meta.preview.id != id || meta.preview.r#type != kind) =>
+        {
+            Err("Details came back for another title")
+        }
+        // A meta with no name is no details: the title page would show a
+        // nameless page, and Versions and the player could not ask for it
+        // (QA r1 Q5 rows 36, 37). The next addon may know it.
+        Ok(ResourceResponse::Meta { meta }) if meta.preview.name.trim().is_empty() => {
+            Err(NO_DETAILS)
+        }
+        Ok(ResourceResponse::Meta { mut meta }) => {
+            if kids {
+                meta.videos.retain(|v| Policy::belongs(id, &v.id));
+            }
+            Ok(meta)
+        }
+        Ok(_) => Err(NO_DETAILS),
+        Err(e) => {
+            tracing::debug!("unreadable details: {e}");
+            Err(UNREADABLE)
+        }
+    }
+}
+
+/// `Core::kept_meta_reads`.
+static KEPT_META_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// `Core::meta_reads`.
 static META_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -1273,6 +1323,12 @@ impl Core {
         META_READS.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Titles whose kept details were read, for the performance checks.
+    #[doc(hidden)]
+    pub fn kept_meta_reads() -> u64 {
+        KEPT_META_READS.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Counts an open playback until the guard drops (`plays`).
     pub(crate) fn playing(&self) -> Playing {
         self.inner.plays.send_modify(|n| *n += 1);
@@ -1376,67 +1432,76 @@ impl Core {
         }
     }
 
+    /// The details kept from earlier answers for each title, of any age,
+    /// and whether `fetch_meta` would serve them without the network. Asks
+    /// no one; guarded as `fetch_meta`'s answers are.
+    pub(crate) fn kept_metas(&self, titles: Vec<TitleKey>) -> Vec<KeptMeta> {
+        let addons = self.installed_addons().unwrap_or_default();
+        let kids = self.policy().kids();
+        titles
+            .into_iter()
+            .map(|(kind, id)| {
+                KEPT_META_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let path = meta_path(&kind, &id);
+                let mut asked = addons.iter().filter(|a| a.supports(&path)).enumerate();
+                let meta = asked.find_map(|(n, addon)| {
+                    let (body, fresh) = self.addons().kept(addon, &path)?;
+                    let meta = usable_meta(&body, &kind, &id, kids).ok()?;
+                    // A later addon's answer stands in only until the first
+                    // one is asked again.
+                    Some((meta, fresh && n == 0))
+                });
+                ((kind, id), meta)
+            })
+            .collect()
+    }
+
     /// The first meta answer in addon order that decodes, with the addon's
     /// name. Otherwise the last addon's failure as the title page shows it.
     /// For kids (plans/m11-kids.md 4.2) an answer for another kind or id is
     /// that addon failing, and videos not of the title are dropped, so no
     /// consumer ever sees them.
-    async fn fetch_meta_body(&self, kind: &str, id: &str) -> Result<(MetaItem, String), MetaMiss> {
+    pub(crate) async fn fetch_meta_body(
+        &self,
+        kind: &str,
+        id: &str,
+    ) -> Result<(MetaItem, String), MetaMiss> {
         META_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = ResourcePath {
-            resource: "meta".into(),
-            r#type: kind.to_owned(),
-            id: id.to_owned(),
-            extra: vec![],
-        };
+        let path = meta_path(kind, id);
         let addons = self.installed_addons().map_err(|e| MetaMiss {
             reason: addons_unread(&e),
             unreached: false,
+            gone: false,
         })?;
         let kids = self.policy().kids();
         let mut last_error = "None of your addons has details for this title".to_owned();
         // Addons asked, and those that gave no answer at all.
-        let (mut asked, mut silent) = (0, 0);
+        let (mut asked, mut silent, mut without) = (0, 0, 0);
         for addon in addons.iter().filter(|a| a.supports(&path)) {
             let name = &addon.manifest.name;
             asked += 1;
             match self.addons().fetch(addon, &path, META_TIMEOUT).await {
-                Ok(fetched) => match decode_meta(&fetched.body) {
-                    Ok(ResourceResponse::Meta { meta })
-                        if kids && (meta.preview.id != id || meta.preview.r#type != kind) =>
-                    {
-                        tracing::debug!(
-                            "{name} sent details for another title than {}",
-                            self.logged(id)
-                        );
-                        last_error = "Details came back for another title".to_owned();
-                    }
-                    // A meta with no name is no details: the title page would show a nameless
-                    // page, and Versions and the player could not ask for it (QA r1 Q5 rows
-                    // 36, 37). The next addon may know it.
-                    Ok(ResourceResponse::Meta { meta }) if meta.preview.name.trim().is_empty() => {
-                        tracing::debug!("{name} sent details with no name for {}", self.logged(id));
-                        last_error = NO_DETAILS.to_owned();
-                    }
-                    Ok(ResourceResponse::Meta { mut meta }) => {
-                        if kids {
-                            meta.videos.retain(|v| Policy::belongs(id, &v.id));
-                        }
+                Ok(fetched) => match usable_meta(&fetched.body, kind, id, kids) {
+                    Ok(meta) => {
                         // An anime's IMDb id, for its cover's band.
                         self.learn_imdb_ids(&fetched.body);
                         return Ok((meta, name.clone()));
                     }
-                    Ok(_) => {
-                        tracing::debug!("{name} has no details for {}", self.logged(id));
-                        last_error = NO_DETAILS.to_owned();
-                    }
-                    Err(e) => {
-                        tracing::debug!("{name} sent unreadable details: {e}");
-                        last_error = UNREADABLE.to_owned();
+                    Err(reason) => {
+                        tracing::debug!("{name}, {}: {reason}", self.logged(id));
+                        without += 1;
+                        last_error = reason.to_owned();
                     }
                 },
                 Err(e) => {
                     silent += usize::from(unanswered(&e));
+                    without += usize::from(matches!(
+                        e,
+                        AddonError::Http(mq_http::HttpError::Status {
+                            status: 404 | 410,
+                            ..
+                        })
+                    ));
                     last_error = meta_failure(name, &e);
                 }
             }
@@ -1444,6 +1509,7 @@ impl Core {
         Err(MetaMiss {
             reason: last_error,
             unreached: asked > 0 && silent == asked,
+            gone: without == asked,
         })
     }
 

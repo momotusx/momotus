@@ -677,7 +677,7 @@ struct PlayerScreen: View {
             model.pictureInPicture(active: false)
             if !floating.stopped(model) {
                 model.end()
-                sync.schedule()
+                sync.playEnded()
             }
         })
     }
@@ -810,7 +810,7 @@ struct PlayerScreen: View {
         WalkLevels.end(volume)
         #endif
         model.close()
-        sync.schedule()
+        sync.playEnded()
     }
 
     #if os(macOS)

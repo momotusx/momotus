@@ -2512,3 +2512,309 @@ async fn a_burst_of_row_answers_never_comes_back_as_a_reset() {
     }
     assert_eq!(mirror, view.snapshot().rows);
 }
+
+/// What a `switching_meta` addon does with a request.
+const ANSWERS_OLD: usize = 0;
+const SILENT: usize = 1;
+const ANSWERS_NEW: usize = 2;
+/// Every request is answered with one other title's details.
+const ANSWERS_ANOTHER: usize = 3;
+/// Every request fails with a server error.
+const BROKEN: usize = 4;
+
+/// A series meta addon that serves any id. An answer is fresh for one second,
+/// as an old one of Cinemeta's is after three hours.
+async fn switching_meta(delay: Duration) -> (AddonRow, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mode = Arc::new(AtomicUsize::new(ANSWERS_OLD));
+    let serving = mode.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mode = serving.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 2048];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let path = head.split_whitespace().nth(1).unwrap_or_default();
+                let id = path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end_matches(".json");
+                let now = mode.load(Ordering::SeqCst);
+                let id = if now == ANSWERS_ANOTHER {
+                    "tt0000009"
+                } else {
+                    id
+                };
+                let version = match now {
+                    SILENT => return tokio::time::sleep(Duration::from_secs(60)).await,
+                    ANSWERS_NEW => "new",
+                    _ => "old",
+                };
+                tokio::time::sleep(delay).await;
+                if now == BROKEN {
+                    let resp = "HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                    return;
+                }
+                let video = |e: u32| {
+                    serde_json::json!({
+                        "id": format!("{id}:1:{e}"), "title": "E", "season": 1, "episode": e,
+                        "released": "2020-01-01T00:00:00Z",
+                        "thumbnail": format!("https://images.example/{version}-{id}-{e}.jpg"),
+                    })
+                };
+                let body = serde_json::json!({"meta": {
+                    "id": id, "type": "series", "name": id, "videos": [video(1), video(2)],
+                }})
+                .to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: max-age=1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    let manifest = serde_json::json!({
+        "id": "meta", "version": "1.0.0", "name": "Meta",
+        "types": ["series"], "resources": ["meta"], "catalogs": [], "idPrefixes": ["tt"]
+    });
+    let row = AddonRow {
+        transport_url: format!("http://{addr}/manifest.json"),
+        manifest_json: manifest.to_string(),
+        position: 0,
+        enabled: true,
+        allow_private: true,
+    };
+    (row, mode)
+}
+
+/// Series `id` with its first episode stopped at `position_ms` of 1000.
+fn watched(core: &Core, id: &str, position_ms: i64, updated_ms: i64) {
+    let show = LibraryItemRow {
+        item_id: id.into(),
+        kind: "series".into(),
+        name: id.into(),
+        poster: None,
+        poster_shape: None,
+        added_ms: 1,
+    };
+    core.library()
+        .upsert_item(core.profile(), &show, true, &core.hlc())
+        .unwrap();
+    let video = format!("{id}:1:1");
+    let row = ProgressRow {
+        video_id: &video,
+        item_id: id,
+        position_ms,
+        duration_ms: 1000,
+        updated_ms,
+    };
+    core.library()
+        .set_progress(core.profile(), row, &core.hlc())
+        .unwrap();
+}
+
+fn continue_tiles(view: &HomeView) -> Vec<mq_runtime::Tile> {
+    view.snapshot()
+        .rows
+        .into_iter()
+        .find(|r| r.row_id == CONTINUE_ROW_ID)
+        .map(|r| r.tiles)
+        .unwrap_or_default()
+}
+
+/// Whether `id` leads Continue Watching within half a second.
+async fn leads_soon(view: &HomeView, id: &str) -> bool {
+    for _ in 0..50 {
+        if continue_tiles(view).first().is_some_and(|t| t.id == id) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+/// A play pulled from another device into a row already on screen leads it at
+/// once, however slow the metas are, during the first read and after it.
+#[tokio::test]
+async fn a_newer_play_leads_the_row_before_any_meta_answers() {
+    for settled in [false, true] {
+        let core = Core::temporary("p").unwrap();
+        let (meta, _) = switching_meta(Duration::from_secs(2)).await;
+        core.library()
+            .set_addons("p", &[meta], &core.hlc())
+            .unwrap();
+        watched(&core, "tt1", 400, 10);
+        let view = HomeView::open(&core);
+        view_until(&view, "the row", |v| !continue_tiles(v).is_empty()).await;
+        if settled {
+            view_until(&view, "its still", |v| {
+                continue_tiles(v)[0].background.is_some()
+            })
+            .await;
+            // The meta is stale again: the next read of it takes 2 s.
+            tokio::time::sleep(Duration::from_millis(1100)).await;
+        }
+        watched(&core, "tt2", 400, 20);
+        assert!(leads_soon(&view, "tt2").await, "settled: {settled}");
+    }
+}
+
+/// A save that lands right after Home opens is not missed.
+#[tokio::test]
+async fn a_save_right_after_open_shows() {
+    let core = Core::temporary("p").unwrap();
+    watched(&core, "tt1", 400, 10);
+    let view = HomeView::open(&core);
+    watched(&core, "tt2", 400, 20);
+    assert!(leads_soon(&view, "tt2").await);
+}
+
+/// With answers kept from an earlier start, the first snapshot has the row,
+/// newest first, with its art and Next Up, before any addon says a word; the
+/// fresh answer replaces the art later.
+#[tokio::test]
+async fn the_first_snapshot_has_the_row_from_kept_metas() {
+    let core = Core::temporary("p").unwrap();
+    let (meta, mode) = switching_meta(Duration::ZERO).await;
+    core.library()
+        .set_addons("p", &[meta], &core.hlc())
+        .unwrap();
+    watched(&core, "tt1", 400, 10);
+    // Finished, so its next episode is offered.
+    watched(&core, "tt2", 990, 20);
+    let view = HomeView::open(&core);
+    view_until(&view, "both stills", |v| {
+        let tiles = continue_tiles(v);
+        tiles.len() == 2 && tiles.iter().all(|t| t.background.is_some())
+    })
+    .await;
+    drop(view);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+
+    mode.store(SILENT, Ordering::SeqCst);
+    let view = HomeView::open(&core);
+    let shown: Vec<_> = continue_tiles(&view)
+        .into_iter()
+        .map(|t| (t.video_id.unwrap_or_default(), t.background))
+        .collect();
+    let art = |v: &str| Some(format!("https://images.example/{v}.jpg"));
+    assert_eq!(
+        shown,
+        [
+            ("tt2:1:2".to_owned(), art("old-tt2-2")),
+            ("tt1:1:1".to_owned(), art("old-tt1-1")),
+        ]
+    );
+    drop(view);
+
+    mode.store(ANSWERS_NEW, Ordering::SeqCst);
+    let view = HomeView::open(&core);
+    view_until(&view, "the fresh stills", |v| {
+        continue_tiles(v)
+            .iter()
+            .all(|t| t.background.as_ref().is_some_and(|b| b.contains("/new-")))
+    })
+    .await;
+}
+
+/// Forty titles answering one after another never reset the rows, and end in
+/// the same row the view holds.
+#[tokio::test]
+async fn forty_late_metas_never_come_back_as_a_reset() {
+    let core = Core::temporary("p").unwrap();
+    let (meta, _) = switching_meta(Duration::from_millis(50)).await;
+    core.library()
+        .set_addons("p", &[meta], &core.hlc())
+        .unwrap();
+    for n in 0..20 {
+        watched(&core, &format!("tt{}", 100 + n), 400, 100 + n);
+        watched(&core, &format!("tt{}", 200 + n), 990, n);
+    }
+    let view = HomeView::open(&core);
+    let (snapshot, mut updates) = view.subscribe();
+    let mut mirror = snapshot.rows.clone();
+    while let Ok(Some(batch)) = tokio::time::timeout(Duration::from_secs(2), updates.next()).await {
+        for update in &batch {
+            if let HomeUpdate::Rows { diffs } = update {
+                assert!(
+                    !diffs
+                        .iter()
+                        .any(|d| matches!(d, mq_runtime::live::ListDiff::Reset { .. })),
+                    "no reset"
+                );
+            }
+        }
+        apply(&mut mirror, batch);
+    }
+    assert_eq!(mirror, view.snapshot().rows);
+    assert!(continue_tiles(&view).iter().all(|t| t.background.is_some()));
+}
+
+/// A kept answer is guarded as a fetched one: a kids profile never wears
+/// another title's details.
+#[tokio::test]
+async fn a_kids_row_never_wears_a_kept_answer_for_another_title() {
+    let owner = Core::temporary(mq_library::OWNER).unwrap();
+    owner
+        .set_pin(mq_library::OWNER, Some("1357"), None)
+        .await
+        .unwrap();
+    let (meta, mode) = switching_meta(Duration::ZERO).await;
+    owner
+        .library()
+        .set_addons(mq_library::OWNER, &[meta], &owner.hlc())
+        .unwrap();
+    let kid = owner.for_profile(&owner.create_kids_profile("Kid", "fox").unwrap());
+    let allowed = mq_library::AllowedRow {
+        item_id: "tt5".into(),
+        kind: "series".into(),
+        name: "tt5".into(),
+        names: vec![],
+        poster: None,
+        allowed: true,
+        added_ms: 1,
+    };
+    kid.library()
+        .write_allowed(kid.profile(), &allowed, &kid.hlc())
+        .unwrap();
+    watched(&kid, "tt5", 400, 10);
+    mode.store(ANSWERS_ANOTHER, Ordering::SeqCst);
+    assert!(kid.fetch_meta("series", "tt5").await.is_err());
+
+    mode.store(SILENT, Ordering::SeqCst);
+    let view = HomeView::open(&kid);
+    let tiles = continue_tiles(&view);
+    assert_eq!(tiles.len(), 1);
+    assert_eq!(tiles[0].background, None);
+}
+
+/// A server error says nothing about a title: its kept art and Next Up stay.
+#[tokio::test]
+async fn a_failing_addon_leaves_the_kept_row_as_it_is() {
+    let core = Core::temporary("p").unwrap();
+    let (meta, mode) = switching_meta(Duration::ZERO).await;
+    core.library()
+        .set_addons("p", &[meta], &core.hlc())
+        .unwrap();
+    watched(&core, "tt1", 400, 10);
+    watched(&core, "tt2", 990, 20);
+    let view = HomeView::open(&core);
+    view_until(&view, "both stills", |v| {
+        let tiles = continue_tiles(v);
+        tiles.len() == 2 && tiles.iter().all(|t| t.background.is_some())
+    })
+    .await;
+    drop(view);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+
+    mode.store(BROKEN, Ordering::SeqCst);
+    let view = HomeView::open(&core);
+    let kept = continue_tiles(&view);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(continue_tiles(&view), kept);
+}

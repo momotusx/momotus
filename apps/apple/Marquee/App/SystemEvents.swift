@@ -86,8 +86,31 @@ struct ScenePhaseForward: ViewModifier {
     #endif
     @Environment(\.scenePhase) private var phase
 
+    /// How often an app in front asks what other devices changed.
+    private static let every = Duration.seconds(5 * 60)
+
     func body(content: Content) -> some View {
-        content.onChange(of: phase, initial: true) { _, phase in
+        content
+        // Ends with the front: nothing wakes the radio behind the user.
+        .task(id: phase) {
+            guard phase == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.every)
+                guard !Task.isCancelled else { return }
+                #if os(macOS)
+                // A sleeping screen keeps the Mac's app "active".
+                if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { continue }
+                #endif
+                if sync.joined { sync.request() }
+            }
+        }
+        #if os(macOS)
+        // Coming back to the Mac's app does not always change the scene's phase.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if sync.joined { sync.request() }
+        }
+        #endif
+        .onChange(of: phase, initial: true) { _, phase in
             switch phase {
             case .active:
                 Task { await core.foreground() }
@@ -116,6 +139,13 @@ struct ScenePhaseForward: ViewModifier {
                 Task {
                     await core.lifecycleBackground()
                     work.end()
+                }
+                // What this device saved leaves with the user.
+                let round = BackgroundWork()
+                round.begin("sync")
+                Task {
+                    await sync.flush()
+                    round.end()
                 }
                 #else
                 core.lifecycle("background")
