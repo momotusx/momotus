@@ -162,7 +162,7 @@ private func source(_ path: String) throws -> String {
     #expect(screen.contains("            if let zapAgain {\n                end()\n                zapAgain(ask)"), "the old player is dropped without close()")
     let end = try #require(screen.range(of: "private func end() {"))
     let body = screen[end.upperBound...].prefix(300)
-    #expect(body.contains("model.close()") && body.contains("sync.schedule()"))
+    #expect(body.contains("model.close()") && body.contains("sync.playEnded()"))
 }
 
 /// The dial waits for the profile's prefs, and zaps only once its new value is saved; a failed save keeps the old

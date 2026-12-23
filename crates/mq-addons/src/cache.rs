@@ -146,6 +146,12 @@ impl ResponseCache {
         })
     }
 
+    /// The answer held for `key`, of any age, flagged as stale once past its
+    /// max-age: something to draw while the network is asked.
+    pub fn get_kept(&self, key: &str) -> Option<CacheHit> {
+        self.lookup(key, |age, c| Some(age >= c.max_age))
+    }
+
     /// Hit allowed only because the network failed (stale-if-error).
     pub fn get_on_error(&self, key: &str) -> Option<CacheHit> {
         self.lookup(key, |age, c| {
@@ -305,6 +311,8 @@ mod tests {
         cache.put("d".into(), Bytes::from_static(b"4"), only_error, 0);
         assert!(cache.get("d").is_none());
         assert!(cache.get_on_error("d").is_some());
+        // Kept of any age, for drawing while the network is asked.
+        assert!(cache.get_kept("d").unwrap().is_stale_but_usable());
         assert_eq!(cache.entries.lock().unwrap().len(), 2, "capacity enforced");
     }
 }

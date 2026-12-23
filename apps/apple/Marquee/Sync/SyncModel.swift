@@ -170,6 +170,22 @@ final class SyncModel {
         }
     }
 
+    /// A play ended: its progress goes out now, and once more in a few
+    /// seconds in case its last report was still on the way.
+    func playEnded() {
+        guard joined else { return }
+        request()
+        schedule()
+    }
+
+    /// A round now, returning once it is done: for the time the system gives
+    /// an app that left the front.
+    func flush() async {
+        guard joined else { return }
+        request()
+        await worker?.value
+    }
+
     /// Syncs, going again while the core asks to (a round that changed the
     /// record publishes nothing until it is stored).
     private func rounds() async {

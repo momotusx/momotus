@@ -138,6 +138,8 @@ class PlayerHolder(
     saved: SavedStateHandle,
     /** The form the player shows in: the loading deck's trims and reading times are its own. */
     private val form: Form,
+    /** The play is over and its progress reported: what is new goes to the other devices. */
+    private val onOver: () -> Unit = {},
 ) : ViewModel() {
     private val host = PlayerHost(context.applicationContext, DeviceCaps.deviceLanguage(Locale.getDefault()))
     private val deviceWatch = DeviceWatch(context.applicationContext)
@@ -472,6 +474,7 @@ class PlayerHolder(
         host.player.removeListener(playMark)
         Reports.markPlaying(false)
         controller.release()
+        onOver()
         deviceWatch.close()
         host.release()
         prefs.close()
@@ -511,7 +514,10 @@ fun PlayerScreen(
             key = "player:$route",
             factory =
                 viewModelFactory {
-                    initializer { PlayerHolder(session, app.versions, route, context, createSavedStateHandle(), form) }
+                    initializer {
+                        val sync = (context.applicationContext as MarqueeApp).sync
+                        PlayerHolder(session, app.versions, route, context, createSavedStateHandle(), form, sync::request)
+                    }
                 },
         )
     val controller = holder.controller

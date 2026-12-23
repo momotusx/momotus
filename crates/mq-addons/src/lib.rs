@@ -161,6 +161,15 @@ impl AddonClient {
         }
     }
 
+    /// The answer held for one resource, of any age, and whether it is still
+    /// fresh. Never asks the addon and records nothing about its health.
+    pub fn kept(&self, addon: &InstalledAddon, path: &ResourcePath) -> Option<(Bytes, bool)> {
+        let url = resource_url(&addon.transport_url, path).ok()?;
+        let hit = self.cache.get_kept(&url)?;
+        let fresh = !hit.is_stale_but_usable();
+        Some((hit.body, fresh))
+    }
+
     /// `fetch` past the cache: waits for the network, and keeps the answer
     /// as `fetch` does. A failure is a failure, never a stale answer.
     pub async fn fetch_fresh(

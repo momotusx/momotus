@@ -20,6 +20,7 @@ import Info from "lucide-solid/icons/info";
 import Shuffle from "lucide-solid/icons/shuffle";
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
 import { createSpeechTap } from "../audio/speech-tap";
+import { joined, syncNow } from "../core/sync";
 import { Backdrop } from "../components/art";
 import { played } from "../components/row";
 import { EmptyActs } from "../components/empty-acts";
@@ -1068,7 +1069,8 @@ function PlayerPage(props: {
       // page sends after (the video's own pause as it leaves) is a no-op.
       report();
       sendDelay();
-      void playback()?.close();
+      // Once the core has the last report, what is new goes to the other devices.
+      void playback()?.close().then(() => joined() && void syncNow());
       // Show them lasts while the player is open: the shared Versions view leaves larger files out again (2.4.5).
       void showLarger(false)?.catch(() => undefined);
       engine.stop();

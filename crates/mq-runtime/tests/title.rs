@@ -804,3 +804,56 @@ async fn a_kids_profile_reads_continue_watching_as_home_does() {
         "the allowed title in progress"
     );
 }
+
+/// A meta addon that answers its first request with `body`, fresh for a
+/// second, and never answers again.
+async fn answers_once(body: &'static str) -> AddonRow {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        let mut answered = false;
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 2048];
+            let _ = socket.read(&mut buf).await;
+            if !answered {
+                answered = true;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: max-age=1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            } else {
+                held.push(socket);
+            }
+        }
+    });
+    let manifest = serde_json::json!({
+        "id": "meta.test", "version": "1.0.0", "name": "Meta Test",
+        "types": ["series"], "resources": ["meta"], "catalogs": [], "idPrefixes": ["tt"]
+    });
+    AddonRow {
+        transport_url: format!("http://{addr}/manifest.json"),
+        manifest_json: manifest.to_string(),
+        position: 0,
+        enabled: true,
+        allow_private: true,
+    }
+}
+
+/// A page opened before is shown from what was kept while the addon is slow.
+#[tokio::test]
+async fn a_kept_page_shows_before_the_addon_answers() {
+    let core = Core::temporary("p").unwrap();
+    core.library()
+        .set_addons("p", &[answers_once(SHOW).await], &core.hlc())
+        .unwrap();
+    let view = TitleView::open(&core, "series", "tt0944947");
+    assert_eq!(settle(&view).await.header.state, TitleState::Ready);
+    drop(view);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let view = TitleView::open(&core, "series", "tt0944947");
+    let snap = settle(&view).await;
+    assert_eq!(snap.header.state, TitleState::Ready);
+    assert_eq!(snap.episodes.len(), 2);
+}

@@ -334,6 +334,15 @@ struct State {
     rated_poster: Option<String>,
     /// `meta` was built from the downloads (4.18).
     offline: bool,
+    /// `meta` is one kept from earlier that no fetch has replaced yet.
+    kept: bool,
+}
+
+impl State {
+    /// Whether the page should read its meta again.
+    fn reread(&self) -> bool {
+        self.offline || self.kept
+    }
 }
 
 /// A live title page. Dropping it cancels its work.
@@ -416,6 +425,7 @@ impl TitleView {
                 credits: None,
                 rated_poster: None,
                 offline: false,
+                kept: false,
             })),
             similar: SharedObservable::new(Vec::new()),
             rendering: Arc::default(),
@@ -744,27 +754,69 @@ fn with_credits(cast: Vec<CastMember>, credits: &[mq_tracking::tmdb::Credit]) ->
         .collect()
 }
 
+/// Shows the details kept from earlier, of any age, while the addon is asked.
+async fn show_kept(ctx: &Ctx) {
+    if lock(&ctx.state).meta.is_some() {
+        return;
+    }
+    let (core, title) = (ctx.core.clone(), (ctx.kind.clone(), ctx.id.clone()));
+    let kept = mq_rt::spawn_blocking(move || core.kept_metas(vec![title])).await;
+    let Some((_, Some((meta, _)))) = kept.ok().and_then(|mut found| found.pop()) else {
+        return;
+    };
+    {
+        let mut state = lock(&ctx.state);
+        if state.meta.is_some() {
+            return;
+        }
+        state.meta = Some(meta);
+        state.kept = true;
+    }
+    ctx.reread_cover();
+    ctx.render();
+}
+
 async fn load_meta(ctx: Ctx) {
-    match ctx.core.fetch_meta(&ctx.kind, &ctx.id).await {
+    show_kept(&ctx).await;
+    match ctx.core.fetch_meta_body(&ctx.kind, &ctx.id).await {
         Ok((meta, source)) => {
-            lock(&ctx.state).meta = Some(meta);
+            {
+                let mut state = lock(&ctx.state);
+                state.meta = Some(meta);
+                state.offline = false;
+                state.kept = false;
+            }
             ctx.reread_cover();
             ctx.render_with_source(&source);
         }
-        Err(reason) => {
+        Err(miss) => {
+            // Another read of the page landed while this one failed.
+            {
+                let state = lock(&ctx.state);
+                if state.meta.is_some() && !state.reread() {
+                    return;
+                }
+            }
             // No meta, no network: what the downloads kept (4.18).
             if let Some(meta) = ctx.core.downloads().downloaded_meta(&ctx.kind, &ctx.id) {
                 {
                     let mut state = lock(&ctx.state);
                     state.meta = Some(meta);
                     state.offline = true;
+                    state.kept = false;
                 }
                 ctx.render_with_source("");
                 return;
             }
+            // The kept page stands, and is read again as a downloaded one is.
+            if lock(&ctx.state).meta.is_some() {
+                return;
+            }
             let _one = lock(&ctx.rendering);
             let mut header = ctx.header.get();
-            header.state = TitleState::Failed { reason };
+            header.state = TitleState::Failed {
+                reason: miss.reason,
+            };
             ctx.header.set(header);
         }
     }
@@ -818,13 +870,13 @@ async fn watch_downloads(ctx: Ctx) {
                 None => return,
             },
             _ = again.tick() => {
-                if !downloads.link().offline && lock(&ctx.state).offline {
+                if !downloads.link().offline && lock(&ctx.state).reread() {
                     mq_rt::spawn(load_meta(ctx.clone()));
                 }
                 continue;
             }
         };
-        if offline && !board.link.offline && lock(&ctx.state).offline {
+        if offline && !board.link.offline && lock(&ctx.state).reread() {
             mq_rt::spawn(load_meta(ctx.clone()));
         }
         offline = board.link.offline;
@@ -1815,6 +1867,7 @@ mod tests {
                 credits: None,
                 rated_poster: None,
                 offline: false,
+                kept: false,
             })),
             similar: SharedObservable::new(Vec::new()),
             rendering: Arc::default(),

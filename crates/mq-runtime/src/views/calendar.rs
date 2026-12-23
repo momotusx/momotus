@@ -156,6 +156,7 @@ impl CalendarView {
             queue: VecDeque::new(),
             fetches: JoinSet::new(),
             next_generation: 0,
+            recall_due: false,
             snapshot: snapshot.clone(),
         };
         // The first snapshot already counts the series it is loading, so an
@@ -211,6 +212,8 @@ struct Owner {
     queue: VecDeque<String>,
     fetches: JoinSet<(String, u64, Outcome)>,
     next_generation: u64,
+    /// Series new since the last `recall`.
+    recall_due: bool,
     snapshot: SharedObservable<CalendarSnapshot>,
 }
 
@@ -221,6 +224,9 @@ impl Owner {
         mut commands: mpsc::UnboundedReceiver<Command>,
     ) {
         loop {
+            if std::mem::take(&mut self.recall_due) && self.recall().await {
+                self.render();
+            }
             tokio::select! {
                 command = commands.recv() => match command {
                     None => return,
@@ -265,6 +271,37 @@ impl Owner {
             }
             self.render();
         }
+    }
+
+    /// Series still loading show what is kept from earlier meanwhile, of any
+    /// age; the fetch replaces it. One still fresh needs no fetch, which
+    /// would read the same answer a second time. Whether any was kept.
+    async fn recall(&mut self) -> bool {
+        let pending: Vec<_> = self
+            .series
+            .iter()
+            .filter(|(_, s)| matches!(s.outcome, Outcome::Pending))
+            .map(|(id, s)| (s.kind.clone(), id.clone()))
+            .collect();
+        if pending.is_empty() {
+            return false;
+        }
+        let core = self.core.clone();
+        let found = mq_rt::spawn_blocking(move || core.kept_metas(pending)).await;
+        let mut any = false;
+        for ((_, id), meta) in found.unwrap_or_default() {
+            if let Some((meta, fresh)) = meta
+                && let Some(series) = self.series.get_mut(&id)
+            {
+                series.outcome = Outcome::Ready(candidates(&meta));
+                if fresh {
+                    series.fetched_at = Some(Instant::now());
+                    self.queue.retain(|queued| *queued != id);
+                }
+                any = true;
+            }
+        }
+        any
     }
 
     /// Reads the library's series: new ones are fetched, removed ones go,
@@ -312,6 +349,7 @@ impl Owner {
                         outcome: previous.map_or(Outcome::Pending, |p| p.outcome),
                     },
                 );
+                self.recall_due = true;
                 if !self.queue.contains(&id) {
                     self.queue.push_back(id);
                 }

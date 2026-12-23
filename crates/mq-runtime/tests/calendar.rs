@@ -404,3 +404,53 @@ async fn live_calendar_for_popular_series() {
     );
     assert!(s.failed.is_empty(), "{:?}", s.failed);
 }
+
+/// A calendar read before fills from what was kept while the addon is slow.
+#[tokio::test]
+async fn kept_schedules_show_before_the_addon_answers() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        let mut answered = false;
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 2048];
+            let _ = socket.read(&mut buf).await;
+            if !answered {
+                answered = true;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: max-age=1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{UNDATED}",
+                    UNDATED.len()
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            } else {
+                held.push(socket);
+            }
+        }
+    });
+    let manifest = serde_json::json!({
+        "id": "meta", "version": "1.0.0", "name": "Meta",
+        "types": ["series"], "resources": ["meta"], "catalogs": [], "idPrefixes": ["tt"]
+    });
+    let addon = AddonRow {
+        transport_url: format!("http://{addr}/manifest.json"),
+        manifest_json: manifest.to_string(),
+        position: 0,
+        enabled: true,
+        allow_private: true,
+    };
+    let core = Core::temporary("p").unwrap();
+    core.library()
+        .set_addons("p", &[addon], &core.hlc())
+        .unwrap();
+    core.library()
+        .upsert_item("p", &series("tt2", "Undated"), true, &core.hlc())
+        .unwrap();
+    let today = parse_day("2026-10-17").unwrap();
+    let view = CalendarView::open(&core, today);
+    settled(&view, |s| s.no_schedule.len() == 1).await;
+    drop(view);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let view = CalendarView::open(&core, today);
+    settled(&view, |s| s.no_schedule.len() == 1).await;
+}

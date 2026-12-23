@@ -5,7 +5,9 @@
 //! A kids profile's Home asks no catalog and has no hero: Continue Watching
 //! of allowed titles, then its list's 20 newest (plans/m11-kids.md 5).
 
+use crate::core::{KeptMeta, MetaMiss, TitleKey};
 use crate::covers::{Covers, RPDB};
+use crate::debrid::AccountChanges;
 use crate::live::{FRAME, ListDiff, coalesce};
 use crate::ratings::Ratings;
 use crate::views::playback::{NextEpisode, next_after};
@@ -14,12 +16,14 @@ use crate::views::title::{PlayTarget, play_target};
 use crate::{Core, CoreError};
 use eyeball::SharedObservable;
 use eyeball_im::ObservableVector;
-use futures_util::{Stream, StreamExt};
+use futures_util::stream::FuturesUnordered;
+use futures_util::{FutureExt, Stream, StreamExt};
 use mq_addons::InstalledAddon;
 use mq_library::{AllowedRow, ContinueItem, Policy, Table};
 use mq_protocol::{MetaItem, ResourcePath, ResourceResponse, decode_catalog_head};
 use mq_rt::JoinSet;
 use serde::Serialize;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -326,9 +330,18 @@ impl HomeView {
         if kids {
             tasks.spawn(watch_kids_row(core.clone(), access, rows.clone()));
         }
+        // Continue Watching is in the first snapshot, from the library and
+        // what is kept. Subscribed before reading, as above.
+        let watched = (core.library().subscribe(), core.account_changes());
+        let mut shelf = Continue::new(core);
+        shelf.recall_newest();
+        // The frames it misses are asked for by `watch_continue`'s own draw.
+        shelf.draw(&rows);
         tasks.spawn(watch_continue(
-            core.clone(),
+            shelf,
             kids,
+            watched.0,
+            watched.1,
             rows.clone(),
             header.clone(),
         ));
@@ -1220,23 +1233,6 @@ fn card_backdrop(url: &str) -> String {
     }
 }
 
-/// A card on metahub's 1920x1080 backdrop (783 KB, for a card 410 px wide
-/// on a TV and 717 px on a phone) takes TMDB's frame of its title at w780
-/// when TMDB knows it (the hero's frames, kept a day); otherwise it keeps
-/// metahub's, sharp everywhere. An IMDb title only.
-async fn card_frame(core: &Core, tile: &mut Tile) {
-    let metahub = tile
-        .background
-        .as_deref()
-        .is_some_and(|b| b.starts_with(METAHUB_BACKDROPS));
-    if !metahub || !tile.id.starts_with("tt") {
-        return;
-    }
-    if let Some(frame) = core.tmdb_textless_backdrop(&tile.kind, &tile.id).await {
-        tile.background = Some(card_backdrop(&frame));
-    }
-}
-
 pub(crate) fn tile_from_preview(m: mq_protocol::MetaItemPreview, covers: &Covers) -> Tile {
     let links = |category: &str| -> Vec<String> {
         m.links
@@ -1580,57 +1576,103 @@ fn hero_play(core: &Core, tile: &Tile, meta: &MetaItem) -> Option<PlayTarget> {
 }
 
 async fn watch_continue(
-    core: Core,
+    mut shelf: Continue,
     kids: bool,
+    mut changes: tokio::sync::broadcast::Receiver<Vec<Table>>,
+    mut accounts: AccountChanges,
     rows: Arc<Mutex<ObservableVector<HomeRow>>>,
     header: SharedObservable<HomeHeader>,
 ) {
-    let mut changes = core.library().subscribe();
     // A streaming account coming or going changes " · On this device"
     // (`kept_here`): the row is read again then too.
-    let (mut accounts, mut open) = (core.account_changes(), true);
+    let mut open = true;
     // While something plays, its progress saves (every few seconds) show
     // here at most once per `PLAYING_REFRESH`, and at once when the play
     // ends (batch 13 perf C2): each refresh reads every tile's meta.
-    let (mut plays, mut counting) = (core.plays(), true);
+    let (mut plays, mut counting) = (shelf.core.plays(), true);
     let mut waiting: Option<mq_rt::Instant> = None;
-    refresh_continue(&core, &rows).await;
-    maybe_pick_hero(&rows, &header);
+    // Look-ups run beside the loop, so a change never waits for an addon.
+    let mut pending = FuturesUnordered::new();
+    let mut busy: HashMap<Job, bool> = HashMap::new();
+    let mut jobs = {
+        shelf.recall().await;
+        shelf.wanted(true)
+    };
     let mut last = mq_rt::Instant::now();
     loop {
-        let refresh = tokio::select! {
-            tables = crate::views::next_change(&mut changes) => {
-                let Some(tables) = tables else { return };
-                let now = tables.iter().any(|t| {
-                    matches!(t, Table::Watched | Table::LibraryItems)
-                        || (kids && *t == Table::Access)
-                });
-                if now || !tables.contains(&Table::Progress) {
-                    now
-                } else if *plays.borrow() == 0 || last.elapsed() >= PLAYING_REFRESH {
-                    true
-                } else {
-                    waiting.get_or_insert(last + PLAYING_REFRESH);
-                    false
+        jobs.extend(shelf.draw(&rows));
+        maybe_pick_hero(&rows, &header);
+        let drawn = mq_rt::Instant::now();
+        let mut redraw: Option<mq_rt::Instant> = None;
+        // Waits until the row is to be drawn again.
+        loop {
+            for job in jobs.drain(..) {
+                match busy.entry(job) {
+                    // Asked before the change: asked once more when it lands.
+                    // A frame does not change with the library.
+                    Entry::Occupied(mut again) => {
+                        *again.get_mut() = !matches!(again.key(), Job::Frame(_));
+                    }
+                    Entry::Vacant(new) => {
+                        pending.push(look_up(shelf.core.clone(), new.key().clone()));
+                        new.insert(false);
+                    }
                 }
             }
-            moved = accounts.changed(), if open => {
-                open = moved.is_ok();
-                open
+            let refresh = tokio::select! {
+                tables = crate::views::next_change(&mut changes) => {
+                    let Some(tables) = tables else { return };
+                    let now = tables.iter().any(|t| {
+                        matches!(t, Table::Watched | Table::LibraryItems | Table::Addons)
+                            || (kids && *t == Table::Access)
+                    });
+                    if now || !tables.contains(&Table::Progress) {
+                        now
+                    } else if *plays.borrow() == 0 || last.elapsed() >= PLAYING_REFRESH {
+                        true
+                    } else {
+                        waiting.get_or_insert(last + PLAYING_REFRESH);
+                        false
+                    }
+                }
+                moved = accounts.changed(), if open => {
+                    open = moved.is_ok();
+                    open
+                }
+                ended = plays.changed(), if counting => {
+                    counting = ended.is_ok();
+                    let open_plays = *plays.borrow_and_update();
+                    waiting.is_some() && open_plays == 0
+                }
+                () = mq_rt::sleep_until(waiting.unwrap_or_else(mq_rt::Instant::now)),
+                    if waiting.is_some() => true,
+                Some(found) = pending.next(), if !pending.is_empty() => {
+                    let mut found = Some(found);
+                    while let Some((job, answer)) = found {
+                        if busy.remove(&job) == Some(true) {
+                            jobs.push(job.clone());
+                        }
+                        shelf.learn(job, answer);
+                        found = pending.next().now_or_never().flatten();
+                    }
+                    // Answers close together are drawn together.
+                    if pending.is_empty() {
+                        break;
+                    }
+                    redraw.get_or_insert(drawn + DRAW_EVERY);
+                    false
+                }
+                () = mq_rt::sleep_until(redraw.unwrap_or_else(mq_rt::Instant::now)),
+                    if redraw.is_some() => break,
+            };
+            if refresh {
+                waiting = None;
+                last = mq_rt::Instant::now();
+                shelf.read();
+                shelf.recall().await;
+                jobs.extend(shelf.wanted(false));
+                break;
             }
-            ended = plays.changed(), if counting => {
-                counting = ended.is_ok();
-                let open_plays = *plays.borrow_and_update();
-                waiting.is_some() && open_plays == 0
-            }
-            () = mq_rt::sleep_until(waiting.unwrap_or_else(mq_rt::Instant::now)),
-                if waiting.is_some() => true,
-        };
-        if refresh {
-            waiting = None;
-            refresh_continue(&core, &rows).await;
-            maybe_pick_hero(&rows, &header);
-            last = mq_rt::Instant::now();
         }
     }
 }
@@ -1725,130 +1767,307 @@ pub(crate) fn shows(policy: &Policy, kind: &str, id: &str, video: &str) -> bool 
     policy.allows(kind, id) && (!policy.kids() || Policy::belongs(id, video))
 }
 
-/// Continue Watching: unfinished videos plus Next Up (the released episode
-/// after a finished one), newest activity first. For kids, titles off the
-/// list are left out before any meta is asked for, and again when the
-/// tiles land (plans/m11-kids.md 4.2).
-// ponytail: runs the indexed queries on the async thread; each is a single
-// LIMIT 20 read, move to spawn_blocking if traces show it on the hot path.
-// A kids profile reads every played title and filters before taking 20, so
-// newer plays of titles off the list never crowd out allowed ones. Answers
-// the titles the row shows, for their ratings.
-async fn refresh_continue(core: &Core, rows: &Mutex<ObservableVector<HomeRow>>) {
-    // Incognito shows no Continue Watching row (plans/batch-10-incognito.md
-    // 2.4); its resume points still work on the title.
-    if core.incognito() {
-        return;
-    }
-    let library = core.library();
-    let policy = core.policy();
-    // Read once: the tiles below each read their kept IMDb id after their meta.
-    let key = &core.rpdb_key();
-    let read = if policy.kids() {
-        usize::MAX >> 1
-    } else {
-        ROW_TILES
+/// How many of the newest titles have their kept details read before the
+/// first snapshot: the tiles on screen, without holding up the call for the
+/// whole row (webOS reads through its one connection).
+const FIRST_KEPT: usize = 6;
+
+/// How often answers that trickle in redraw Continue Watching.
+const DRAW_EVERY: Duration = Duration::from_millis(150);
+
+/// What is known of a title beyond its library rows.
+#[derive(Default)]
+struct Known {
+    meta: Option<MetaItem>,
+    /// The kept meta is still fresh: the first look need not ask.
+    fresh: bool,
+    /// TMDB's frame, once it was asked for.
+    frame: Option<Option<String>>,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Job {
+    Meta(TitleKey),
+    Frame(TitleKey),
+    /// Whether the video starts from what this device keeps.
+    Here {
+        item: String,
+        video: String,
+    },
+}
+
+enum Answer {
+    Meta(Result<Box<MetaItem>, MetaMiss>),
+    Frame(Option<String>),
+    Here(bool),
+}
+
+async fn look_up(core: Core, job: Job) -> (Job, Answer) {
+    let answer = match &job {
+        Job::Meta((kind, id)) => {
+            Answer::Meta(core.fetch_meta_or_miss(kind, id).await.map(Box::new))
+        }
+        Job::Frame((kind, id)) => Answer::Frame(core.tmdb_textless_backdrop(kind, id).await),
+        Job::Here { item, video } => Answer::Here(kept_here(&core, item, video).await),
     };
-    // A kid's tile wears its allowlist entry's name and poster: a library
-    // row (an import, a sync) may pair an allowed id with another title's.
-    let entries: HashMap<String, AllowedRow> = if policy.kids() {
-        library
-            .allowed_list(core.profile())
-            .map(|l| l.counted)
+    (job, answer)
+}
+
+/// Continue Watching as one Home holds it: unfinished videos plus Next Up
+/// (the released episode after a finished one), newest activity first, from
+/// the last library read and what is known of each title. Drawing it never
+/// waits. For kids, titles off the list are left out before any meta is
+/// asked for, and again when the tiles land (plans/m11-kids.md 4.2).
+struct Continue {
+    core: Core,
+    rpdb: Option<String>,
+    unfinished: Vec<ContinueItem>,
+    finished: Vec<ContinueItem>,
+    titles: HashMap<TitleKey, Known>,
+    /// Item and video ids that start from this device.
+    here: HashSet<(String, String)>,
+}
+
+impl Continue {
+    fn new(core: &Core) -> Self {
+        let mut shelf = Self {
+            core: core.clone(),
+            rpdb: None,
+            unfinished: Vec::new(),
+            finished: Vec::new(),
+            titles: HashMap::new(),
+            here: HashSet::new(),
+        };
+        shelf.read();
+        shelf
+    }
+
+    // ponytail: runs the indexed queries on the async thread; each is a single
+    // LIMIT 20 read, move to spawn_blocking if traces show it on the hot path.
+    // A kids profile reads every played title and filters before taking 20, so
+    // newer plays of titles off the list never crowd out allowed ones.
+    fn read(&mut self) {
+        let core = &self.core;
+        // Incognito shows no Continue Watching row (plans/batch-10-incognito.md
+        // 2.4); its resume points still work on the title.
+        if core.incognito() {
+            return;
+        }
+        let library = core.library();
+        let policy = core.policy();
+        // Read once: the tiles each read their kept IMDb id when drawn.
+        self.rpdb = core.rpdb_key();
+        let read = if policy.kids() {
+            usize::MAX >> 1
+        } else {
+            ROW_TILES
+        };
+        // A kid's tile wears its allowlist entry's name and poster: a library
+        // row (an import, a sync) may pair an allowed id with another title's.
+        let entries: HashMap<String, AllowedRow> = if policy.kids() {
+            library
+                .allowed_list(core.profile())
+                .map(|l| l.counted)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| (r.item_id.clone(), r))
+                .collect()
+        } else {
+            HashMap::new()
+        };
+        self.unfinished = library
+            .continue_watching(core.profile(), read)
             .unwrap_or_default()
             .into_iter()
-            .map(|r| (r.item_id.clone(), r))
-            .collect()
-    } else {
-        HashMap::new()
-    };
-    let unfinished: Vec<ContinueItem> = library
-        .continue_watching(core.profile(), read)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|item| shows(&policy, &item.kind, &item.item_id, &item.video_id))
-        .take(ROW_TILES)
-        .map(|mut item| {
-            if let Some(entry) = entries.get(&item.item_id) {
-                item.name = entry.name.clone();
-                item.poster = entry.poster.clone();
-            }
-            item
-        })
-        .collect();
-    let finished: Vec<_> = library
-        .finished_series(core.profile(), read)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|done| shows(&policy, &done.kind, &done.item_id, &done.video_id))
-        .take(ROW_TILES)
-        .collect();
-    // A new row shows at once from the library, so it never pushes the page
-    // down late; artwork and Next Up follow when the metas answer.
-    if find_row(&lock(rows), CONTINUE_ROW_ID).is_none() {
-        let covers = core.covers_with(key.clone(), unfinished.iter().map(|i| i.item_id.as_str()));
-        let quick: Vec<(i64, Tile)> = unfinished
-            .iter()
-            .map(|item| {
-                (
-                    item.updated_ms,
-                    tile_from_continue(item.clone(), None, &covers),
-                )
+            .filter(|item| shows(&policy, &item.kind, &item.item_id, &item.video_id))
+            .take(ROW_TILES)
+            .map(|mut item| {
+                if let Some(entry) = entries.get(&item.item_id) {
+                    item.name = entry.name.clone();
+                    item.poster = entry.poster.clone();
+                }
+                item
             })
             .collect();
-        apply_continue(core, rows, quick);
+        self.finished = library
+            .finished_series(core.profile(), read)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|done| shows(&policy, &done.kind, &done.item_id, &done.video_id))
+            .take(ROW_TILES)
+            .collect();
     }
-    // Metas come from the addon cache after the first look; they give the
-    // tiles their artwork (the episode's still, else the backdrop).
-    let mut items: Vec<(i64, Tile)> =
-        futures_util::future::join_all(unfinished.into_iter().map(|item| async move {
-            let (meta, kept) = tokio::join!(
-                core.fetch_meta(&item.kind, &item.item_id),
-                kept_here(core, &item)
-            );
-            let at = item.updated_ms;
-            // After the meta: its answer may have given an anime its IMDb id.
-            let covers = core.covers_with(key.clone(), [item.item_id.as_str()]);
-            let mut tile = tile_from_continue(item, meta.ok().as_ref().map(|m| &m.0), &covers);
-            card_frame(core, &mut tile).await;
-            if kept {
+
+    /// The titles of the row not yet looked up, newest first.
+    fn unknown(&self) -> Vec<TitleKey> {
+        let mut items: Vec<&ContinueItem> = self.unfinished.iter().chain(&self.finished).collect();
+        items.sort_by_key(|i| std::cmp::Reverse(i.updated_ms));
+        let mut seen = HashSet::new();
+        items
+            .into_iter()
+            .map(|i| (i.kind.clone(), i.item_id.clone()))
+            .filter(|key| !self.titles.contains_key(key) && seen.insert(key.clone()))
+            .collect()
+    }
+
+    fn keep(&mut self, found: Vec<KeptMeta>) {
+        for (key, meta) in found {
+            let known = self.titles.entry(key).or_default();
+            if let Some((meta, fresh)) = meta {
+                known.meta = Some(meta);
+                known.fresh = fresh;
+            }
+        }
+    }
+
+    /// Kept details of the newest titles, at once (`FIRST_KEPT`).
+    fn recall_newest(&mut self) {
+        let mut titles = self.unknown();
+        titles.truncate(FIRST_KEPT);
+        self.keep(self.core.kept_metas(titles));
+    }
+
+    /// Kept details of every title new to the row, off the core's workers.
+    async fn recall(&mut self) {
+        let titles = self.unknown();
+        if titles.is_empty() {
+            return;
+        }
+        let core = self.core.clone();
+        let found = mq_rt::spawn_blocking(move || core.kept_metas(titles)).await;
+        self.keep(found.unwrap_or_default());
+    }
+
+    /// What to ask after a library read. The `first` look takes a fresh kept
+    /// meta as the answer.
+    fn wanted(&self, first: bool) -> Vec<Job> {
+        let mut jobs = Vec::new();
+        let mut seen = HashSet::new();
+        for item in self.unfinished.iter().chain(&self.finished) {
+            let key = (item.kind.clone(), item.item_id.clone());
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            let known = self.titles.get(&key);
+            if !(first && known.is_some_and(|k| k.fresh)) {
+                jobs.push(Job::Meta(key.clone()));
+            }
+            // A frame TMDB did not give is asked for again.
+            if known.is_some_and(|k| k.frame == Some(None)) {
+                jobs.push(Job::Frame(key));
+            }
+        }
+        for item in self.unfinished.iter().filter(|i| i.duration_ms > 0) {
+            jobs.push(Job::Here {
+                item: item.item_id.clone(),
+                video: item.video_id.clone(),
+            });
+        }
+        jobs
+    }
+
+    fn learn(&mut self, job: Job, answer: Answer) {
+        match (job, answer) {
+            (Job::Meta(key), Answer::Meta(found)) => {
+                let known = self.titles.entry(key).or_default();
+                match found {
+                    Ok(meta) => known.meta = Some(*meta),
+                    Err(miss) if miss.gone => known.meta = None,
+                    // A failure says nothing about the title: what was kept
+                    // stands.
+                    Err(_) => {}
+                }
+            }
+            (Job::Frame(key), Answer::Frame(frame)) => {
+                self.titles.entry(key).or_default().frame = Some(frame);
+            }
+            (Job::Here { item, video }, Answer::Here(here)) => {
+                if here {
+                    self.here.insert((item, video));
+                } else {
+                    self.here.remove(&(item, video));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Draws the row from what is held, and says which frames it is missing.
+    /// Artwork is the episode's still, else the backdrop, and for a backdrop
+    /// TMDB's textless frame where there is one: left empty until TMDB has
+    /// answered, so the art never changes twice.
+    fn draw(&self, rows: &Mutex<ObservableVector<HomeRow>>) -> Vec<Job> {
+        let core = &self.core;
+        if core.incognito() {
+            return Vec::new();
+        }
+        let ids = self.unfinished.iter().chain(&self.finished);
+        let covers = core.covers_with(self.rpdb.clone(), ids.map(|i| i.item_id.as_str()));
+        let frames = core.tmdb_ready();
+        let mut missing = Vec::new();
+        let mut frame = |tile: &mut Tile, key: &TitleKey| {
+            let metahub = tile
+                .background
+                .as_deref()
+                .is_some_and(|b| b.starts_with(METAHUB_BACKDROPS));
+            if !frames || !metahub || !tile.id.starts_with("tt") {
+                return;
+            }
+            match self.titles.get(key).and_then(|k| k.frame.as_ref()) {
+                Some(Some(url)) => tile.background = Some(card_backdrop(url)),
+                Some(None) => {}
+                None => {
+                    tile.background = None;
+                    missing.push(Job::Frame(key.clone()));
+                }
+            }
+        };
+        let meta = |key: &TitleKey| self.titles.get(key).and_then(|k| k.meta.as_ref());
+        let mut items: Vec<(i64, Tile)> = Vec::new();
+        for item in &self.unfinished {
+            let key = (item.kind.clone(), item.item_id.clone());
+            let here = self
+                .here
+                .contains(&(item.item_id.clone(), item.video_id.clone()));
+            let mut tile = tile_from_continue(item.clone(), meta(&key), &covers);
+            frame(&mut tile, &key);
+            if here {
                 let words = crate::views::playback::ON_DEVICE;
                 tile.release_info = tile.release_info.map(|c| format!("{c} \u{b7} {words}"));
             }
-            (at, tile)
-        }))
-        .await;
-    let next_up = futures_util::future::join_all(finished.into_iter().map(|done| async move {
+            items.push((item.updated_ms, tile));
+        }
         // A series or an anime (Kitsu's kind), read where its kind is.
-        let (meta, _) = core.fetch_meta(&done.kind, &done.item_id).await.ok()?;
-        let next = next_after(&meta, &done.video_id)?;
-        let covers = core.covers_with(key.clone(), [done.item_id.as_str()]);
-        let mut tile = tile_for_next(&meta, next, &covers);
-        card_frame(core, &mut tile).await;
-        Some((done.updated_ms, tile))
-    }))
-    .await;
-    items.extend(next_up.into_iter().flatten());
-    apply_continue(core, rows, items);
+        for done in &self.finished {
+            let key = (done.kind.clone(), done.item_id.clone());
+            let Some(meta) = meta(&key) else { continue };
+            let Some(next) = next_after(meta, &done.video_id) else {
+                continue;
+            };
+            let mut tile = tile_for_next(meta, next, &covers);
+            frame(&mut tile, &key);
+            items.push((done.updated_ms, tile));
+        }
+        apply_continue(core, rows, items);
+        missing
+    }
 }
 
 /// A video in progress whose torrent starts from what this device keeps
 /// says so after its caption: "S1:E3 · 12 min left · On this device"
-/// (plans/player-polish.md 2b). Asked with its meta, so the row applies once
-/// per refresh; with no engine running the data folder answers, so a launch
-/// starts none for it.
-async fn kept_here(core: &Core, item: &ContinueItem) -> bool {
+/// (plans/player-polish.md 2b). With no engine running the data folder
+/// answers, so a launch starts none for it.
+async fn kept_here(core: &Core, item: &str, video: &str) -> bool {
     // With a streaming account the service may take the title, as a
     // Versions row says (round 2 N5): only the engine starts from here.
     #[cfg(feature = "torrent")]
-    return item.duration_ms > 0
-        && core.debrid().is_none()
-        && crate::views::playback::kept_start(core, &item.item_id, &item.video_id)
+    return core.debrid().is_none()
+        && crate::views::playback::kept_start(core, item, video)
             .await
             .is_some();
     #[cfg(not(feature = "torrent"))]
     {
-        let _ = (core, item);
+        let _ = (core, item, video);
         false
     }
 }
