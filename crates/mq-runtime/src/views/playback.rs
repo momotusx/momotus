@@ -10740,9 +10740,11 @@ mod tests {
                 let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, reply.as_bytes()).await;
             }
         });
-        let dead = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // Bound to the end of the test without listening: a freed port can go
+        // to another test's server, which then answers.
+        let dead = tokio::net::TcpSocket::new_v4().unwrap();
+        dead.bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let dead_port = dead.local_addr().unwrap().port();
-        drop(dead);
         let local = |port: u16| {
             let mut link = stream(&format!(r#"{{"url":"http://127.0.0.1:{port}/v.mkv"}}"#));
             link.addon_url = url::Url::parse("http://127.0.0.1:9/manifest.json").ok();
