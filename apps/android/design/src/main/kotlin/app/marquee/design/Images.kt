@@ -31,7 +31,9 @@ import androidx.compose.ui.unit.Dp
 import coil3.Image
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import coil3.annotation.ExperimentalCoilApi
 import coil3.compose.AsyncImage
+import coil3.compose.preferEndFirstIntrinsicSize
 import coil3.disk.DiskCache
 import coil3.intercept.Interceptor
 import coil3.memory.MemoryCache
@@ -299,6 +301,7 @@ object Scrims {
  * the leading edge, [foot] from the bottom up, [top] from the top down. Coil takes the request size from the
  * layout, so one image of known place needs no size here.
  */
+@OptIn(ExperimentalCoilApi::class)
 @Composable
 fun Backdrop(
     url: String?,
@@ -384,6 +387,9 @@ fun Backdrop(
                             landed?.takeIf { it.first != url }?.let {
                                 placeholder(it.second)
                                 crossfade(true)
+                                // Cropped by its own shape. The fade otherwise takes the larger side of the two, and a
+                                // cover after a wide backdrop (a turned phone) stays zoomed in.
+                                preferEndFirstIntrinsicSize(true)
                             }
                         }.build()
                 }
