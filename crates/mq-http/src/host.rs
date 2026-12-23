@@ -397,11 +397,12 @@ impl HttpClient {
                 return done(status, headers, body);
             }
             // Under a hop rule a downgrade to http is the rule's refusal too.
-            let next =
-                next_hop(status, headers.get(LOCATION), &req.url).map_err(|e| match self.hops {
+            let next = next_hop(status, headers.get(LOCATION), &req.url, self.plain_http).map_err(
+                |e| match self.hops {
                     Some(_) => HttpError::BlockedPrivate(OUT_OF_HOPS.into()),
                     None => e,
-                })?;
+                },
+            )?;
             let Some(next) = next else {
                 return done(status, headers, body);
             };

@@ -272,13 +272,7 @@ async fn one_request(
             return Request::Restart;
         }
     }
-    let scope = link
-        .addon_url
-        .as_ref()
-        .and_then(url::Url::host_str)
-        .map(mq_http::local_addrs)
-        .unwrap_or_default();
-    let http = core.http().scoped(&scope);
+    let http = mq_server::upstream_http(core.http(), link.addon_url.as_ref());
     let mut headers = link.headers.clone();
     if from > 0
         && let Some(v) = &version.validator
