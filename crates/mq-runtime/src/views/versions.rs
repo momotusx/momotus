@@ -697,6 +697,17 @@ impl PickHandle {
     /// 8.3) and difference alone never lifts a worse row. None once the
     /// view is gone.
     pub fn next_version(&self, tried: &[String], unlike: Option<&FailedOn>) -> Option<NextVersion> {
+        self.next_version_off(tried, unlike, &HashSet::new())
+    }
+
+    /// `next_version` over the rows whose first source is on none of the
+    /// hosts in `down` (`link_host`), while there is one; else over all.
+    pub(crate) fn next_version_off(
+        &self,
+        tried: &[String],
+        unlike: Option<&FailedOn>,
+        down: &HashSet<String>,
+    ) -> Option<NextVersion> {
         let state = self.state.upgrade()?;
         let s = lock(&state);
         let untried = |r: &&RankedRow| {
@@ -714,7 +725,15 @@ impl PickHandle {
             None if open_in(&s.ranked.rows) => &s.ranked.rows,
             None => &s.plugins_ranked.rows,
         };
-        let mut open = rows.iter().filter(|r| r.key.viable).filter(untried);
+        let mut open: Vec<&RankedRow> = (rows.iter())
+            .filter(|r| r.key.viable)
+            .filter(untried)
+            .collect();
+        let up = |r: &&RankedRow| link_host(&r.stream).is_none_or(|h| !down.contains(&h));
+        if open.iter().any(up) {
+            open.retain(up);
+        }
+        let mut open = open.into_iter();
         let first = open.next()?;
         let row = match unlike {
             None => first,
@@ -732,6 +751,18 @@ impl PickHandle {
                 .cloned()
                 .collect(),
         })
+    }
+}
+
+/// What a source's link is known by when it gives no answer: its host, or
+/// the service that resolves it. A torrent has none.
+pub(crate) fn link_host(stream: &ParsedStream) -> Option<String> {
+    match &stream.source {
+        mq_protocol::Source::Http { url } => url.host_str().map(str::to_owned),
+        mq_protocol::Source::ClientResolve(c) => {
+            c.service.clone().or_else(|| stream.service.clone())
+        }
+        _ => None,
     }
 }
 

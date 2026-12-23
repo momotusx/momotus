@@ -10,11 +10,14 @@ use crate::Core;
 use crate::live::{FRAME, snapshots};
 use crate::segments::{self, Segment, Target};
 use crate::turkcealtyazi::{self, NAME as BUILT_IN};
-use crate::views::versions::{EmptyKind, FailedOn, version_label};
+use crate::views::versions::{
+    EmptyKind, FailedOn, NextVersion, PickHandle, link_host, version_label,
+};
 use eyeball::SharedObservable;
-use futures_util::{FutureExt, Stream};
+use futures_util::stream::FuturesUnordered;
+use futures_util::{FutureExt, Stream, StreamExt};
 use mq_addons::{AddonEvent, Deadlines, InstalledAddon};
-use mq_debrid::{ResolveRequest, Resolver, StoreId};
+use mq_debrid::{DebridError, ResolveRequest, Resolver, StoreId};
 use mq_library::{Authorization, FINISHED_RATIO, LibraryItemRow, Policy, ProgressRow};
 use mq_protocol::{ResourcePath, Source, decode_subtitles};
 use mq_relparse::fit;
@@ -722,8 +725,21 @@ struct State {
     /// A source of the version failed for a reason of the version's own,
     /// in the words of `moved`: `NOT_HERE` when it did not play here (its
     /// decode or audio, no picture, a container never opened, the wrong
-    /// file), else `NOT_STARTED` (a swarm that did not start).
+    /// file), else `NOT_STARTED` (a swarm that did not start). None for any
+    /// other failure: `move_on` says which of its words fits.
     version_failed: Option<&'static str>,
+    /// Moves to another version, at most `MAX_MOVES` until a source plays
+    /// `PLAYED_PAST_START` or "Try again".
+    moves: u8,
+    /// Hosts (`link_host`) that gave no connection, silence, 429 or 5xx, for
+    /// as long as `moves` counts.
+    down_hosts: HashSet<String>,
+    /// The last failed source when nothing answered it: the network is asked
+    /// before the version moves on.
+    unanswered: Option<ParsedStream>,
+    /// How the service resolving this attempt's link failed, or a reopen that
+    /// did not open in time.
+    link_fault: Option<Fault>,
     /// Every source key of every chain this view started (the pick's and
     /// each version it moved on to), and how many times it moved on by
     /// itself.
@@ -1063,6 +1079,10 @@ impl State {
             candidates,
             next: 0,
             version_failed: None,
+            moves: 0,
+            down_hosts: HashSet::new(),
+            unanswered: None,
+            link_fault: None,
             hops: 0,
             failed_on: None,
             left_because: None,
@@ -1203,6 +1223,12 @@ impl State {
     /// sat through all of them), at least `STALL_REPORT`.
     fn episode(&mut self, own: Duration) -> Duration {
         (self.held() + own).max(STALL_REPORT)
+    }
+
+    /// The version a move would go to now; none once `MAX_MOVES` are spent.
+    fn next_version(&self) -> Option<NextVersion> {
+        let pick = self.pick.as_ref().filter(|_| self.moves < MAX_MOVES)?;
+        pick.next_version_off(&self.tried, self.failed_on.as_ref(), &self.down_hosts)
     }
 
     /// The start is over: a later move begins one of its own.
@@ -1477,6 +1503,9 @@ impl PlaybackView {
             s.failed_as = None;
             s.snapshot.empty = None;
             s.hops = 0;
+            s.moves = 0;
+            s.down_hosts.clear();
+            s.unanswered = None;
             s.next = 0;
             s.version_failed = None;
             s.failed_on = None;
@@ -1743,6 +1772,12 @@ impl PlaybackView {
             s.run += 1;
             let local = s.local_open;
             let progressed = s.progressed;
+            // What follows, this version's or another's, goes on from here.
+            if s.played_ms > 0
+                && let Some(at) = played_to(&s)
+            {
+                s.snapshot.resume_ms = Some(at);
+            }
             // It played, however briefly: what follows is a start of its own.
             // One that never played stays within the first start's budget.
             if s.played_ms > 0 {
@@ -1758,6 +1793,15 @@ impl PlaybackView {
             #[cfg(feature = "torrent")]
             {
                 starved = swarm_starved(&mut s, kind.map(|k| (k, status)));
+            }
+            // A starved swarm says nothing of a link or the network.
+            #[cfg(feature = "torrent")]
+            let swarm = starved.is_some();
+            #[cfg(not(feature = "torrent"))]
+            let swarm = false;
+            if let Some(stream) = &failed {
+                let fault = drop_fault(kind, status).filter(|_| !local && !swarm);
+                source_fault(&mut s, stream, fault);
             }
             release_all(&mut s);
             if local && s.next >= s.candidates.len() {
@@ -1825,9 +1869,8 @@ impl PlaybackView {
                 });
                 // The version's other sources carry the same file, codecs
                 // and all: when another version follows, it starts at once.
-                follows = s.pick.as_ref().is_some_and(|p| {
-                    p.recommended() && p.next_version(&s.tried, s.failed_on.as_ref()).is_some()
-                });
+                follows = s.pick.as_ref().is_some_and(PickHandle::recommended)
+                    && s.next_version().is_some();
                 if follows {
                     s.next = s.candidates.len();
                 }
@@ -2296,6 +2339,8 @@ impl PlaybackView {
                 s.progressed = true;
                 s.end_budget();
                 s.failed_as = None;
+                s.moves = 0;
+                s.down_hosts.clear();
             }
             // A reopened source that played on: its reopens are over, and
             // the next drop has every try again.
@@ -2536,6 +2581,8 @@ const STUTTER_WINDOW: Duration = Duration::from_secs(60);
 /// The network is reachable when a peer of the playing torrent is
 /// connected, or a source answers within this.
 const REACH: Duration = Duration::from_secs(5);
+/// Moves to another version before the card (`State::moves`).
+const MAX_MOVES: u8 = 10;
 /// Why a version was left mid-play, in the words of `moved`.
 const STALLED: &str = "stopped loading here";
 /// Reopens of one source that played, before the next source plays
@@ -2745,9 +2792,8 @@ async fn watch_stall(m: Mover, stall: Stalled) {
                 && playing
                     .as_ref()
                     .is_some_and(|p| s.resume_key.as_ref() != Some(&p.key))
-                && s.pick
-                    .as_ref()
-                    .is_some_and(|p| p.recommended() && p.next_version(&s.tried, None).is_some());
+                && s.pick.as_ref().is_some_and(PickHandle::recommended)
+                && s.next_version().is_some();
             let Some(stream) = playing.clone().filter(|_| moves) else {
                 if !s.snapshot.choose_another {
                     s.snapshot.choose_another = true;
@@ -3375,7 +3421,7 @@ fn note_failure(s: &mut State) {
 /// The budget ran out with nothing playing.
 fn out_of_budget(s: &mut State) {
     // A hand pick keeps its offer (code review 2026-10-20 r4 P3-3):
-    // move_on only sets it for one.
+    // move_on only offers to one.
     if s.pick.as_ref().is_some_and(|p| !p.recommended()) {
         move_on(s);
     }
@@ -3799,6 +3845,7 @@ fn adopt(s: &mut State, run: u64, lease: Lease) -> bool {
     // failure, and the move on that led here is over (code review
     // 2026-10-20 P3: a later source failover is not a next version).
     s.version_failed = None;
+    s.unanswered = None;
     s.reported_ms = None;
     // The source that played, opened again: it keeps what it played, so a
     // second drop is still a drop and never a start that failed.
@@ -4097,6 +4144,9 @@ async fn resolve_next(
                 return;
             }
         }
+        if !may_move(&core, &state, &snapshot, run).await {
+            return;
+        }
         let stream = {
             let mut s = lock(&state);
             if s.closed {
@@ -4168,6 +4218,7 @@ async fn resolve_next(
         let tried_link = Mutex::new(None::<String>);
         // Why the server could not open this source, for its report.
         let open_why = Mutex::new(None::<OpenWhy>);
+        lock(&state).link_fault = None;
         // No stage of an earlier attempt is this one's.
         #[cfg(feature = "torrent")]
         {
@@ -4276,6 +4327,7 @@ async fn resolve_next(
                     if let (Some(link), Some(resolver)) = (lock(&tried_link).take(), core.debrid()) {
                         resolver.forget(&link);
                     }
+                    lock(&state).link_fault = Some(Fault::Silent);
                     break Err("it did not open again in time".to_owned());
                 }
                 () = until(end) => {
@@ -4638,10 +4690,13 @@ async fn resolve_next(
                     let stage = s.open_stage.take();
                     #[cfg(not(feature = "torrent"))]
                     let stage = None;
+                    let why = lock(&open_why).take();
+                    let fault = (s.link_fault.take()).or_else(|| why.as_ref().and_then(open_fault));
+                    source_fault(&mut s, &stream, fault);
                     let (kind, status) = match stage {
                         _ if disk => ("disk", None),
                         Some(stage) => (stage, None),
-                        None => open_kind(lock(&open_why).take()),
+                        None => open_kind(why),
                     };
                     report_unopened(&mut s, &stream, kind, status);
                     s.snapshot.attempts.push(attempt(&stream, &error));
@@ -4812,35 +4867,28 @@ struct Rule {
 /// recommendation with moves left, the version the ranking picks next.
 /// Never after "Try again".
 fn may_cut_early(s: &State) -> bool {
-    let next_version = || {
-        s.pick
-            .as_ref()
-            .is_some_and(|p| p.recommended() && p.next_version(&s.tried, None).is_some())
-    };
+    let next_version =
+        || s.pick.as_ref().is_some_and(PickHandle::recommended) && s.next_version().is_some();
     // A reopen of a source that played is never cut as a dead swarm.
     !s.patient && s.recover.is_none() && (s.next < s.candidates.len() || next_version())
 }
 
-/// Every source of the version failed. When it failed for a reason of its
-/// own, the ranking's next version follows: by itself when the
-/// recommendation started (within the start's budget, `trying` names it), as the
-/// failure card's offer when the user picked the version by hand. Whether
-/// a version is next comes from the Versions view, read now.
+/// Every source of the version failed, whatever the reason: the ranking's
+/// next version follows, by itself when the recommendation started (within
+/// the start's budget and `MAX_MOVES`, `trying` names it), as the failure
+/// card's offer when the user picked the version by hand. Whether a version
+/// is next comes from the Versions view, read now.
 fn move_on(s: &mut State) -> bool {
-    let Some(why) = s.version_failed.take() else {
-        return false;
-    };
-    let Some(pick) = &s.pick else {
-        return false;
-    };
-    let Some(next) = pick.next_version(&s.tried, s.failed_on.as_ref()) else {
+    let unsaid = if s.progressed { STALLED } else { NOT_STARTED };
+    let why = s.version_failed.take().unwrap_or(unsaid);
+    let Some(next) = s.next_version() else {
         return false;
     };
     let other = OtherVersion {
         key: next.key.clone(),
         label: next.label,
     };
-    if !pick.recommended() {
+    if !s.pick.as_ref().is_some_and(PickHandle::recommended) {
         s.snapshot.offer = Some(other);
         return false;
     }
@@ -4848,6 +4896,7 @@ fn move_on(s: &mut State) -> bool {
         s.left_because = Some(why);
     }
     s.hops += 1;
+    s.moves += 1;
     s.play.moved(if why == NOT_HERE {
         "notHere"
     } else if why == STALLED {
@@ -4864,6 +4913,153 @@ fn move_on(s: &mut State) -> bool {
     s.snapshot.reopened = false;
     s.snapshot.trying = Some(other);
     true
+}
+
+/// How a link failed, when that says something of its host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fault {
+    /// No connection, or silence.
+    Silent,
+    /// 429 or 5xx.
+    Busy,
+}
+
+/// What a link the server could not open says of its host; a 403, a 404 or
+/// an unreadable file is the link's own.
+fn open_fault(why: &OpenWhy) -> Option<Fault> {
+    match why {
+        OpenWhy::Unreachable(_) | OpenWhy::Silent => Some(Fault::Silent),
+        OpenWhy::Status(429 | 500..=599) => Some(Fault::Busy),
+        _ => None,
+    }
+}
+
+/// The same of a source that failed in the player.
+fn drop_fault(kind: Option<&str>, status: Option<u16>) -> Option<Fault> {
+    match status {
+        Some(429 | 500..=599) => Some(Fault::Busy),
+        _ => matches!(kind, Some("network" | "timeout" | "stall")).then_some(Fault::Silent),
+    }
+}
+
+/// The same of a service asked to resolve a link.
+fn service_fault(error: &DebridError) -> Option<Fault> {
+    match error {
+        DebridError::Http(_) | DebridError::Timeout => Some(Fault::Silent),
+        DebridError::RateLimited { .. } => Some(Fault::Busy),
+        DebridError::Provider { code, .. } if code.starts_with('5') => Some(Fault::Busy),
+        _ => None,
+    }
+}
+
+/// `stream` just failed: its host is passed over while others are left, and
+/// with no answer at all the network is asked before the next move.
+fn source_fault(s: &mut State, stream: &ParsedStream, fault: Option<Fault>) {
+    s.unanswered = (fault == Some(Fault::Silent)).then(|| stream.clone());
+    if fault.is_some() {
+        s.down_hosts.extend(link_host(stream));
+    }
+}
+
+/// Before the version moves on: offline it does not, and after a link that
+/// nothing answered, only once something does (that link or its addon, or
+/// the next version's). The card shows otherwise. Whether the run goes on.
+async fn may_move(
+    core: &Core,
+    state: &Mutex<State>,
+    snapshot: &SharedObservable<PlaybackSnapshot>,
+    run: u64,
+) -> bool {
+    let asks = {
+        let mut s = lock(state);
+        if !current(&s, run) {
+            return false;
+        }
+        if s.next < s.candidates.len() || !s.pick.as_ref().is_some_and(PickHandle::recommended) {
+            return true;
+        }
+        let Some(next) = s.next_version() else {
+            return true;
+        };
+        let failed = s.unanswered.take();
+        if core.downloads().link().offline {
+            Vec::new()
+        } else {
+            let Some(failed) = failed else {
+                return true;
+            };
+            let mut asks = next
+                .candidates
+                .first()
+                .map(|c| askable(core, c))
+                .unwrap_or_default();
+            // A built-in or plugin torrent has nothing to ask: it moves,
+            // whatever the failed link said.
+            if asks.is_empty() {
+                return true;
+            }
+            asks.extend(askable(core, &failed));
+            asks
+        }
+    };
+    if any_answers(&asks, within_budget(state, REACH)).await {
+        return true;
+    }
+    let mut s = lock(state);
+    if !current(&s, run) {
+        return false;
+    }
+    // The budget ran out meanwhile: the run's next step says so.
+    if budget_left(&s).is_some_and(|left| left.is_zero()) {
+        return true;
+    }
+    failed(&mut s);
+    snapshot.set(s.snapshot.clone());
+    false
+}
+
+/// What can be asked of a source to learn whether the network works: its
+/// link, when it is one, and its addon, on the client its playback uses.
+fn askable(core: &Core, stream: &ParsedStream) -> Vec<(mq_http::HttpClient, String)> {
+    let builtin = (stream.addon_url.as_ref())
+        .filter(|u| matches!(u.scheme(), "mq-builtin" | crate::plugins::LINK_SCHEME));
+    let http = match builtin {
+        Some(link) => mq_server::upstream_http(core.http(), Some(link)),
+        None => core.http().clone(),
+    };
+    let link = match &stream.source {
+        Source::Http { url } => Some(url),
+        _ => None,
+    };
+    let addon = (stream.addon_url.as_ref()).filter(|u| matches!(u.scheme(), "http" | "https"));
+    (link.into_iter().chain(addon))
+        .map(|url| (http.clone(), url.to_string()))
+        .collect()
+}
+
+/// Whether any of `asks`, sent at once, answers within `limit` (any status
+/// is an answer).
+async fn any_answers(asks: &[(mq_http::HttpClient, String)], limit: Duration) -> bool {
+    let opts = mq_http::RequestOptions {
+        timeout: limit,
+        allow_private: true,
+        ..Default::default()
+    };
+    let mut asked: FuturesUnordered<_> = (asks.iter())
+        .map(|(http, url)| http.get_range(url, 0, 1, &opts))
+        .collect();
+    let first = async {
+        while let Some(answer) = asked.next().await {
+            if let Ok(_)
+            | Err(mq_http::HttpError::Status { .. } | mq_http::HttpError::TooLarge { .. }) =
+                answer
+            {
+                return true;
+            }
+        }
+        false
+    };
+    mq_rt::timeout(limit, first).await.unwrap_or(false)
 }
 
 type Opened = (Upstream, Option<String>, Option<u64>);
@@ -4960,7 +5156,12 @@ async fn open_source(
             let resolved = resolver
                 .resolve(with_store(&resolver, service.as_deref(), request))
                 .await
-                .map_err(|e| crate::debrid::link_words(&e));
+                .map_err(|e| {
+                    if matches!(stream.source, Source::ClientResolve(_)) {
+                        lock(state).link_fault = service_fault(&e);
+                    }
+                    crate::debrid::link_words(&e)
+                });
             // Hybrid: a torrent the debrid store cannot give plays peer to
             // peer in full builds, and the attempt line is the swarm's (the
             // account's reason is in the log).
@@ -12029,6 +12230,357 @@ mod tests {
         lock(&state).snapshot.phase = PlaybackPhase::Ready;
         publish_start((&state, &snapshot, 2), buffering);
         assert_eq!(lock(&state).snapshot.start, shown, "after Ready");
+    }
+
+    // A version whose sources are all spent moves on, whatever the reason.
+
+    /// A host that answers by path: `/ok*` plays, `/503*` and `/404*` refuse,
+    /// `/hang*` never answers; anything else is a 404.
+    async fn host(bind: &str, name: &str) -> String {
+        let listener = tokio::net::TcpListener::bind(bind).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        mq_rt::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                mq_rt::spawn(async move {
+                    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let head = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    let status = match head.split(' ').nth(1).unwrap_or("") {
+                        p if p.starts_with("/hang") => return std::future::pending().await,
+                        p if p.starts_with("/ok") => {
+                            "206 Partial Content\r\nContent-Range: bytes 0-0/10\r\nContent-Length: 1"
+                        }
+                        p if p.starts_with("/503") => {
+                            "503 Service Unavailable\r\nContent-Length: 0"
+                        }
+                        _ => "404 Not Found\r\nContent-Length: 0",
+                    };
+                    let body = if status.starts_with("206") { "M" } else { "" };
+                    let reply = format!("HTTP/1.1 {status}\r\nConnection: close\r\n\r\n{body}");
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{name}:{port}")
+    }
+
+    async fn local() -> String {
+        host("127.0.0.1:0", "127.0.0.1").await
+    }
+
+    const DEAD: &str = "http://127.0.0.1:9";
+
+    /// A link of its own release, listed by the addon at `addon`.
+    fn listed(res: &str, group: u32, url: &str, addon: &str) -> ParsedStream {
+        let mut s = stream(&format!(
+            r#"{{"title":"Movie.2020.{res}.WEB-DL.x264-G{group}","url":"{url}"}}"#
+        ));
+        s.addon_url = Some(format!("{addon}/manifest.json").parse().unwrap());
+        s
+    }
+
+    /// Rows of `base`, one per path, all 1080p.
+    fn rows_on(base: &str, paths: impl IntoIterator<Item = String>) -> Vec<ParsedStream> {
+        (paths.into_iter().zip(0..))
+            .map(|(path, i)| listed("1080p", i, &format!("{base}/{path}"), base))
+            .collect()
+    }
+
+    struct Picked {
+        view: PlaybackView,
+        /// The Versions view the pick reads; gone with it.
+        _versions: crate::views::versions::VersionsView,
+        keys: Vec<String>,
+    }
+
+    /// A play of row `picked` of `rows`, in the ranking's order; row 0 is
+    /// the recommendation.
+    async fn play_row(core: &Core, rows: Vec<ParsedStream>, picked: usize) -> Picked {
+        let versions =
+            crate::views::versions::VersionsView::open(core, crate::views::versions::film_params());
+        while !versions.snapshot().done {
+            mq_rt::sleep(Duration::from_millis(10)).await;
+        }
+        let rows: Vec<_> = (rows.into_iter())
+            .map(|r| crate::views::versions::rank_for_tests(vec![r]).remove(0))
+            .collect();
+        let keys: Vec<String> = rows.iter().map(|r| r.stream.key.clone()).collect();
+        versions.rows_for_tests(rows);
+        versions.recommend_first_for_tests();
+        let view = PlaybackView::open_picked(
+            core,
+            versions.pick(&keys[picked]),
+            PlayTarget::default(),
+            &[Format::Hls],
+        );
+        Picked {
+            view,
+            _versions: versions,
+            keys,
+        }
+    }
+
+    async fn when(
+        view: &PlaybackView,
+        what: &str,
+        met: impl Fn(&PlaybackSnapshot) -> bool,
+    ) -> PlaybackSnapshot {
+        for _ in 0..3000 {
+            let s = view.snapshot();
+            if met(&s) {
+                return s;
+            }
+            mq_rt::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("never {what}: {:?}", view.snapshot());
+    }
+
+    async fn ended(view: &PlaybackView) -> PlaybackSnapshot {
+        when(view, "over", |s| s.phase != PlaybackPhase::Resolving).await
+    }
+
+    fn tried(s: &PlaybackSnapshot, key: &str) -> bool {
+        s.attempts.iter().any(|a| a.key == key)
+    }
+
+    #[tokio::test]
+    async fn a_refused_link_moves_to_the_next_version() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let rows = rows_on(&base, ["404".into(), "ok".into()]);
+        let p = play_row(&core, rows, 0).await;
+        let s = ended(&p.view).await;
+        assert_eq!(s.phase, PlaybackPhase::Ready, "{s:?}");
+        assert_eq!(s.key.as_ref(), Some(&p.keys[1]));
+        let moved = s.moved.unwrap();
+        assert!(moved.ends_with("did not start here"), "{moved}");
+    }
+
+    #[tokio::test]
+    async fn a_hand_pick_that_did_not_open_gets_the_offer() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let rows = rows_on(&base, ["ok".into(), "404".into()]);
+        let p = play_row(&core, rows, 1).await;
+        let s = ended(&p.view).await;
+        assert_eq!(s.phase, PlaybackPhase::Failed, "{s:?}");
+        assert_eq!(s.offer.map(|o| o.key).as_ref(), Some(&p.keys[0]));
+    }
+
+    #[tokio::test]
+    async fn offline_shows_the_card_with_no_move() {
+        let core = Core::temporary("default").unwrap();
+        core.downloads().set_link(crate::downloads::Link {
+            offline: true,
+            ..Default::default()
+        });
+        let base = local().await;
+        let rows = rows_on(&base, ["404".into(), "ok".into()]);
+        let p = play_row(&core, rows, 0).await;
+        let s = ended(&p.view).await;
+        assert_eq!(s.phase, PlaybackPhase::Failed, "{s:?}");
+        assert_eq!(s.empty, Some(EmptyKind::Unreachable));
+        assert!(!tried(&s, &p.keys[1]), "{:?}", s.attempts);
+    }
+
+    /// The failed link refuses; its addon and the next version's link and
+    /// addon answer nothing at all.
+    #[tokio::test]
+    async fn a_network_that_answers_nothing_gives_the_card() {
+        let core = Core::temporary("default").unwrap();
+        let hang = local().await;
+        let rows = vec![
+            listed("1080p", 1, &format!("{DEAD}/a"), &format!("{hang}/hang")),
+            listed(
+                "720p",
+                2,
+                &format!("{hang}/hang.mkv"),
+                &format!("{hang}/hang"),
+            ),
+        ];
+        let p = play_row(&core, rows, 0).await;
+        when(&p.view, "a first failure", |s| !s.attempts.is_empty()).await;
+        let begun = mq_rt::Instant::now();
+        let s = ended(&p.view).await;
+        let took = begun.elapsed();
+        assert_eq!(s.phase, PlaybackPhase::Failed, "{s:?}");
+        assert_eq!(s.empty, Some(EmptyKind::Unreachable));
+        assert!(!tried(&s, &p.keys[1]), "{:?}", s.attempts);
+        assert!((4..8).contains(&took.as_secs()), "{took:?}");
+    }
+
+    /// The next version is asked through its addon: its answer is a network.
+    #[tokio::test]
+    async fn a_dead_link_moves_on_when_the_next_addon_answers() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let rows = vec![
+            listed("1080p", 1, &format!("{DEAD}/a"), DEAD),
+            listed("720p", 2, &format!("{DEAD}/b"), &base),
+        ];
+        let p = play_row(&core, rows, 0).await;
+        let s = ended(&p.view).await;
+        assert!(tried(&s, &p.keys[1]), "{:?}", s.attempts);
+    }
+
+    /// A dead link and addon, then a torrent whose addon is `addon`: whether
+    /// the view moved on to it.
+    #[cfg(feature = "torrent")]
+    async fn moves_on_to_a_torrent(addon: &str) -> bool {
+        let core = Core::temporary("default").unwrap();
+        let (engine, _dir) = own_engine().await;
+        core.set_torrent_engine(engine);
+        let trackers: Vec<String> = (1..4)
+            .map(|n| format!(r#""tracker:{DEAD}/announce{n}""#))
+            .collect();
+        let mut torrent = stream(&format!(
+            r#"{{"title":"Movie.2020.720p.WEB-DL.x264-SWARM","infoHash":"{}","fileIdx":0,"sources":[{}]}}"#,
+            "e".repeat(40),
+            trackers.join(",")
+        ));
+        torrent.addon_url = Some(addon.parse().unwrap());
+        let rows = vec![listed("1080p", 1, &format!("{DEAD}/a"), DEAD), torrent];
+        let p = play_row(&core, rows, 0).await;
+        for _ in 0..3000 {
+            let moved = lock(&p.view.state).tried.contains(&p.keys[1]);
+            if moved || p.view.snapshot().phase == PlaybackPhase::Failed {
+                return moved;
+            }
+            mq_rt::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    }
+
+    #[cfg(feature = "torrent")]
+    #[tokio::test]
+    async fn a_dead_link_moves_on_to_a_torrent_with_dead_trackers() {
+        let base = local().await;
+        assert!(moves_on_to_a_torrent(&format!("{base}/manifest.json")).await);
+    }
+
+    #[cfg(feature = "torrent")]
+    #[tokio::test]
+    async fn a_dead_link_moves_on_to_a_torrent_with_nothing_to_ask() {
+        assert!(moves_on_to_a_torrent("mq-plugin:show").await);
+    }
+
+    #[tokio::test]
+    async fn eleven_fast_refusals_stop_at_ten_moves() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let rows = rows_on(&base, (0..12).map(|n| format!("404-{n}")));
+        let p = play_row(&core, rows, 0).await;
+        let s = ended(&p.view).await;
+        assert_eq!(s.phase, PlaybackPhase::Failed, "{s:?}");
+        assert_eq!(s.attempts.len(), 11, "{:?}", s.attempts);
+        // "Try again" has ten moves of its own.
+        p.view.retry();
+        let s = ended(&p.view).await;
+        assert_eq!(s.attempts.len(), 11, "{:?}", s.attempts);
+    }
+
+    /// The source playing as attempt `n` is dropped by its host after it
+    /// played `played_ms`.
+    async fn drop_attempt(view: &PlaybackView, n: u64, played_ms: u64) {
+        when(view, "ready", |s| {
+            s.phase == PlaybackPhase::Ready && s.attempt == n
+        })
+        .await;
+        // The first report is where it starts.
+        for at in (0..=played_ms / 5_000).map(|i| 600_000 + i * 5_000) {
+            view.report_progress(at, 3_600_000, false);
+        }
+        view.fail_over(None, Some("http"), Some(404), "gone");
+    }
+
+    #[tokio::test]
+    async fn eleven_short_plays_stop_at_ten_moves() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let rows = rows_on(&base, (0..12).map(|n| format!("ok-{n}")));
+        let p = play_row(&core, rows, 0).await;
+        for n in 1..=11 {
+            drop_attempt(&p.view, n, 5_000).await;
+        }
+        let s = ended(&p.view).await;
+        assert_eq!(s.phase, PlaybackPhase::Failed, "{s:?}");
+        assert_eq!(s.attempts.len(), 11, "{:?}", s.attempts);
+    }
+
+    #[tokio::test]
+    async fn thirty_seconds_of_play_give_ten_moves_again() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let rows = rows_on(&base, (0..24).map(|n| format!("ok-{n}")));
+        let p = play_row(&core, rows, 0).await;
+        for n in 1..=21 {
+            drop_attempt(&p.view, n, if n == 11 { 35_000 } else { 5_000 }).await;
+        }
+        let s = ended(&p.view).await;
+        assert_eq!(s.phase, PlaybackPhase::Failed, "{s:?}");
+        assert_eq!(s.attempts.len(), 21, "{:?}", s.attempts);
+    }
+
+    #[tokio::test]
+    async fn two_dead_hosts_leave_the_sound_version() {
+        let core = Core::temporary("default").unwrap();
+        let first = local().await;
+        let second = host("127.0.0.1:0", "localhost").await;
+        let sound = host("[::1]:0", "[::1]").await;
+        let dead = |base: &str, n: u32| listed("1080p", n, &format!("{base}/503-{n}"), base);
+        let mut rows: Vec<_> = (0..6).map(|n| dead(&first, n)).collect();
+        rows.extend((6..12).map(|n| dead(&second, n)));
+        rows.push(listed("480p", 99, &format!("{sound}/ok"), &sound));
+        let p = play_row(&core, rows, 0).await;
+        let s = ended(&p.view).await;
+        assert_eq!(s.phase, PlaybackPhase::Ready, "{s:?}");
+        assert_eq!(s.key.as_ref(), Some(&p.keys[12]));
+        assert_eq!(s.attempts.len(), 2, "{:?}", s.attempts);
+    }
+
+    /// A 404 is the link's own: its host's next row is not passed over.
+    #[tokio::test]
+    async fn a_404_says_nothing_of_its_host() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let other = host("127.0.0.1:0", "localhost").await;
+        let rows = vec![
+            listed("1080p", 1, &format!("{base}/404"), &base),
+            listed("720p", 2, &format!("{base}/ok"), &base),
+            listed("480p", 3, &format!("{other}/ok"), &other),
+        ];
+        let p = play_row(&core, rows, 0).await;
+        let s = ended(&p.view).await;
+        assert_eq!(s.key.as_ref(), Some(&p.keys[1]), "{s:?}");
+    }
+
+    #[tokio::test]
+    async fn a_source_that_failed_after_play_says_stopped_loading() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let rows = rows_on(&base, ["ok-a".into(), "ok-b".into()]);
+        let p = play_row(&core, rows, 0).await;
+        drop_attempt(&p.view, 1, 35_000).await;
+        let s = when(&p.view, "on the next", |s| s.attempt == 2).await;
+        let moved = s.moved.unwrap();
+        assert!(moved.ends_with(STALLED), "{moved}");
+    }
+
+    #[tokio::test]
+    async fn a_5xx_after_play_resumes_on_the_next_version() {
+        let core = Core::temporary("default").unwrap();
+        let base = local().await;
+        let rows = rows_on(&base, ["ok-a".into(), "ok-b".into()]);
+        let p = play_row(&core, rows, 0).await;
+        when(&p.view, "ready", |s| s.phase == PlaybackPhase::Ready).await;
+        for at in [600_000, 605_000, 610_000] {
+            p.view.report_progress(at, 3_600_000, false);
+        }
+        p.view.fail_over(None, Some("http"), Some(503), "busy");
+        let s = when(&p.view, "on the next", |s| s.attempt == 2).await;
+        assert_eq!(s.key.as_ref(), Some(&p.keys[1]));
+        assert_eq!(s.resume_ms, Some(610_000));
     }
 }
 
