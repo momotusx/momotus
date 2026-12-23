@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.18.3](https://github.com/momotusx/momotus/compare/v0.18.2...v0.18.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** a cover stays whole after the phone turns ([fb4a2a7](https://github.com/momotusx/momotus/commit/fb4a2a7d42c7766de004a979be12159f542417c0))
+* **core:** a stream link that redirects to plain http plays ([9658ce9](https://github.com/momotusx/momotus/commit/9658ce9525524852958b00b4d3d06f3a23972e2c))
+* **core:** an Internet Archive download stays on archive.org ([0a42b1d](https://github.com/momotusx/momotus/commit/0a42b1da3cbd58c61b811ee35d1ba10323928c2d))
+* show the newest Continue Watching as soon as the app opens ([c92c9c5](https://github.com/momotusx/momotus/commit/c92c9c557bb77f3d0f4991b96c9be9fb5612afdf))
+
 ## [0.18.2](https://github.com/momotusx/momotus/compare/v0.18.1...v0.18.2) (2026-12-22)
 
 
