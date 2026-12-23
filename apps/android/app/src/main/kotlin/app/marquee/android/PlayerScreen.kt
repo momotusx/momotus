@@ -516,7 +516,15 @@ fun PlayerScreen(
                 viewModelFactory {
                     initializer {
                         val sync = (context.applicationContext as MarqueeApp).sync
-                        PlayerHolder(session, app.versions, route, context, createSavedStateHandle(), form, sync::request)
+                        PlayerHolder(
+                            session,
+                            app.versions,
+                            route,
+                            context,
+                            createSavedStateHandle(),
+                            form,
+                            sync::request,
+                        )
                     }
                 },
         )
