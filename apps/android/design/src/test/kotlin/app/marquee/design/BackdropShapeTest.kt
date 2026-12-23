@@ -63,7 +63,12 @@ class BackdropShapeTest {
                 }
             }
         SingletonImageLoader.setUnsafe(
-            ImageLoader.Builder(RuntimeEnvironment.getApplication()).components { add(factory) }.build(),
+            ImageLoader
+                .Builder(RuntimeEnvironment.getApplication())
+                // A picture still in memory lands without a fade, and the fault was in the fade.
+                .memoryCache(null)
+                .components { add(factory) }
+                .build(),
         )
         compose.setContent {
             MarqueeTheme(Form.Phone) {
