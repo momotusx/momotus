@@ -201,7 +201,13 @@ impl StoredStream {
         stream.size_is_file = self.size_is_file;
         stream.headers = self.headers.clone();
         stream.subtitles = self.subtitles.clone();
-        stream.addon_url = self.addon_url.clone();
+        // The Archive's own link has no origin to keep, and its downloads
+        // stay on archive.org by it.
+        stream.addon_url = if stream.key.starts_with(crate::archive::KEY_PREFIX) {
+            Some(crate::archive::link())
+        } else {
+            self.addon_url.clone()
+        };
         stream
     }
 }
@@ -2941,5 +2947,11 @@ mod tests {
             serde_json::to_value(&kept).unwrap()
         );
         assert!(without_secrets(&serde_json::to_string(&clean).unwrap()).is_none());
+        assert_eq!(kept.stream().addon_url, kept.addon_url);
+        // The Archive's link comes back, which holds its downloads there.
+        stream.key = "archive:sintel:sintel.mp4".into();
+        stream.addon_url = Some(crate::archive::link());
+        let kept = StoredStream::of(&stream);
+        assert_eq!(kept.stream().addon_url, stream.addon_url);
     }
 }

@@ -2,7 +2,7 @@
 //! makes each hop (`mqHost.fetch`, apps/webos/service/host.d.ts) to the
 //! addresses Rust approved, and Rust follows the redirects. Unscoped and
 //! scoped requests run through the one loop here, so the hop cap, the https
-//! downgrade refusal, `HopRule`, the address rules and the headers that reach
+//! downgrade refusal (but for `to_plain_http`), `HopRule`, the address rules and the headers that reach
 //! only their owner's origin hold in one place. Budgets, caps, timeouts,
 //! redaction and error kinds are the native client's. Native test builds run
 //! it against a fake host (`imports` below).

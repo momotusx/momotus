@@ -493,6 +493,26 @@ async fn a_cut_download_resumes_from_its_checkpoint() {
     assert!(second > 0 && second <= 20 << 20, "{ranges:?}");
 }
 
+/// A link on https that redirects to a plain http host downloads, as it
+/// plays.
+#[tokio::test]
+async fn a_link_redirected_to_plain_http_downloads() {
+    let data = video(2 << 20);
+    let (file, _) = origin(data.clone(), How::default()).await;
+    let name = "links.download.test";
+    mq_http::test_dns::set_public(name, &[std::net::Ipv4Addr::LOCALHOST.into()]);
+    let port = mq_http::test_dns::https(move |_| {
+        format!(
+            "HTTP/1.1 302 Found\r\nLocation: {file}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+    });
+    let link = format!("https://{name}:{port}/video.mp4");
+    let core = core_with(addon(&link, Duration::ZERO).await).await;
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    until(&core, &ids[0], "done", |r| r.state == DownloadState::Done).await;
+    assert_eq!(file_of(&core, &ids[0]), *data);
+}
+
 /// A subtitle step no source answers asks again only after a wait, never
 /// at every look of the queue; back online it asks at once.
 #[tokio::test]
