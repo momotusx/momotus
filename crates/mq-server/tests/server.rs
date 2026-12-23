@@ -4209,6 +4209,55 @@ async fn a_listener_the_system_took_is_bound_again_on_its_port() {
     assert_eq!(range(&fresh, &lease.url, 10, 10).await, data[10..20]);
 }
 
+/// A stream link on https that redirects to a plain http host plays, as one
+/// that is plain http from the start does. The addon's own headers and the
+/// link's sign-in stay with its host.
+#[tokio::test]
+async fn a_stream_redirected_to_plain_http_plays() {
+    let loopback: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    for name in ["links.plain.test", "files.plain.test"] {
+        mq_http::test_dns::set_public(name, &[loopback]);
+    }
+    let (files, asked) = hls_origin(|_| {
+        Reply::playlist("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\ns.ts\n#EXT-X-ENDLIST\n")
+    })
+    .await;
+    let port = Url::parse(&files).unwrap().port().unwrap();
+    let signed: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let log = signed.clone();
+    let links = mq_http::test_dns::https_requests(move |r| {
+        let signed = r.header("authorization").is_some() && r.header("x-token").is_some();
+        log.lock().unwrap().push(signed);
+        format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://files.plain.test:{port}/m.m3u8\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .into_bytes()
+    });
+    let http = HttpClient::new(ClientConfig::default()).unwrap();
+    let server = StreamServer::start(http.clone()).await.unwrap();
+    let upstream = Upstream::Http {
+        url: format!("https://me:secret@links.plain.test:{links}/m.m3u8"),
+        headers: vec![("X-Token".into(), "secret".into())],
+        addon_url: Some(Url::parse("https://addon.plain.test/manifest.json").unwrap()),
+    };
+    let lease = server
+        .open(upstream, "v.mkv", Duration::from_secs(5))
+        .await
+        .expect("the playlist opens over plain http");
+    text(&http.get(&lease.url, &local()).await.unwrap());
+    let signed = signed.lock().unwrap().clone();
+    assert!(
+        !signed.is_empty() && signed.iter().all(|s| *s),
+        "{signed:?}"
+    );
+    let asked = asked.lock().unwrap();
+    assert!(!asked.is_empty());
+    for r in asked.iter() {
+        assert!(!r.head.contains("x-token"), "{}", r.head);
+        assert!(!r.head.contains("authorization"), "{}", r.head);
+    }
+}
+
 /// An Archive playback (plans/plugins-and-marketplace.md 5.3) keeps every
 /// hop on archive.org: its file, an HLS segment and a subtitle each reach a
 /// download node, and a first-hop 302 to another host is refused for all
