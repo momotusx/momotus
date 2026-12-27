@@ -186,7 +186,7 @@ struct DownloadsSeriesPage: View {
                         DownloadRowView(row: row, title: DownloadCopy.episodeName(row), subtitle: nil,
                                         line: row.state == .done ? DownloadCopy.episodeLine(row) : DownloadCopy.progressLine(row),
                                         art: row.still ?? row.poster, wideArt: true,
-                                        progress: row.state == .done || row.state == .failed ? nil : DownloadCopy.badge(row).progress,
+                                        progress: [.done, .failed, .missing].contains(row.state) ? nil : DownloadCopy.badge(row).progress,
                                         actions: actions)
                     }
                 }
