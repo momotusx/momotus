@@ -2870,12 +2870,39 @@ async fn another_version_replaces_a_done_download() {
     assert_eq!(pick_movie(&core, first), id);
     assert_eq!(
         mq_runtime::downloads::add(&core, movie()).await.unwrap(),
-        [id.clone()]
+        std::slice::from_ref(&id)
     );
     assert_eq!(kept(), before);
     let position = position_of(&core);
+    // Its picture goes along, whether or not it can be fetched again.
+    let folder = |id: &str| core.downloads().job_folder(id);
+    std::fs::write(folder(&id).join("poster"), "kept art").unwrap();
     let new = pick_movie(&core, other);
+    assert_eq!(
+        std::fs::read(folder(&new).join("poster")).unwrap(),
+        b"kept art"
+    );
     replaced(&core, &id, &new, position).await;
+}
+
+/// A download that moved to its pick's second source is on that one: the
+/// first, picked by hand, replaces it, and the second changes nothing.
+#[tokio::test]
+async fn a_moved_download_is_on_the_source_it_moved_to() {
+    let (core, row, one, second) = two_versions(How::default()).await;
+    let first = version_at(&one, &row);
+    let stored = |s: &mq_streams::ParsedStream| serde_json::json!({ "stream": s });
+    let version = serde_json::json!({
+        "key": first.key, "chain": [stored(&first), stored(&second)],
+    });
+    let mut moved = record("moved", ITEM, ITEM, "paused", version);
+    moved.moves = 1;
+    core.library().add_download(&moved).unwrap();
+    assert_eq!(pick_movie(&core, second), "moved");
+    assert_ne!(pick_movie(&core, first), "moved");
+    let rows = core.library().downloads().unwrap();
+    assert_eq!((rows.len(), rows[0].moves), (1, 0));
+    assert!(rows[0].hand_picked);
 }
 
 /// A smart step waiting for the replaced episode waits for its new id.

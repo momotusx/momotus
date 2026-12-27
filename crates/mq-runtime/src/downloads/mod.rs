@@ -875,6 +875,14 @@ impl Downloads {
         Some(parsed)
     }
 
+    /// The key of the source `row` downloads from: its pick, or the one it
+    /// moved on to.
+    fn source_key(&self, row: &DownloadRecord) -> Option<String> {
+        let version = self.version_of(row)?;
+        let at = usize::try_from(row.moves).ok()?;
+        Some(version.chain.get(at)?.stream.key.clone())
+    }
+
     /// A torrent download's folder is there (its data may only lag its
     /// bitfield).
     fn folder_there(&self, row: &DownloadRecord) -> bool {
@@ -1062,8 +1070,7 @@ impl Downloads {
                 });
             } else if stored.id != record.id
                 && let (Some(chain), Some(version)) = (&pick, &record.version)
-                && self.version_of(&stored).map(|v| v.key.clone())
-                    != chain.first().map(|s| s.key.clone())
+                && self.source_key(&stored) != chain.first().map(|s| s.key.clone())
             {
                 stored = match self.replace(&core, &stored.id, version)? {
                     Some(new) => new,
@@ -1236,6 +1243,13 @@ impl Downloads {
         let Some((gone, new)) = replaced else {
             return Ok(None);
         };
+        // Its pictures stay, for a fetch that fails or never ends.
+        let (from, to) = (self.job_dir(&gone.id), self.job_dir(&new.id));
+        for name in ["poster", "still"] {
+            if from.join(name).exists() && std::fs::create_dir_all(&to).is_ok() {
+                let _ = std::fs::copy(from.join(name), to.join(name));
+            }
+        }
         let torrent = self.torrent_ref(&gone);
         self.discard(core, &gone.id, torrent);
         drop(running);

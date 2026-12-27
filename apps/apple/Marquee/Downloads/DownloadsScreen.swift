@@ -184,8 +184,10 @@ struct DownloadsSeriesPage: View {
                     SectionHeading(text: season.map(seasonName) ?? "Episodes").padding(.top, Theme.Space.s).listRow()
                     ForEach(rows) { row in
                         DownloadRowView(row: row, title: DownloadCopy.episodeName(row), subtitle: nil,
-                                        line: row.state == .failed ? DownloadCopy.progressLine(row) : DownloadCopy.episodeLine(row),
-                                        art: row.still ?? row.poster, wideArt: true, progress: nil, actions: actions)
+                                        line: row.state == .done ? DownloadCopy.episodeLine(row) : DownloadCopy.progressLine(row),
+                                        art: row.still ?? row.poster, wideArt: true,
+                                        progress: row.state == .done || row.state == .failed ? nil : DownloadCopy.badge(row).progress,
+                                        actions: actions)
                     }
                 }
             } else {
@@ -194,7 +196,7 @@ struct DownloadsSeriesPage: View {
             }
         }
         .toolbar {
-            if !kids, let title {
+            if !kids, !rows.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("Delete all", glyph: DownloadItem.delete.glyph) { asking = true }
@@ -203,7 +205,7 @@ struct DownloadsSeriesPage: View {
                     }
                     .accessibilityLabel("More")
                     .accessibilityIdentifier("downloads-series-more")
-                    .downloadConfirm(DownloadCopy.deleteSeries(title.rows.count, title.name), isPresented: $asking) {
+                    .downloadConfirm(DownloadCopy.deleteSeries(title?.rows.count ?? 0, title?.name ?? rows.first?.name ?? ""), isPresented: $asking) {
                         keeper.act(.remove, .title(itemId))
                     }
                 }
@@ -217,9 +219,9 @@ struct DownloadsSeriesPage: View {
     private var title: DownloadTitle? { keeper.snapshot?.titles.first { $0.itemId == itemId } }
     private var kids: Bool { profiles?.snapshot?.current?.kids == true }
 
-    /// The kept episodes and the failed ones, which the core lists with the unfinished.
+    /// The kept episodes and the unfinished ones, as on Android and the web.
     private var rows: [DownloadRow] {
-        (title?.rows ?? []) + (keeper.snapshot?.downloading.filter { $0.itemId == itemId && $0.state == .failed } ?? [])
+        (title?.rows ?? []) + (keeper.snapshot?.downloading.filter { $0.itemId == itemId } ?? [])
     }
 
     private var actions: RowActions {
