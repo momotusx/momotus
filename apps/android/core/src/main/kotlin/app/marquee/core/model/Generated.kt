@@ -720,9 +720,9 @@ data class DownloadsSnapshot(
     val settings: DownloadSettings,
     /** What the platform's keeper shows (a notification, the system's progress) and whether it keeps the app running. */
     val active: DownloadActivity,
-    /** Queued, running, paused and waiting, in queue order. */
+    /** Queued, running, paused, waiting and failed, in queue order. */
     val downloading: List<DownloadRow> = emptyList(),
-    /** Done, failed and missing, by title, newest first. */
+    /** Done and missing, by title, newest first. */
     val titles: List<DownloadTitle> = emptyList(),
 )
 

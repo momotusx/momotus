@@ -32,9 +32,9 @@ pub struct DownloadsSnapshot {
     /// What the platform's keeper shows (a notification, the system's
     /// progress) and whether it keeps the app running.
     pub active: DownloadActivity,
-    /// Queued, running, paused and waiting, in queue order.
+    /// Queued, running, paused, waiting and failed, in queue order.
     pub downloading: Vec<DownloadRow>,
-    /// Done, failed and missing, by title, newest first.
+    /// Done and missing, by title, newest first.
     pub titles: Vec<DownloadTitle>,
 }
 
@@ -184,12 +184,8 @@ fn render(core: &Core, board: &Board, locked: bool) -> DownloadsSnapshot {
     } else {
         visible(core, board)
     };
-    let is_kept = |r: &&DownloadRow| {
-        matches!(
-            r.state,
-            DownloadState::Done | DownloadState::Failed | DownloadState::Missing
-        )
-    };
+    let is_kept =
+        |r: &&DownloadRow| matches!(r.state, DownloadState::Done | DownloadState::Missing);
     let downloading: Vec<DownloadRow> = rows.iter().filter(|r| !is_kept(r)).cloned().collect();
     let mut titles: Vec<DownloadTitle> = Vec::new();
     // Newest first: the queue's order is oldest first.

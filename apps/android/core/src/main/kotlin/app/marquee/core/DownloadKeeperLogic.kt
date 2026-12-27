@@ -118,7 +118,7 @@ data class KeeperFacts(
                 title = snapshot.active.title,
                 done = kept.filter { it.state == DownloadState.Done }.associate { it.id to it.name },
                 failed =
-                    kept.filter { it.state == DownloadState.Failed }.associate { row ->
+                    snapshot.downloading.filter { it.state == DownloadState.Failed }.associate { row ->
                         row.id to
                             listOfNotNull(
                                 row.name,

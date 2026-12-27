@@ -134,8 +134,10 @@ fun DownloadsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(1f)) { Kicker("Downloading") }
-                    if (!kids) {
-                        val paused = snapshot.downloading.all { it.state == DownloadState.Paused }
+                    // A failed one is neither paused nor going: Pause all leaves it out, and goes with the last other.
+                    val live = snapshot.downloading.filter { it.state != DownloadState.Failed }
+                    if (!kids && live.isNotEmpty()) {
+                        val paused = live.all { it.state == DownloadState.Paused }
                         SecondaryButton(
                             if (paused) "Resume all" else "Pause all",
                             {

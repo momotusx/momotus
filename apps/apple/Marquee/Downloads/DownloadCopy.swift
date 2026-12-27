@@ -159,18 +159,18 @@ enum DownloadCopy {
         let value = percent.map { "\($0) percent" }
         switch badge.state {
         case .queued:
-            return DownloadControl(.clock, "Queued", "Queued", ring: 0, items: [.cancel])
+            return DownloadControl(.clock, "Queued", "Queued", ring: 0, items: [.another, .cancel])
         case .running:
-            return DownloadControl(.stop, percent.map { "\($0)%" } ?? "Downloading", "Downloading", value: value, ring: progress ?? 0, items: [.pause, .cancel])
+            return DownloadControl(.stop, percent.map { "\($0)%" } ?? "Downloading", "Downloading", value: value, ring: progress ?? 0, items: [.pause, .another, .cancel])
         case .paused:
-            return DownloadControl(.pause, "Paused", "Paused", value: value, ring: progress ?? 0, items: [.resume, .cancel])
+            return DownloadControl(.pause, "Paused", "Paused", value: value, ring: progress ?? 0, items: [.resume, .another, .cancel])
         case .waiting:
             let word = waiting(badge.reason)
             let release = badge.reason == .wifi || badge.reason == .lowData
             return DownloadControl(waitingGlyph(badge.reason), word, word, value: value, ring: progress ?? 0,
-                                   detail: waitingDetail(badge.reason), items: release ? [.mobileData, .cancel] : [.cancel])
+                                   detail: waitingDetail(badge.reason), items: release ? [.mobileData, .another, .cancel] : [.another, .cancel])
         case .done:
-            return DownloadControl(.check, "Downloaded", "Downloaded", items: [.play, .delete])
+            return DownloadControl(.check, "Downloaded", "Downloaded", items: [.play, .another, .delete])
         case .failed:
             return DownloadControl(.alert, "Couldn't download", "Couldn't download", detail: failure(badge.reason), items: [.retry, .another, .cancel])
         case .missing:
@@ -297,8 +297,9 @@ enum DownloadCopy {
     }
 
     /// A row of the Downloading section: "1.2 of 2.1 GB · 6 min left", or the state's word where it
-    /// does not run.
+    /// does not run. A failed one says why, never a size.
     static func progressLine(_ row: DownloadRow) -> String {
+        if row.state == .failed { return "\(control(badge(row)).label) \u{B7} \(failure(row.reason))" }
         let size: String? = if let total = row.bytesTotal, total > 0 { ofTotal(row.bytesDone, total) } else if row.bytesDone > 0 { StreamChoice.bytes(row.bytesDone) } else { nil }
         let state = row.state == .running ? row.etaSecs.map(left) : control(badge(row)).label
         return [size, state].compactMap { $0 }.joined(separator: " \u{B7} ")

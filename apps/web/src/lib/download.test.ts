@@ -40,25 +40,25 @@ const hint = "Shows download options";
 
 test("every state gives its glyph, label, spoken word, value, ring and menu (3.1), as Android's", () => {
   expect(shown(downloadControl(null))).toEqual(["download", "Download", "Download", null, null, [], null]);
-  expect(shown(downloadControl(badge("queued")))).toEqual(["clock", "Queued", "Queued", null, 0, ["cancel"], hint]);
-  expect(shown(downloadControl(badge("running", null, 0.45)))).toEqual(["stop", "45%", "Downloading", "45 percent", 0.45, ["pause", "cancel"], hint]);
+  expect(shown(downloadControl(badge("queued")))).toEqual(["clock", "Queued", "Queued", null, 0, ["another", "cancel"], hint]);
+  expect(shown(downloadControl(badge("running", null, 0.45)))).toEqual(["stop", "45%", "Downloading", "45 percent", 0.45, ["pause", "another", "cancel"], hint]);
   // No size yet: the word, an empty ring, no value.
-  expect(shown(downloadControl(badge("running")))).toEqual(["stop", "Downloading", "Downloading", null, 0, ["pause", "cancel"], hint]);
-  expect(shown(downloadControl(badge("paused", null, 0.3)))).toEqual(["pause", "Paused", "Paused", "30 percent", 0.3, ["resume", "cancel"], hint]);
-  expect(shown(downloadControl(badge("done", null, 1)))).toEqual(["check", "Downloaded", "Downloaded", null, null, ["play", "delete"], hint]);
+  expect(shown(downloadControl(badge("running")))).toEqual(["stop", "Downloading", "Downloading", null, 0, ["pause", "another", "cancel"], hint]);
+  expect(shown(downloadControl(badge("paused", null, 0.3)))).toEqual(["pause", "Paused", "Paused", "30 percent", 0.3, ["resume", "another", "cancel"], hint]);
+  expect(shown(downloadControl(badge("done", null, 1)))).toEqual(["check", "Downloaded", "Downloaded", null, null, ["play", "another", "delete"], hint]);
   expect(shown(downloadControl(badge("failed", "source")))).toEqual(["alert", "Couldn't download", "Couldn't download", null, null, ["retry", "another", "cancel"], hint]);
   expect(shown(downloadControl(badge("missing")))).toEqual(["alert", "Download again", "Download again", null, null, ["again", "remove"], hint]);
 });
 
 test("a waiting download says its reason; only Wi-Fi and Low Data offer mobile data; room is waited for quietly", () => {
   const cases: [DownloadReason, [string, string, DownloadItem[], string | null]][] = [
-    ["wifi", ["wifiOff", "Waiting for Wi-Fi", ["mobileData", "cancel"], "Download on Wi-Fi only is on, and this network uses mobile data."]],
-    ["lowData", ["wifiOff", "Waiting: Low Data Mode is on", ["mobileData", "cancel"], null]],
+    ["wifi", ["wifiOff", "Waiting for Wi-Fi", ["mobileData", "another", "cancel"], "Download on Wi-Fi only is on, and this network uses mobile data."]],
+    ["lowData", ["wifiOff", "Waiting: Low Data Mode is on", ["mobileData", "another", "cancel"], null]],
     // The owner's rule: never a storage warning. "Waiting", the clock, no detail line.
-    ["space", ["clock", "Waiting", ["cancel"], null]],
-    ["network", ["wifiOff", "Waiting for a connection", ["cancel"], "It goes on by itself when the connection comes back."]],
-    ["playing", ["clock", "Paused while you watch", ["cancel"], "It goes on by itself when playback ends."]],
-    ["app", ["clock", "Opens again when you return to Momotus", ["cancel"], null]],
+    ["space", ["clock", "Waiting", ["another", "cancel"], null]],
+    ["network", ["wifiOff", "Waiting for a connection", ["another", "cancel"], "It goes on by itself when the connection comes back."]],
+    ["playing", ["clock", "Paused while you watch", ["another", "cancel"], "It goes on by itself when playback ends."]],
+    ["app", ["clock", "Opens again when you return to Momotus", ["another", "cancel"], null]],
   ];
   for (const [reason, want] of cases) {
     const c = downloadControl(badge("waiting", reason, 0.2));
@@ -145,6 +145,8 @@ test("the Downloads screen's lines", () => {
   expect(progressLine(row)).toBe("1.2 of 2.1 GB · 6 min left");
   expect(progressLine({ ...row, state: "waiting", reason: "wifi" })).toBe("1.2 of 2.1 GB · Waiting for Wi-Fi");
   expect(progressLine({ ...row, state: "waiting", reason: "space" })).toBe("1.2 of 2.1 GB · Waiting");
+  // A failed one says why, never a size.
+  expect(progressLine({ ...row, state: "failed", reason: "source", bytesDone: 1024, bytesTotal: null })).toBe("Couldn't download · The source stopped answering");
   expect(episodeName(row)).toBe("E3 In Perpetuity");
   expect(episodeLine(row)).toBe("52 min · 2.1 GB");
   const film = { itemId: "tt2", kind: "movie", name: "Sintel", poster: null, count: 1, bytes: Math.floor(2.1 * gb), rows: [{ ...row, kind: "movie" }] };

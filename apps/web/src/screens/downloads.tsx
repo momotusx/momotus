@@ -114,7 +114,9 @@ export default function Downloads() {
   awayFromTv();
   const { menu, setMenu, open } = useRowMenu();
   const empty = () => !!s() && s()?.downloading.length === 0 && s()?.titles.length === 0;
-  const allPaused = () => s()?.downloading.every((r) => r.state === "paused") ?? false;
+  // A failed one is neither paused nor going: Pause all leaves it out, and goes with the last other.
+  const live = () => s()?.downloading.filter((r) => r.state !== "failed") ?? [];
+  const allPaused = () => live().every((r) => r.state === "paused");
   return (
     <>
       <Show when={menu()}>{(m) => <DownloadMenu ask={m()} onClose={() => setMenu(null)} />}</Show>
@@ -144,7 +146,7 @@ export default function Downloads() {
                   <section class="set dl-sec" aria-labelledby="dl-running">
                     <header class="dl-sec-head">
                       <h2 id="dl-running">Downloading</h2>
-                      <Show when={!kids()}>
+                      <Show when={!kids() && live().length > 0}>
                         <button class="btn" data-f="downloads:all" onClick={() => downloadAct(allPaused() ? "downloadResume" : "downloadPause", { all: true })}>
                           {allPaused() ? "Resume all" : "Pause all"}
                         </button>

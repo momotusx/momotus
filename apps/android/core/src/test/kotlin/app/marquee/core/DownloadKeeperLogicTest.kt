@@ -11,7 +11,9 @@ import app.marquee.core.KeeperEffect.Progress
 import app.marquee.core.KeeperEffect.Release
 import app.marquee.core.KeeperEffect.SettleLater
 import app.marquee.core.model.DownloadActivity
+import app.marquee.core.model.DownloadRow
 import app.marquee.core.model.DownloadSettings
+import app.marquee.core.model.DownloadState
 import app.marquee.core.model.DownloadStorage
 import app.marquee.core.model.DownloadsSnapshot
 import kotlin.test.Test
@@ -186,6 +188,24 @@ class DownloadKeeperLogicTest {
         assertTrue(KeeperFacts.of(snapshot(waiting = 1)).unmetered)
         assertEquals(false, KeeperFacts.of(snapshot(waiting = 1, mobileData = true)).unmetered)
         assertEquals(false, KeeperFacts.of(snapshot(waiting = 0, wifiOnly = false)).unmetered)
+        // Failed downloads are listed with the unfinished ones: their news is read there.
+        val failed =
+            DownloadRow(
+                id = "f1",
+                kind = "series",
+                itemId = "tt2",
+                videoId = "tt2:1:4",
+                season = 1,
+                episode = 4,
+                name = "Severance",
+                state = DownloadState.Failed,
+                mobileData = false,
+                bytesDone = 0,
+            )
+        assertEquals(
+            mapOf("f1" to "Severance ${Format.episodeLabel(1, 4)}"),
+            KeeperFacts.of(snapshot(waiting = 0).copy(downloading = listOf(failed))).failed,
+        )
         // A locked session's view says so, and the keeper keeps its names (code review r2 N1).
         assertTrue(KeeperFacts.of(snapshot(waiting = 1).copy(locked = true)).locked)
     }

@@ -24,10 +24,10 @@ profile: string, storage: DownloadStorage, settings: DownloadSettings,
  */
 active: DownloadActivity, 
 /**
- * Queued, running, paused and waiting, in queue order.
+ * Queued, running, paused, waiting and failed, in queue order.
  */
 downloading: Array<DownloadRow>, 
 /**
- * Done, failed and missing, by title, newest first.
+ * Done and missing, by title, newest first.
  */
 titles: Array<DownloadTitle>, };

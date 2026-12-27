@@ -109,8 +109,10 @@ struct DownloadsScreen: View {
         HStack(alignment: .firstTextBaseline) {
             SectionHeading(text: "Downloading")
             Spacer()
-            if !kids {
-                let anyGoing = snapshot.downloading.contains { $0.state != .paused }
+            // A failed one is neither paused nor going: Pause all leaves it out, and goes with the last other.
+            let live = snapshot.downloading.filter { $0.state != .failed }
+            if !kids, !live.isEmpty {
+                let anyGoing = live.contains { $0.state != .paused }
                 Button(anyGoing ? "Pause all" : "Resume all") { keeper.act(anyGoing ? .pause : .resume, .all) }
                     .buttonStyle(.textLink)
                     .textFont(Theme.type.callout, weight: .semibold, relativeTo: .callout)
@@ -122,7 +124,7 @@ struct DownloadsScreen: View {
         ForEach(snapshot.downloading) { row in
             DownloadRowView(row: row, title: row.name, subtitle: row.episode == nil ? nil : DownloadCopy.episodeName(row),
                             line: DownloadCopy.progressLine(row), art: row.still ?? row.poster, wideArt: row.still != nil,
-                            progress: DownloadCopy.badge(row).progress, actions: actions)
+                            progress: row.state == .failed ? nil : DownloadCopy.badge(row).progress, actions: actions)
         }
         if !snapshot.titles.isEmpty {
             SectionHeading(text: "Downloaded").padding(.top, Theme.Space.s).listRow()
@@ -174,14 +176,15 @@ struct DownloadsSeriesPage: View {
     @State private var asking = false
 
     var body: some View {
-        DownloadsList(title: title?.name ?? "Downloads") {
+        DownloadsList(title: title?.name ?? rows.first?.name ?? "Downloads") {
             if keeper.snapshot == nil {
                 NotOpen(keeper: keeper).listRow()
-            } else if let title {
-                ForEach(seasons(title), id: \.0) { season, rows in
+            } else if !rows.isEmpty {
+                ForEach(seasons(rows), id: \.0) { season, rows in
                     SectionHeading(text: season.map(seasonName) ?? "Episodes").padding(.top, Theme.Space.s).listRow()
                     ForEach(rows) { row in
-                        DownloadRowView(row: row, title: DownloadCopy.episodeName(row), subtitle: nil, line: DownloadCopy.episodeLine(row),
+                        DownloadRowView(row: row, title: DownloadCopy.episodeName(row), subtitle: nil,
+                                        line: row.state == .failed ? DownloadCopy.progressLine(row) : DownloadCopy.episodeLine(row),
                                         art: row.still ?? row.poster, wideArt: true, progress: nil, actions: actions)
                     }
                 }
@@ -214,13 +217,18 @@ struct DownloadsSeriesPage: View {
     private var title: DownloadTitle? { keeper.snapshot?.titles.first { $0.itemId == itemId } }
     private var kids: Bool { profiles?.snapshot?.current?.kids == true }
 
+    /// The kept episodes and the failed ones, which the core lists with the unfinished.
+    private var rows: [DownloadRow] {
+        (title?.rows ?? []) + (keeper.snapshot?.downloading.filter { $0.itemId == itemId && $0.state == .failed } ?? [])
+    }
+
     private var actions: RowActions {
         RowActions(keeper: keeper, kids: kids, play: { player.play($0, core: core) }, choose: { player.choose($0, core: core) })
     }
 
     /// Seasons in order, specials last; each season's episodes in order.
-    private func seasons(_ title: DownloadTitle) -> [(Int?, [DownloadRow])] {
-        let groups = Dictionary(grouping: title.rows, by: \.season)
+    private func seasons(_ rows: [DownloadRow]) -> [(Int?, [DownloadRow])] {
+        let groups = Dictionary(grouping: rows, by: \.season)
         let keys = groups.keys.sorted { a, b in
             switch (a, b) {
             case (nil, _): false

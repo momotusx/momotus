@@ -30,7 +30,15 @@ class DownloadCopyTest {
             shown(DownloadCopy.control(null)),
         )
         assertEquals(
-            listOf(DownloadGlyph.Clock, "Queued", "Queued", null, 0f, listOf(DownloadItem.Cancel), hint),
+            listOf(
+                DownloadGlyph.Clock,
+                "Queued",
+                "Queued",
+                null,
+                0f,
+                listOf(DownloadItem.Another, DownloadItem.Cancel),
+                hint,
+            ),
             shown(DownloadCopy.control(badge(DownloadState.Queued))),
         )
         assertEquals(
@@ -40,7 +48,7 @@ class DownloadCopyTest {
                 "Downloading",
                 "45 percent",
                 0.45f,
-                listOf(DownloadItem.Pause, DownloadItem.Cancel),
+                listOf(DownloadItem.Pause, DownloadItem.Another, DownloadItem.Cancel),
                 hint,
             ),
             shown(DownloadCopy.control(badge(DownloadState.Running, progress = 0.45f))),
@@ -53,7 +61,7 @@ class DownloadCopyTest {
                 "Downloading",
                 null,
                 0f,
-                listOf(DownloadItem.Pause, DownloadItem.Cancel),
+                listOf(DownloadItem.Pause, DownloadItem.Another, DownloadItem.Cancel),
                 hint,
             ),
             shown(DownloadCopy.control(badge(DownloadState.Running))),
@@ -65,7 +73,7 @@ class DownloadCopyTest {
                 "Paused",
                 "30 percent",
                 0.3f,
-                listOf(DownloadItem.Resume, DownloadItem.Cancel),
+                listOf(DownloadItem.Resume, DownloadItem.Another, DownloadItem.Cancel),
                 hint,
             ),
             shown(DownloadCopy.control(badge(DownloadState.Paused, progress = 0.3f))),
@@ -77,7 +85,7 @@ class DownloadCopyTest {
                 "Downloaded",
                 null,
                 null,
-                listOf(DownloadItem.Play, DownloadItem.Delete),
+                listOf(DownloadItem.Play, DownloadItem.Another, DownloadItem.Delete),
                 hint,
             ),
             shown(DownloadCopy.control(badge(DownloadState.Done, progress = 1f))),
@@ -116,19 +124,28 @@ class DownloadCopyTest {
                     Triple(
                         DownloadGlyph.WifiOff,
                         "Waiting for Wi-Fi",
-                        listOf(DownloadItem.MobileData, DownloadItem.Cancel),
+                        listOf(DownloadItem.MobileData, DownloadItem.Another, DownloadItem.Cancel),
                     ),
                 DownloadReason.LowData to
                     Triple(
                         DownloadGlyph.WifiOff,
                         "Waiting: Low Data Mode is on",
-                        listOf(DownloadItem.MobileData, DownloadItem.Cancel),
+                        listOf(DownloadItem.MobileData, DownloadItem.Another, DownloadItem.Cancel),
                     ),
-                DownloadReason.Space to Triple(DownloadGlyph.Clock, "Waiting", listOf(DownloadItem.Cancel)),
+                DownloadReason.Space to
+                    Triple(DownloadGlyph.Clock, "Waiting", listOf(DownloadItem.Another, DownloadItem.Cancel)),
                 DownloadReason.Network to
-                    Triple(DownloadGlyph.WifiOff, "Waiting for a connection", listOf(DownloadItem.Cancel)),
+                    Triple(
+                        DownloadGlyph.WifiOff,
+                        "Waiting for a connection",
+                        listOf(DownloadItem.Another, DownloadItem.Cancel),
+                    ),
                 DownloadReason.Playing to
-                    Triple(DownloadGlyph.Clock, "Paused while you watch", listOf(DownloadItem.Cancel)),
+                    Triple(
+                        DownloadGlyph.Clock,
+                        "Paused while you watch",
+                        listOf(DownloadItem.Another, DownloadItem.Cancel),
+                    ),
             )
         for ((reason, want) in cases) {
             val control = DownloadCopy.control(badge(DownloadState.Waiting, reason, 0.2f))
@@ -239,6 +256,18 @@ class DownloadCopyTest {
         assertEquals(
             "1.2 of 2.1 GB · Waiting for Wi-Fi",
             DownloadCopy.progressLine(row.copy(state = DownloadState.Waiting, reason = DownloadReason.Wifi)),
+        )
+        // A failed one says why, never a size.
+        assertEquals(
+            "Couldn't download · The source stopped answering",
+            DownloadCopy.progressLine(
+                row.copy(
+                    state = DownloadState.Failed,
+                    reason = DownloadReason.Source,
+                    bytesDone = 1_024,
+                    bytesTotal = null,
+                ),
+            ),
         )
         assertEquals("E3 In Perpetuity", DownloadCopy.episodeName(row))
         assertEquals("52 min · 2.1 GB", DownloadCopy.episodeLine(row))

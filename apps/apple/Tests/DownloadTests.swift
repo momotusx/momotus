@@ -34,12 +34,12 @@ private let hint = "Shows download options"
 
 @Test func everyStateGivesItsGlyphLabelSpokenWordValueRingAndMenu() {
     #expect(Shown(DownloadCopy.control(nil)) == Shown(.download, "Download", "Download", nil, nil, [], nil))
-    #expect(Shown(DownloadCopy.control(badge(.queued))) == Shown(.clock, "Queued", "Queued", nil, 0, [.cancel], hint))
-    #expect(Shown(DownloadCopy.control(badge(.running, progress: 0.45))) == Shown(.stop, "45%", "Downloading", "45 percent", 0.45, [.pause, .cancel], hint))
+    #expect(Shown(DownloadCopy.control(badge(.queued))) == Shown(.clock, "Queued", "Queued", nil, 0, [.another, .cancel], hint))
+    #expect(Shown(DownloadCopy.control(badge(.running, progress: 0.45))) == Shown(.stop, "45%", "Downloading", "45 percent", 0.45, [.pause, .another, .cancel], hint))
     // No size yet: the word, an empty ring, no value.
-    #expect(Shown(DownloadCopy.control(badge(.running))) == Shown(.stop, "Downloading", "Downloading", nil, 0, [.pause, .cancel], hint))
-    #expect(Shown(DownloadCopy.control(badge(.paused, progress: 0.3))) == Shown(.pause, "Paused", "Paused", "30 percent", 0.3, [.resume, .cancel], hint))
-    #expect(Shown(DownloadCopy.control(badge(.done, progress: 1))) == Shown(.check, "Downloaded", "Downloaded", nil, nil, [.play, .delete], hint))
+    #expect(Shown(DownloadCopy.control(badge(.running))) == Shown(.stop, "Downloading", "Downloading", nil, 0, [.pause, .another, .cancel], hint))
+    #expect(Shown(DownloadCopy.control(badge(.paused, progress: 0.3))) == Shown(.pause, "Paused", "Paused", "30 percent", 0.3, [.resume, .another, .cancel], hint))
+    #expect(Shown(DownloadCopy.control(badge(.done, progress: 1))) == Shown(.check, "Downloaded", "Downloaded", nil, nil, [.play, .another, .delete], hint))
     #expect(Shown(DownloadCopy.control(badge(.failed, .source))) == Shown(.alert, "Couldn't download", "Couldn't download", nil, nil, [.retry, .another, .cancel], hint))
     #expect(Shown(DownloadCopy.control(badge(.missing))) == Shown(.alert, "Download again", "Download again", nil, nil, [.again, .remove], hint))
     // A state from a newer core can still be cancelled.
@@ -48,11 +48,11 @@ private let hint = "Shows download options"
 
 @Test func aWaitingDownloadSaysItsReasonAndOnlyWiFiAndLowDataOfferMobileData() {
     let cases: [(DownloadReason, DownloadGlyph, String, [DownloadItem])] = [
-        (.wifi, .wifiOff, "Waiting for Wi-Fi", [.mobileData, .cancel]),
-        (.lowData, .wifiOff, "Waiting: Low Data Mode is on", [.mobileData, .cancel]),
-        (.network, .wifiOff, "Waiting for a connection", [.cancel]),
-        (.playing, .clock, "Paused while you watch", [.cancel]),
-        (.app, .clock, "Opens again when you return to Momotus", [.cancel]),
+        (.wifi, .wifiOff, "Waiting for Wi-Fi", [.mobileData, .another, .cancel]),
+        (.lowData, .wifiOff, "Waiting: Low Data Mode is on", [.mobileData, .another, .cancel]),
+        (.network, .wifiOff, "Waiting for a connection", [.another, .cancel]),
+        (.playing, .clock, "Paused while you watch", [.another, .cancel]),
+        (.app, .clock, "Opens again when you return to Momotus", [.another, .cancel]),
     ]
     for (reason, glyph, label, items) in cases {
         let control = DownloadCopy.control(badge(.waiting, reason, progress: 0.2))
@@ -71,7 +71,7 @@ private let hint = "Shows download options"
     #expect(control.spoken == "Waiting")
     #expect(control.glyph == .clock)
     #expect(control.detail == nil)
-    #expect(control.items == [.cancel])
+    #expect(control.items == [.another, .cancel])
     #expect(DownloadCopy.waiting(.space) == "Waiting")
 }
 
@@ -155,6 +155,12 @@ private let hint = "Shows download options"
         poster: nil, still: nil, runtime: "52 min", released: nil, state: .waiting, reason: .wifi, mobileData: false,
         bytesDone: Int64(1.2 * Double(gb)), bytesTotal: Int64(2.1 * Double(gb)), speedBps: nil, etaSecs: 330, quality: "1080p")
     #expect(DownloadCopy.progressLine(waiting) == "1.2 of 2.1 GB \u{B7} Waiting for Wi-Fi")
+    // A failed one says why, never a size.
+    let failed = DownloadRow(
+        id: "d1", kind: "series", itemId: "tt1", videoId: "tt1:1:3", season: 1, episode: 3, name: "Severance", episodeTitle: "In Perpetuity",
+        poster: nil, still: nil, runtime: "52 min", released: nil, state: .failed, reason: .source, mobileData: false,
+        bytesDone: 1024, bytesTotal: nil, speedBps: nil, etaSecs: nil, quality: "1080p")
+    #expect(DownloadCopy.progressLine(failed) == "Couldn't download \u{B7} The source stopped answering")
     #expect(DownloadCopy.episodeName(row) == "E3 In Perpetuity")
     #expect(DownloadCopy.episodeLine(row) == "52 min \u{B7} 2.1 GB")
     let film = DownloadTitle(itemId: "tt2", kind: "movie", name: "Sintel", poster: nil, count: 1, bytes: Int64(2.1 * Double(gb)), rows: [row])
