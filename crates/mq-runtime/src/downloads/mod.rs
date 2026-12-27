@@ -28,9 +28,18 @@ use std::time::Duration;
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 
-/// Jobs that run at once (decision 9): one dead source never holds the
-/// whole queue.
-const RUNNING: usize = 2;
+/// Jobs that run at once: slow sources never hold the whole queue. A
+/// computer has the memory and the line for more of them than a phone or
+/// a TV.
+const RUNNING: usize = if cfg!(any(
+    target_os = "android",
+    target_os = "ios",
+    target_os = "tvos"
+)) {
+    2
+} else {
+    4
+};
 /// Free space a download leaves (decision 11).
 pub(crate) const RESERVE: u64 = 1 << 30;
 /// Under this much free space a running download waits (4.9).
