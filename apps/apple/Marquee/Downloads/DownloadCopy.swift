@@ -358,7 +358,11 @@ enum DownloadCopy {
     }
 
     static func deleteSeries(_ count: Int, _ name: String) -> String {
-        "Delete \(count == 1 ? "1 downloaded episode" : "\(count) downloaded episodes") of \(name)?"
+        switch count {
+        case 0: "Delete the downloads of \(name)?"
+        case 1: "Delete 1 downloaded episode of \(name)?"
+        default: "Delete \(count) downloaded episodes of \(name)?"
+        }
     }
 
     static func deleteAll(_ bytes: Int64) -> String { "Delete all downloads on this device? \(StreamChoice.bytes(bytes))" }
