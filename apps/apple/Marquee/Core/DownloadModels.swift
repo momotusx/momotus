@@ -116,9 +116,9 @@ struct DownloadsSnapshot: Decodable, Hashable, Sendable {
     let storage: DownloadStorage
     let settings: DownloadSettings
     let active: DownloadActivity
-    /// Queued, running, paused and waiting, in queue order.
+    /// Queued, running, paused, waiting and failed, in queue order.
     let downloading: [DownloadRow]
-    /// Done, failed and missing, by title, newest first.
+    /// Done and missing, by title, newest first.
     let titles: [DownloadTitle]
     /// A locked session's counts-only view: no titles, nothing done or failed to read (nil from an older core).
     var locked: Bool? = nil

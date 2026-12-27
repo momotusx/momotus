@@ -972,7 +972,9 @@ impl Downloads {
 
     /// Adds `videos` of a title for the session's profile, each at the end
     /// of the queue; a video that already has a download keeps it (a failed
-    /// or missing one is queued again). The ids, in order.
+    /// or missing one is queued again). A `pick` of another version of a
+    /// download neither failed nor missing replaces it, under a new id at
+    /// the same place in the queue. The ids, in order.
     pub fn add(
         &self,
         profile: &str,
@@ -1025,7 +1027,7 @@ impl Downloads {
                 done_ms: None,
                 smart: None,
             };
-            let stored = core.device_library().add_download(&record)?;
+            let mut stored = core.device_library().add_download(&record)?;
             let state = DownloadState::read(&stored.state);
             if matches!(state, DownloadState::Failed | DownloadState::Missing) {
                 // A new pick replaces the old one: its torrent file, if
@@ -1058,6 +1060,16 @@ impl Downloads {
                     }
                     true
                 });
+            } else if stored.id != record.id
+                && let (Some(chain), Some(version)) = (&pick, &record.version)
+                && self.version_of(&stored).map(|v| v.key.clone())
+                    != chain.first().map(|s| s.key.clone())
+            {
+                stored = match self.replace(&core, &stored.id, version)? {
+                    Some(new) => new,
+                    // Removed meanwhile: added as new.
+                    None => core.device_library().add_download(&record)?,
+                };
             }
             images.push((stored.id.clone(), video.facts));
             ids.push(stored.id);
@@ -1086,25 +1098,7 @@ impl Downloads {
                     };
                     let torrent = self.torrent_ref(&row);
                     core.device_library().delete_download(id)?;
-                    lock(&self.versions).remove(id);
-                    lock(&self.io_waits).remove(id);
-                    self.room_came();
-                    // Played now: the row goes at once, its files when the
-                    // play ends (code review r1 M1). The check and the
-                    // pending insert hold the users' lock, as `InUse::drop`
-                    // reads them (code review r2 R2).
-                    let now = {
-                        let in_use = lock(&self.in_use);
-                        if in_use.contains_key(id) {
-                            lock(&self.pending).insert(id.clone(), torrent);
-                            None
-                        } else {
-                            Some(torrent)
-                        }
-                    };
-                    if let Some(torrent) = now {
-                        self.drop_files(&core, id, torrent);
-                    }
+                    self.discard(&core, id, torrent);
                 }
                 Action::Pause => {
                     self.stop(id);
@@ -1187,6 +1181,87 @@ impl Downloads {
         }
         self.changed();
         Ok(())
+    }
+
+    /// Puts `version`, picked by hand, in place of download `old`: its run
+    /// stops, and a new row under a new id takes its place in the queue,
+    /// from the start. Whatever the old run still writes names the old id,
+    /// and finds no row. `None` when `old` is gone.
+    fn replace(
+        &self,
+        core: &Core,
+        old: &str,
+        version: &str,
+    ) -> Result<Option<DownloadRecord>, CoreError> {
+        // Held to the end: the new row starts only once the old torrent
+        // file's release is listed, for its run to wait for.
+        let mut running = lock(&self.running);
+        if let Some(run) = running.remove(old) {
+            run.cancel.cancel();
+        }
+        let id = new_id();
+        let replaced = core.device_library().replace_download(
+            old,
+            |r| {
+                r.id = id.clone();
+                r.version = Some(version.to_owned());
+                r.hand_picked = true;
+                r.state = DownloadState::Queued.word().into();
+                r.reason = None;
+                r.bytes_done = 0;
+                r.bytes_total = None;
+                r.moves = 0;
+                r.subtitles = "[]".into();
+                r.subtitles_state = "pending".into();
+                r.done_ms = None;
+                // A smart step deletes the finished copy it is on. A copy
+                // the user has just picked is not that one.
+                r.smart = None;
+            },
+            // A smart step that waited for the old id waits for the new one.
+            |r| {
+                let Some(mut step) = r
+                    .smart
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str::<SmartStep>(s).ok())
+                    .filter(|s| s.next.as_deref() == Some(old))
+                else {
+                    return false;
+                };
+                step.next = Some(id.clone());
+                r.smart = serde_json::to_string(&step).ok();
+                true
+            },
+        )?;
+        let Some((gone, new)) = replaced else {
+            return Ok(None);
+        };
+        let torrent = self.torrent_ref(&gone);
+        self.discard(core, &gone.id, torrent);
+        drop(running);
+        Ok(Some(new))
+    }
+
+    /// Lets go of what download `id`, its row just deleted, held.
+    fn discard(&self, core: &Core, id: &str, torrent: Option<TorrentRef>) {
+        lock(&self.versions).remove(id);
+        lock(&self.io_waits).remove(id);
+        self.room_came();
+        // Played now: the row goes at once, its files when the play ends
+        // (code review r1 M1). The check and the pending insert hold the
+        // users' lock, as `InUse::drop` reads them (code review r2 R2).
+        let now = {
+            let in_use = lock(&self.in_use);
+            if in_use.contains_key(id) {
+                lock(&self.pending).insert(id.to_owned(), torrent);
+                None
+            } else {
+                Some(torrent)
+            }
+        };
+        if let Some(torrent) = now {
+            self.drop_files(core, id, torrent);
+        }
     }
 
     /// A removed download's files: its folder, and its torrent file unless

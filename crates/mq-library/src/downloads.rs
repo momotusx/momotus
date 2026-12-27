@@ -156,6 +156,45 @@ impl Library {
         })
     }
 
+    /// Replaces the download `id` in one write, so a crash never loses it:
+    /// `replace` turns a copy of it into the row that takes its place (a new
+    /// id, the same position), and `repoint` changes any other row that
+    /// named the old one. The old row and the new one, or `None` when `id`
+    /// is gone.
+    pub fn replace_download(
+        &self,
+        id: &str,
+        replace: impl FnOnce(&mut DownloadRecord),
+        repoint: impl Fn(&mut DownloadRecord) -> bool,
+    ) -> Result<Option<(DownloadRecord, DownloadRecord)>, LibraryError> {
+        self.write(|c| {
+            let old = c
+                .query_row(
+                    &format!("SELECT {COLUMNS} FROM downloads WHERE id = ?1"),
+                    params![id],
+                    record,
+                )
+                .optional()?;
+            let Some(old) = old else {
+                return Ok(None);
+            };
+            let mut new = old.clone();
+            replace(&mut new);
+            c.execute("DELETE FROM downloads WHERE id = ?1", params![id])?;
+            put(c, &new)?;
+            let others = c
+                .prepare_cached(&format!("SELECT {COLUMNS} FROM downloads"))?
+                .query_map([], record)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for mut other in others {
+                if repoint(&mut other) {
+                    put(c, &other)?;
+                }
+            }
+            Ok(Some((old, new)))
+        })
+    }
+
     /// Removes the download `id`; true when there was one.
     pub fn delete_download(&self, id: &str) -> Result<bool, LibraryError> {
         self.write(|c| Ok(c.execute("DELETE FROM downloads WHERE id = ?1", params![id])? > 0))

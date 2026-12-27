@@ -123,18 +123,18 @@ export function downloadControl(badge: DownloadBadge | null | undefined): Downlo
   const value = percent === null ? null : `${percent} percent`;
   switch (badge.state) {
     case "queued":
-      return control("clock", "Queued", "Queued", null, 0, null, ["cancel"]);
+      return control("clock", "Queued", "Queued", null, 0, null, ["another", "cancel"]);
     case "running":
-      return control("stop", percent === null ? "Downloading" : `${percent}%`, "Downloading", value, progress ?? 0, null, ["pause", "cancel"]);
+      return control("stop", percent === null ? "Downloading" : `${percent}%`, "Downloading", value, progress ?? 0, null, ["pause", "another", "cancel"]);
     case "paused":
-      return control("pause", "Paused", "Paused", value, progress ?? 0, null, ["resume", "cancel"]);
+      return control("pause", "Paused", "Paused", value, progress ?? 0, null, ["resume", "another", "cancel"]);
     case "waiting": {
       const word = waiting(badge.reason);
       const release = badge.reason === "wifi" || badge.reason === "lowData";
-      return control(waitingGlyph(badge.reason), word, word, value, progress ?? 0, waitingDetail(badge.reason), release ? ["mobileData", "cancel"] : ["cancel"]);
+      return control(waitingGlyph(badge.reason), word, word, value, progress ?? 0, waitingDetail(badge.reason), release ? ["mobileData", "another", "cancel"] : ["another", "cancel"]);
     }
     case "done":
-      return control("check", "Downloaded", "Downloaded", null, null, null, ["play", "delete"]);
+      return control("check", "Downloaded", "Downloaded", null, null, null, ["play", "another", "delete"]);
     case "failed":
       return control("alert", "Couldn't download", "Couldn't download", null, null, failure(badge.reason), ["retry", "another", "cancel"]);
     case "missing":
@@ -242,8 +242,9 @@ export const badgeOf = (r: DownloadRow): DownloadBadge => ({
   bytesTotal: r.bytesTotal,
 });
 
-/** A row of the Downloading section: "1.2 of 2.1 GB · 6 min left", or the state's word where it does not run. */
+/** A row of the Downloading section: "1.2 of 2.1 GB · 6 min left", or the state's word where it does not run. A failed one says why, never a size. */
 export function progressLine(r: DownloadRow): string {
+  if (r.state === "failed") return `${downloadControl(badgeOf(r)).label} · ${failure(r.reason)}`;
   const size = r.bytesTotal ? ofTotal(r.bytesDone, r.bytesTotal) : r.bytesDone > 0 ? bytes(r.bytesDone) : null;
   const state = r.state === "running" ? (r.etaSecs === null ? null : left(r.etaSecs)) : downloadControl(badgeOf(r)).label;
   return [size, state].filter(Boolean).join(" · ");

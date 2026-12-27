@@ -92,7 +92,15 @@ object DownloadCopy {
         val value = percent?.let { "$it percent" }
         return when (badge.state) {
             DownloadState.Queued -> {
-                DownloadControl(DownloadGlyph.Clock, "Queued", "Queued", null, 0f, null, listOf(DownloadItem.Cancel))
+                DownloadControl(
+                    DownloadGlyph.Clock,
+                    "Queued",
+                    "Queued",
+                    null,
+                    0f,
+                    null,
+                    listOf(DownloadItem.Another, DownloadItem.Cancel),
+                )
             }
 
             DownloadState.Running -> {
@@ -103,7 +111,7 @@ object DownloadCopy {
                     value,
                     progress ?: 0f,
                     null,
-                    listOf(DownloadItem.Pause, DownloadItem.Cancel),
+                    listOf(DownloadItem.Pause, DownloadItem.Another, DownloadItem.Cancel),
                 )
             }
 
@@ -115,7 +123,7 @@ object DownloadCopy {
                     value,
                     progress ?: 0f,
                     null,
-                    listOf(DownloadItem.Resume, DownloadItem.Cancel),
+                    listOf(DownloadItem.Resume, DownloadItem.Another, DownloadItem.Cancel),
                 )
             }
 
@@ -129,7 +137,11 @@ object DownloadCopy {
                     value,
                     progress ?: 0f,
                     waitingDetail(badge.reason),
-                    listOfNotNull(DownloadItem.MobileData.takeIf { release }, DownloadItem.Cancel),
+                    listOfNotNull(
+                        DownloadItem.MobileData.takeIf { release },
+                        DownloadItem.Another,
+                        DownloadItem.Cancel,
+                    ),
                 )
             }
 
@@ -141,7 +153,7 @@ object DownloadCopy {
                     null,
                     null,
                     null,
-                    listOf(DownloadItem.Play, DownloadItem.Delete),
+                    listOf(DownloadItem.Play, DownloadItem.Another, DownloadItem.Delete),
                 )
             }
 
@@ -299,8 +311,12 @@ object DownloadCopy {
         return if (minutes < 60) "$minutes min left" else "${minutes / 60} h ${minutes % 60} min left"
     }
 
-    /** A row of the Downloading section: "1.2 of 2.1 GB · 6 min left", or the state's word where it does not run. */
+    /**
+     * A row of the Downloading section: "1.2 of 2.1 GB · 6 min left", or the state's word where it does not run. A
+     * failed one says why, never a size.
+     */
     fun progressLine(row: DownloadRow): String {
+        if (row.state == DownloadState.Failed) return "${control(badgeOf(row)).label} · ${failure(row.reason)}"
         val bytes =
             row.bytesTotal?.takeIf { it > 0 }?.let { ofTotal(row.bytesDone, it) }
                 ?: row.bytesDone.takeIf { it > 0 }?.let(Format::bytes)

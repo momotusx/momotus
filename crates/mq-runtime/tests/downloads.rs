@@ -2752,3 +2752,204 @@ async fn perf_a_download_moving_bytes() {
         })
     );
 }
+
+/// The stream at `url` as the user picks it off `row`'s list.
+fn version_at(url: &str, row: &AddonRow) -> mq_streams::ParsedStream {
+    let wire = serde_json::json!({ "streams": [{
+        "name": "Direct\n1080p", "title": "Sintel.2010.1080p.WEB-DL.mp4", "url": url
+    }]});
+    let decoded = mq_protocol::decode_streams(wire.to_string().as_bytes()).unwrap();
+    let mut stream = mq_streams::normalize(&decoded.streams[0], "local", "Local", 0, 0);
+    stream.addon_url = Some(url::Url::parse(&row.transport_url).unwrap());
+    stream
+}
+
+/// Adds the film with `version` picked by hand; its id.
+fn pick_movie(core: &Core, version: mq_streams::ParsedStream) -> String {
+    let video = mq_runtime::downloads::AddVideo {
+        video_id: ITEM.into(),
+        ..Default::default()
+    };
+    let ids = core
+        .downloads()
+        .add(
+            "default",
+            "movie",
+            ITEM,
+            vec![video],
+            serde_json::json!({}),
+            Some(vec![version]),
+        )
+        .unwrap();
+    ids[0].clone()
+}
+
+/// A film whose addon's version is at `first`, and another one to pick.
+async fn two_versions(first: How) -> (Core, AddonRow, String, mq_streams::ParsedStream) {
+    let (one, _) = origin(video(4 << 20), first).await;
+    let (two, _) = origin(video(2 << 20), How::default()).await;
+    let row = addon(&one, Duration::ZERO).await;
+    let core = core_with(row.clone()).await;
+    let other = version_at(&two, &row);
+    (core, row, one, other)
+}
+
+/// The replaced row is gone, the new one holds its place and ends with the
+/// other version's file, and nothing of the old one comes back.
+async fn replaced(core: &Core, old: &str, new: &str, position: i64) {
+    assert_ne!(new, old);
+    until(core, new, "the other version done", |r| {
+        r.state == DownloadState::Done
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let rows = core.library().downloads().unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!((rows[0].id.as_str(), rows[0].position), (new, position));
+    assert!(rows[0].hand_picked);
+    assert_eq!(file_of(core, new), *video(2 << 20));
+    gone(&core.downloads().job_folder(old)).await;
+}
+
+fn position_of(core: &Core) -> i64 {
+    core.library().downloads().unwrap()[0].position
+}
+
+#[tokio::test]
+async fn another_version_replaces_a_queued_download() {
+    let (core, _, _, other) = two_versions(How::default()).await;
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    // No await since the add: the queue has not looked at it yet.
+    let position = position_of(&core);
+    let new = pick_movie(&core, other);
+    replaced(&core, &ids[0], &new, position).await;
+}
+
+#[tokio::test]
+async fn another_version_replaces_a_running_download() {
+    let slow = How {
+        slow: true,
+        ..How::default()
+    };
+    let (core, _, _, other) = two_versions(slow).await;
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    until(&core, &ids[0], "bytes arrive", |r| {
+        r.state == DownloadState::Running && r.bytes_done > 0
+    })
+    .await;
+    let position = position_of(&core);
+    let new = pick_movie(&core, other);
+    replaced(&core, &ids[0], &new, position).await;
+}
+
+#[tokio::test]
+async fn another_version_replaces_a_paused_download() {
+    let (core, _, _, other) = two_versions(How::default()).await;
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    core.downloads()
+        .act(&ids, mq_runtime::downloads::Action::Pause)
+        .unwrap();
+    let position = position_of(&core);
+    let new = pick_movie(&core, other);
+    replaced(&core, &ids[0], &new, position).await;
+}
+
+/// A done download: the same version picked again, or an add with no pick,
+/// changes nothing; another one takes the old file away.
+#[tokio::test]
+async fn another_version_replaces_a_done_download() {
+    let (core, row, one, other) = two_versions(How::default()).await;
+    let first = version_at(&one, &row);
+    let id = pick_movie(&core, first.clone());
+    until(&core, &id, "done", |r| r.state == DownloadState::Done).await;
+    let kept = || {
+        let r = core.library().downloads().unwrap().remove(0);
+        (r.id, r.version, r.state, r.bytes_done)
+    };
+    let before = kept();
+    assert_eq!(pick_movie(&core, first), id);
+    assert_eq!(
+        mq_runtime::downloads::add(&core, movie()).await.unwrap(),
+        [id.clone()]
+    );
+    assert_eq!(kept(), before);
+    let position = position_of(&core);
+    let new = pick_movie(&core, other);
+    replaced(&core, &id, &new, position).await;
+}
+
+/// A smart step waiting for the replaced episode waits for its new id.
+#[tokio::test]
+async fn a_replaced_episode_is_still_the_smart_steps_next() {
+    let row = addon("http://127.0.0.1:9/none.mp4", Duration::ZERO).await;
+    let core = core_with(row.clone()).await;
+    let old = kept_version("http://127.0.0.1:9/old.mp4", &row.transport_url);
+    let mut finished = record("one", "tt9", "tt9:2:1", "done", old.clone());
+    finished.smart = Some(serde_json::json!({ "by": "default", "next": "two" }).to_string());
+    core.library().add_download(&finished).unwrap();
+    core.library()
+        .add_download(&record("two", "tt9", "tt9:2:2", "paused", old))
+        .unwrap();
+    let video = mq_runtime::downloads::AddVideo {
+        video_id: "tt9:2:2".into(),
+        season: Some(2),
+        episode: Some(2),
+        ..Default::default()
+    };
+    let ids = core
+        .downloads()
+        .add(
+            "default",
+            "series",
+            "tt9",
+            vec![video],
+            serde_json::json!({}),
+            Some(vec![version_at("http://127.0.0.1:9/new.mp4", &row)]),
+        )
+        .unwrap();
+    assert_ne!(ids[0], "two");
+    let rows = core.library().downloads().unwrap();
+    let smart: serde_json::Value = serde_json::from_str(rows[0].smart.as_deref().unwrap()).unwrap();
+    assert_eq!(smart["next"], ids[0].as_str());
+    assert_eq!(rows[1].id, ids[0]);
+}
+
+/// A failed download is listed with the unfinished ones, and counts as
+/// none of what the keeper shows.
+#[tokio::test]
+async fn a_failed_download_is_not_listed_as_downloaded() {
+    let (url, _) = origin(
+        video(1 << 20),
+        How {
+            status: Some(404),
+            ..How::default()
+        },
+    )
+    .await;
+    let core = core_with(addon(&url, Duration::ZERO).await).await;
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    until(&core, &ids[0], "failed", |r| {
+        r.state == DownloadState::Failed
+    })
+    .await;
+    let view = mq_runtime::DownloadsView::open(&core);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !view
+        .snapshot()
+        .downloading
+        .iter()
+        .any(|r| r.state == DownloadState::Failed)
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{:?}",
+            view.snapshot()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let s = view.snapshot();
+    assert!(s.titles.is_empty(), "{:?}", s.titles);
+    let active = (s.active.running, s.active.queued, s.active.waiting);
+    assert_eq!(active, (0, 0, 0));
+    assert!(!s.active.mobile_data);
+}
