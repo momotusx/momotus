@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.19.0](https://github.com/momotusx/momotus/compare/v0.18.3...v0.19.0) (2026-12-27)
+
+
+### Features
+
+* choose another version of a download at any time ([b37a441](https://github.com/momotusx/momotus/commit/b37a441ea49008841b260584a81a3fd74b1435ee))
+
+
+### Bug Fixes
+
+* **apple:** a missing episode shows no progress bar in its series page ([1276887](https://github.com/momotusx/momotus/commit/1276887f33113757eb953fe4a7c3cef16b8ca657))
+* **downloads:** keep a replaced download's pictures and its place in a series ([24bc77d](https://github.com/momotusx/momotus/commit/24bc77d4e7342ea75de7457ab991841261274725))
+
+
+### Performance Improvements
+
+* **downloads:** run four downloads at once on a computer ([6913819](https://github.com/momotusx/momotus/commit/6913819146061583d2aaca3759031fc27b7bebfa))
+
 ## [0.18.3](https://github.com/momotusx/momotus/compare/v0.18.2...v0.18.3) (2026-12-23)
 
 
