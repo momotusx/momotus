@@ -1744,8 +1744,41 @@ async fn a_hand_picked_retry_keeps_its_subtitles_in_place() {
     }
 }
 
-/// A job that panics fails its row and frees its slot: two panics leave
-/// the queue running, and the next download finishes (code review r3 N6).
+/// Four slow downloads run at once on a computer, and the fifth waits.
+#[tokio::test]
+async fn four_downloads_run_at_once() {
+    let slow = How {
+        slow: true,
+        ..How::default()
+    };
+    let (url, _) = origin(video(32 << 20), slow).await;
+    let row = addon(&url, Duration::ZERO).await;
+    let core = core_with(row.clone()).await;
+    let ids: Vec<String> = (1..=5).map(|n| format!("job{n}")).collect();
+    for (n, id) in ids.iter().enumerate() {
+        let version = kept_version(&url, &row.transport_url);
+        let video = format!("tt9:2:{}", n + 1);
+        core.library()
+            .add_download(&record(id, "tt9", &video, "paused", version))
+            .unwrap();
+    }
+    core.downloads()
+        .act(&ids, mq_runtime::downloads::Action::Resume)
+        .unwrap();
+    for id in &ids[..4] {
+        until(&core, id, "bytes arrive", |r| {
+            r.state == DownloadState::Running && r.bytes_done > 0
+        })
+        .await;
+    }
+    let rows = core.library().downloads().unwrap();
+    let fifth = rows.iter().find(|r| r.id == ids[4]).unwrap();
+    assert_eq!(fifth.state, "queued");
+}
+
+/// A job that panics fails its row and frees its slot: as many panics as
+/// the queue runs at once leave it running, and the next download finishes
+/// (code review r3 N6).
 #[cfg(feature = "test-hooks")]
 #[tokio::test]
 async fn a_job_that_panics_frees_its_slot() {
@@ -1753,7 +1786,7 @@ async fn a_job_that_panics_frees_its_slot() {
     // Sintel's release: the episodes panic before they pick, the film
     // after them downloads it.
     let core = core_with(addon(&url, Duration::ZERO).await).await;
-    let season = AddRequest {
+    let season = || AddRequest {
         kind: "series".into(),
         item_id: "tt9".into(),
         scope: Scope::Season,
@@ -1762,13 +1795,16 @@ async fn a_job_that_panics_frees_its_slot() {
         params: serde_json::json!({ "testPanic": true }),
         pick: None,
     };
-    let ids = mq_runtime::downloads::add(&core, season).await.unwrap();
-    assert_eq!(ids.len(), 2, "as many as the queue runs at once");
-    for id in &ids {
-        until(&core, id, "failed", |r| {
-            r.state == DownloadState::Failed && r.reason == Some(DownloadReason::Source)
-        })
-        .await;
+    // Two episodes, twice: as many panics as the queue runs at once.
+    for _ in 0..2 {
+        let ids = mq_runtime::downloads::add(&core, season()).await.unwrap();
+        assert_eq!(ids.len(), 2);
+        for id in &ids {
+            until(&core, id, "failed", |r| {
+                r.state == DownloadState::Failed && r.reason == Some(DownloadReason::Source)
+            })
+            .await;
+        }
     }
     let film = mq_runtime::downloads::add(&core, movie()).await.unwrap();
     until(&core, &film[0], "done", |r| r.state == DownloadState::Done).await;
