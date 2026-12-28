@@ -53,11 +53,11 @@ enum WideLayout {
 }
 
 /// Play's wait for the pick, when it opened the player at once: it ends when the core's view is done,
-/// its pick has settled (3 s after the first), or its open failed; never on an app clock. After Try
-/// again, only what lands later counts.
+/// its pick is frozen (a download on this device is, before any addon answers) or has settled (3 s after
+/// the first), or its open failed; never on an app clock. After Try again, only what lands later counts.
 enum PickWait {
     static func ends(snapshot: VersionsSnapshot?, failed: Bool, settled: Bool) -> Bool {
-        failed || snapshot?.done == true || (snapshot?.recommended != nil && settled)
+        failed || snapshot?.done == true || (snapshot?.recommended != nil && (snapshot?.frozen == true || settled))
     }
 
     /// The version to start: with no source in reach the one kept here, else the pick, else (rows and
