@@ -164,6 +164,10 @@ const ITEM: &str = "tt1727587";
 static SUBTITLE_ASKS: Mutex<std::collections::BTreeMap<u16, usize>> =
     Mutex::new(std::collections::BTreeMap::new());
 
+/// The subtitle files each addon is serving now, and the most at once.
+static SUBTITLE_FETCHES: Mutex<std::collections::BTreeMap<u16, (usize, usize)>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
 /// The subtitle requests `row`'s addon got.
 fn asks(row: &AddonRow) -> usize {
     let port = url::Url::parse(&row.transport_url).unwrap().port().unwrap();
@@ -203,6 +207,8 @@ struct Extras {
     public_name: Option<&'static str>,
     /// Its subtitles answer 503: no source answers the subtitle step.
     subtitles_fail: bool,
+    /// What a subtitle's file holds instead of its one line.
+    bodies: Vec<(&'static str, String)>,
 }
 
 /// The poster a test addon serves.
@@ -243,11 +249,13 @@ async fn addon_serving(stream: serde_json::Value, delay: Duration, extras: Extra
     }})
     .to_string();
     let subtitles_fail = extras.subtitles_fail;
+    let bodies = Arc::new(extras.bodies);
     tokio::spawn(async move {
         loop {
             let Ok((mut socket, _)) = listener.accept().await else {
                 return;
             };
+            let bodies = bodies.clone();
             let (streams, meta, series, subtitles) = (
                 streams.clone(),
                 meta.clone(),
@@ -267,7 +275,7 @@ async fn addon_serving(stream: serde_json::Value, delay: Duration, extras: Extra
                     if subtitles_fail {
                         let _ = socket
                             .write_all(
-                                b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n",
+                                b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
                             )
                             .await;
                         return;
@@ -275,7 +283,7 @@ async fn addon_serving(stream: serde_json::Value, delay: Duration, extras: Extra
                 }
                 if head.starts_with("GET /poster.jpg") {
                     let mut resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
+                        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
                         POSTER.len()
                     )
                     .into_bytes();
@@ -285,9 +293,22 @@ async fn addon_serving(stream: serde_json::Value, delay: Duration, extras: Extra
                 }
                 if let Some(rest) = head.strip_prefix("GET /subfile/") {
                     let id = rest.split(".srt").next().unwrap_or_default();
-                    let srt = format!("1\n00:00:01,000 --> 00:00:02,000\nline of {id}\n");
+                    let srt = bodies.iter().find(|(b, _)| *b == id).map_or_else(
+                        || format!("1\n00:00:01,000 --> 00:00:02,000\nline of {id}\n"),
+                        |(_, body)| body.clone(),
+                    );
+                    // Held a moment, so fetches side by side are seen.
+                    let port = addr.port();
+                    {
+                        let mut fetches = SUBTITLE_FETCHES.lock().unwrap();
+                        let (now, most) = fetches.entry(port).or_default();
+                        *now += 1;
+                        *most = (*most).max(*now);
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    SUBTITLE_FETCHES.lock().unwrap().entry(port).or_default().0 -= 1;
                     let resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{srt}",
+                        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{srt}",
                         srt.len()
                     );
                     let _ = socket.write_all(resp.as_bytes()).await;
@@ -304,7 +325,7 @@ async fn addon_serving(stream: serde_json::Value, delay: Duration, extras: Extra
                     streams
                 };
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
                     body.len(),
                     body
                 );
@@ -1458,7 +1479,7 @@ async fn a_partial_torrent_with_nothing_on_disk_is_no_pick() {
 }
 
 /// Subtitles download with the video, for the languages of every profile on
-/// the device and the device's own (5 each, forced ones beside), and play
+/// the device and the device's own (every track of them), and play
 /// with no network from their files; a delay set while streaming applies
 /// to the kept track (plans/offline-downloads.md 4.10).
 #[tokio::test]
@@ -1540,7 +1561,7 @@ async fn subtitles_download_with_the_video_and_play_offline() {
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     loop {
         let s = playback.snapshot();
-        if s.phase == PlaybackPhase::Ready && s.subtitles.len() == 7 {
+        if s.phase == PlaybackPhase::Ready && s.subtitles.len() == 8 {
             break;
         }
         assert!(std::time::Instant::now() < deadline, "{:?}", s.subtitles);
@@ -1548,7 +1569,7 @@ async fn subtitles_download_with_the_video_and_play_offline() {
     }
     let s = playback.snapshot();
     let english = s.subtitles.iter().filter(|t| t.language == "en").count();
-    assert_eq!(english, 6, "five and the forced one");
+    assert_eq!(english, 7, "every English one, the forced one too");
     assert!(s.subtitles.iter().any(|t| t.language == "tr"));
     // The delay set while streaming holds for the kept track: one
     // identity, the source's and the file's.
@@ -2979,4 +3000,393 @@ async fn a_failed_download_is_not_listed_as_downloaded() {
     let active = (s.active.running, s.active.queued, s.active.waiting);
     assert_eq!(active, (0, 0, 0));
     assert!(!s.active.mobile_data);
+}
+
+/// The film's stream at `url`, as its addon lists it.
+fn direct(url: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": "Direct\n1080p", "title": "Sintel.2010.1080p.WEB-DL.mp4", "url": url,
+        "behaviorHints": { "filename": "Sintel.2010.1080p.WEB-DL.mp4" }
+    })
+}
+
+/// A TMDB that says every title is a film made in French.
+async fn tmdb_in_french() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 2048];
+                let _ = socket.read(&mut buf).await;
+                let body = r#"{"movie_results":[{"id":1,"vote_average":8.0,"vote_count":10,"original_language":"fr"}],"tv_results":[]}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    base
+}
+
+/// The job folder of a done HTTP download.
+fn job_dir(core: &Core, id: &str) -> std::path::PathBuf {
+    let video = core.downloads().file_path(id).expect("a downloaded file");
+    video.parent().unwrap().to_owned()
+}
+
+/// What the last subtitle pass asked, once one has ended with `languages`
+/// among the row's.
+async fn asked_with(core: &Core, id: &str, what: &str, languages: &[&str]) -> serde_json::Value {
+    let path = job_dir(core, id).join("subs/asked.json");
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        // A look of the queue.
+        core.downloads().set_link(Link::default());
+        let asked = std::fs::read(&path)
+            .ok()
+            .and_then(|json| serde_json::from_slice::<serde_json::Value>(&json).ok());
+        let row = row_of(core, id).unwrap();
+        if let Some(asked) = asked
+            && row.subtitles == languages
+        {
+            return asked;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "never: {what}; last {row:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Puts the last pass `hours` back.
+fn age_asked(core: &Core, id: &str, hours: u64) {
+    let path = job_dir(core, id).join("subs/asked.json");
+    let mut asked: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let then = asked["timeMs"].as_u64().unwrap() - hours * 3_600_000;
+    asked["timeMs"] = then.into();
+    std::fs::write(path, asked.to_string()).unwrap();
+}
+
+/// The title's original language is kept beside the device's, every track of
+/// each up to 40, four files fetched at once at most.
+#[tokio::test]
+async fn every_track_of_a_wanted_language_and_the_original_is_kept() {
+    let (url, _) = origin(video(1 << 20), How::default()).await;
+    let mut subtitles: Vec<(&'static str, &'static str, bool)> = (0..45)
+        .map(|n| (&*format!("en{n}").leak(), "eng", false))
+        .collect();
+    subtitles.extend([
+        ("fr1", "fre", false),
+        ("fr2", "fre", false),
+        ("de1", "ger", false),
+    ]);
+    let extras = Extras {
+        subtitles,
+        ..Extras::default()
+    };
+    let source = addon_serving(direct(&url), Duration::ZERO, extras).await;
+    let core = core_with(source.clone()).await;
+    core.set_tmdb_host(mq_runtime::TmdbHost {
+        url: tmdb_in_french().await,
+        token: Some("token".into()),
+        local: true,
+    });
+    core.set_prefs(&serde_json::json!({ "subtitleLanguages": ["en"] }))
+        .unwrap();
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    until(&core, &ids[0], "done", |r| r.state == DownloadState::Done).await;
+    let asked = asked_with(&core, &ids[0], "English and French", &["en", "fr"]).await;
+    assert_eq!(asked["original"], "fr");
+    let files = std::fs::read_dir(job_dir(&core, &ids[0]).join("subs"))
+        .unwrap()
+        .filter(|f| {
+            f.as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|e| e == "vtt")
+        })
+        .count();
+    let row = core
+        .library()
+        .downloads()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.id == ids[0])
+        .unwrap();
+    let kept: Vec<serde_json::Value> = serde_json::from_str(&row.subtitles).unwrap();
+    let kept: Vec<String> = kept
+        .iter()
+        .map(|k| format!("{} {}", k["wire"]["id"], k["file"]))
+        .collect();
+    eprintln!("ROW {} {kept:?}", kept.len());
+    assert_eq!(files, 42, "forty English, two French, no German");
+    let port = url::Url::parse(&source.transport_url)
+        .unwrap()
+        .port()
+        .unwrap();
+    let most = SUBTITLE_FETCHES.lock().unwrap()[&port].1;
+    assert!((2..=4).contains(&most), "{most} at once");
+}
+
+/// A done download is asked again: with no record of a pass (one an older
+/// version made), after a language is chosen, and daily while a language has
+/// no track. A pass only adds, and one no source answers records nothing.
+#[tokio::test]
+async fn a_done_download_is_asked_again_and_only_gains_tracks() {
+    let (url, _) = origin(video(1 << 20), How::default()).await;
+    let listing = |subtitles: Vec<(&'static str, &'static str, bool)>, fail: bool| {
+        let stream = direct(&url);
+        async move {
+            let extras = Extras {
+                subtitles,
+                subtitles_fail: fail,
+                ..Extras::default()
+            };
+            addon_serving(stream, Duration::ZERO, extras).await
+        }
+    };
+    let install = |core: &Core, row: AddonRow| {
+        core.library()
+            .set_addons(core.profile(), &[row], &core.hlc())
+            .unwrap();
+    };
+    let core = core_with(listing(vec![("en1", "eng", false)], false).await).await;
+    core.set_prefs(&serde_json::json!({ "subtitleLanguages": ["en"] }))
+        .unwrap();
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    until(&core, &ids[0], "done", |r| r.state == DownloadState::Done).await;
+    asked_with(&core, &ids[0], "English", &["en"]).await;
+    let subs = job_dir(&core, &ids[0]).join("subs");
+    let text = |n: usize| std::fs::read_to_string(subs.join(format!("{n}.vtt"))).unwrap();
+
+    // As an older version left it; the source lists another file now.
+    install(
+        &core,
+        listing(vec![("tr1", "tur", false), ("en2", "eng", false)], false).await,
+    );
+    std::fs::remove_file(subs.join("asked.json")).unwrap();
+    asked_with(&core, &ids[0], "asked again", &["en"]).await;
+    assert!(text(0).contains("line of en1"), "kept");
+    assert!(text(1).contains("line of en2"), "added beside it");
+
+    // A language chosen later reaches it, without waiting a day.
+    core.set_prefs(&serde_json::json!({ "subtitleLanguages": ["en", "tr", "de"] }))
+        .unwrap();
+    asked_with(&core, &ids[0], "Turkish too", &["en", "tr"]).await;
+
+    // German has no track: not asked again within the day, asked after it.
+    let later = listing(vec![("de1", "ger", false)], false).await;
+    install(&core, later.clone());
+    for _ in 0..10 {
+        core.downloads().set_link(Link::default());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(asks(&later), 0);
+    age_asked(&core, &ids[0], 25);
+    asked_with(&core, &ids[0], "German after a day", &["en", "tr", "de"]).await;
+    assert_eq!(asks(&later), 1);
+
+    // A source that fails takes nothing away and records no pass.
+    let failing = listing(vec![], true).await;
+    install(&core, failing.clone());
+    core.set_prefs(&serde_json::json!({ "subtitleLanguages": ["en", "tr", "de", "es"] }))
+        .unwrap();
+    let before = std::fs::read(subs.join("asked.json")).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while asks(&failing) == 0 {
+        core.downloads().set_link(Link::default());
+        assert!(std::time::Instant::now() < deadline, "never asked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(std::fs::read(subs.join("asked.json")).unwrap(), before);
+    assert_eq!(
+        row_of(&core, &ids[0]).unwrap().subtitles,
+        ["en", "tr", "de"]
+    );
+    assert_eq!(asks(&failing), 1, "it waits to ask again");
+}
+
+/// A kept track is timed with no network, against the file's own subtitles.
+#[tokio::test]
+async fn a_kept_track_is_timed_offline() {
+    let data = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/subtitled.mkv"
+    ))
+    .unwrap();
+    let (url, _) = origin(Arc::new(data), How::default()).await;
+    // The fixture's own lines, 1.95 s early.
+    let (mut t, mut x, mut early, mut n) = (2_000u32, 7u32, String::new(), 0);
+    let at = |ms: u32| {
+        format!(
+            "{:02}:{:02}:{:02},{:03}",
+            ms / 3_600_000,
+            ms / 60_000 % 60,
+            ms / 1_000 % 60,
+            ms % 1_000
+        )
+    };
+    while t < 1_790_000 {
+        x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        n += 1;
+        early.push_str(&format!(
+            "{n}\n{} --> {}\nLine {n}\n\n",
+            at(t - 1_950),
+            at(t - 950)
+        ));
+        t += 2_000 + (x >> 8) % 4_000;
+    }
+    let extras = Extras {
+        subtitles: vec![("early", "eng", false)],
+        bodies: vec![("early", early)],
+        ..Extras::default()
+    };
+    let core = core_with(addon_serving(direct(&url), Duration::ZERO, extras).await).await;
+    core.set_prefs(&serde_json::json!({ "subtitleLanguages": ["en"] }))
+        .unwrap();
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    until(&core, &ids[0], "done with its subtitle", |r| {
+        r.state == DownloadState::Done && r.subtitles == ["en"]
+    })
+    .await;
+    core.downloads().set_link(Link {
+        offline: true,
+        ..Link::default()
+    });
+    let view = VersionsView::open(&core, params());
+    let pick = view.snapshot().recommended.unwrap();
+    let playback = PlaybackView::open_picked(&core, view.pick(&pick.key), target(), &view.plays());
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let track = loop {
+        let s = playback.snapshot();
+        if s.phase == PlaybackPhase::Ready && s.subtitles.len() == 1 {
+            break s.subtitles[0].url.clone();
+        }
+        assert!(std::time::Instant::now() < deadline, "{:?}", s.subtitles);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let http = mq_http::HttpClient::new(Default::default()).unwrap();
+    let opts = mq_http::RequestOptions {
+        allow_private: true,
+        ..Default::default()
+    };
+    assert_eq!(http.get(&track, &opts).await.unwrap().status, 200);
+    loop {
+        // Where no line is drawn, past the last: a timing waits for a gap.
+        for at in [1_797_000, 1_798_000] {
+            playback.report_progress(at, 1_800_000, false);
+        }
+        let s = playback.snapshot();
+        if let Some(timing) = s.subtitles[0].timing {
+            assert_eq!((timing.ratio, timing.offset_ms), (1.0, 1_950));
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{:?}", s.subtitles);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// A torrent's own subtitle files are kept and listed as part of the
+/// download, the video alone having been selected; the same bytes once,
+/// under the name that says a language. Whole on disk, they are read again
+/// with no peer.
+#[cfg(feature = "torrent")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_torrents_own_subtitle_files_are_kept() {
+    let srt = |line: &str| format!("1\n00:00:01,000 --> 00:00:02,000\n{line}\n").into_bytes();
+    let film: Vec<u8> = (0..5 * 1024 * 1024u32)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect();
+    let s = support::swarm_files(vec![
+        ("movie.mkv", film),
+        ("movie.srt", srt("Hello.")),
+        ("Subs/English.HI.srt", srt("Hello.")),
+        ("Subs/ger.srt", srt("Hallo.")),
+        ("extra.srt", srt("Who knows.")),
+    ])
+    .await;
+    let t = s
+        .leecher
+        .add_magnet(&s.info_hash, &[], &[s.seeder_addr])
+        .await
+        .unwrap();
+    let file = s
+        .leecher
+        .files(t)
+        .unwrap()
+        .iter()
+        .position(|f| f.path == "movie.mkv")
+        .unwrap();
+    let stream = serde_json::json!({
+        "name": "Fixture\n1080p", "title": "Sintel.2010.1080p.WEB.x264-GROUP",
+        "infoHash": s.info_hash, "fileIdx": file
+    });
+    let core = core_with(addon_listing(stream, Duration::ZERO).await).await;
+    core.set_torrent_engine(s.leecher.clone());
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    let all = |r: &DownloadRow| {
+        let mut tags = r.subtitles.clone();
+        tags.sort();
+        r.state == DownloadState::Done && tags == ["de", "en"]
+    };
+    until(&core, &ids[0], "done with the torrent's subtitles", all).await;
+
+    core.downloads().set_link(Link {
+        offline: true,
+        ..Link::default()
+    });
+    let view = VersionsView::open(&core, params());
+    let pick = view.snapshot().recommended.unwrap();
+    let playback = PlaybackView::open_picked(&core, view.pick(&pick.key), target(), &view.plays());
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    let tracks = loop {
+        let s = playback.snapshot();
+        if s.phase == PlaybackPhase::Ready && s.subtitles.len() == 3 {
+            break s.subtitles.clone();
+        }
+        assert!(std::time::Instant::now() < deadline, "{:?}", s.subtitles);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let mut named: Vec<(&str, &str, bool)> = tracks
+        .iter()
+        .map(|t| (t.language.as_str(), t.source.as_str(), t.hearing_impaired))
+        .collect();
+    named.sort();
+    assert_eq!(
+        named,
+        [
+            ("de", "In the download", false),
+            ("en", "In the download", true),
+            ("und", "In the download", false),
+        ]
+    );
+    let unknown = tracks.iter().find(|t| t.language == "und").unwrap();
+    assert_eq!(unknown.label.as_deref(), Some("extra"));
+    assert_eq!(unknown.language_name, "Unknown language");
+    drop(playback);
+    drop(view);
+
+    // The seeder gone and the record of the pass with it: the files are on
+    // this device.
+    let support::Swarm {
+        _seeder, leecher, ..
+    } = s;
+    drop(_seeder);
+    core.library()
+        .update_download(&ids[0], |r| {
+            r.subtitles = "[]".into();
+            r.subtitles_state = "pending".into();
+            true
+        })
+        .unwrap();
+    core.downloads().set_link(Link::default());
+    until(&core, &ids[0], "read again with no peer", all).await;
+    drop(leecher);
 }

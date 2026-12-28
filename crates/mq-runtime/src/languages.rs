@@ -247,7 +247,7 @@ pub(crate) fn language(code: &str) -> Language {
         native: name.to_owned(),
     };
     match code.trim() {
-        "" => unknown("und".into(), "Unknown language"),
+        "" | "und" => unknown("und".into(), "Unknown language"),
         other => unknown(key, other),
     }
 }
@@ -804,6 +804,7 @@ mod tests {
         assert_eq!(read("fr-CA"), ("fr-CA".into(), "French (CA)".into()));
         assert_eq!(read("xx"), ("xx".into(), "xx".into()));
         assert_eq!(read(""), ("und".into(), "Unknown language".into()));
+        assert_eq!(read("und"), ("und".into(), "Unknown language".into()));
     }
 
     /// The pickers list every language the core reads, once each, by name,

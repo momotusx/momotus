@@ -60,6 +60,11 @@ const SPACE_LOOK: Duration = Duration::from_secs(60);
 /// The first wait before a subtitle step no source answered asks again.
 const SUBTITLE_WAIT: Duration = Duration::from_secs(10 * 60);
 const SUBTITLE_WAIT_MAX: Duration = Duration::from_secs(6 * 60 * 60);
+/// Subtitle steps at work at once, so a library asked again after an update
+/// does not flood its sources or wake every torrent together.
+const SUBTITLE_STEPS: usize = 2;
+/// How often the done downloads are looked over for subtitles that are due.
+const SUBTITLE_LOOK: Duration = Duration::from_secs(5);
 
 /// Where a download stands.
 #[cfg_attr(
@@ -493,6 +498,12 @@ pub struct Downloads {
     /// Subtitle steps no source answered: when each asks again, and the
     /// wait after that (code review r1, runtime P2-3).
     subtitle_waits: Mutex<HashMap<String, (mq_rt::StdInstant, Duration)>>,
+    /// When the done downloads were last looked over for subtitles; `None`
+    /// once a step ended, for the next one.
+    subtitle_look: Mutex<Option<mq_rt::StdInstant>>,
+    /// Turns for fetching a source's subtitle files, four at once across
+    /// every download.
+    subtitle_fetches: tokio::sync::Semaphore,
     /// Smart steps whose next episode is being looked up (4.14).
     smart_looking: Mutex<std::collections::HashSet<String>>,
     /// When the board last changed.
@@ -619,6 +630,8 @@ impl Downloads {
             io_waits: Mutex::default(),
             subtitling: Mutex::default(),
             subtitle_waits: Mutex::default(),
+            subtitle_look: Mutex::default(),
+            subtitle_fetches: tokio::sync::Semaphore::new(4),
             smart_looking: Mutex::default(),
             shown_at: Mutex::new(mq_rt::StdInstant::now()),
             images: Mutex::default(),
@@ -1883,6 +1896,14 @@ impl Downloads {
         for id in gone {
             self.stop(&id);
         }
+        let look = {
+            let mut at = lock(&self.subtitle_look);
+            let look = at.is_none_or(|at| at.elapsed() >= SUBTITLE_LOOK);
+            if look {
+                *at = Some(mq_rt::StdInstant::now());
+            }
+            look
+        };
         // Each arm changes a row only from the state it read, so a pause or
         // a remove since this read wins (code review r1 M5).
         for row in rows {
@@ -1950,8 +1971,8 @@ impl Downloads {
                     }
                 }
                 (DownloadState::Queued, None) => self.try_start(&core, row),
-                (DownloadState::Done, _) if row.subtitles_state == "pending" => {
-                    self.keep_subtitles(&core, row);
+                (DownloadState::Done, None) if look || row.subtitles_state == "pending" => {
+                    self.keep_subtitles(&core, &row);
                 }
                 _ => {}
             }
@@ -1983,37 +2004,83 @@ impl Downloads {
         }
     }
 
-    /// Fetches a done download's subtitles once (4.10), and again while no
-    /// source answered: after [`SUBTITLE_WAIT`], doubling up to
-    /// [`SUBTITLE_WAIT_MAX`], never at every look of the queue.
-    fn keep_subtitles(self: &Arc<Self>, core: &Core, row: DownloadRecord) {
+    /// Fetches a done download's subtitles (4.10) when they are due
+    /// ([`subtitles::due`]), and again while no source answered: after
+    /// [`SUBTITLE_WAIT`], doubling up to [`SUBTITLE_WAIT_MAX`], never at
+    /// every look of the queue. One pass at a time for a download, and
+    /// [`SUBTITLE_STEPS`] in all; the caller has found nothing that holds
+    /// its network work.
+    fn keep_subtitles(self: &Arc<Self>, core: &Core, seen: &DownloadRecord) {
+        let id = seen.id.as_str();
+        let due =
+            |r: &DownloadRecord| r.subtitles_state == "pending" || subtitles::due(self, core, r);
         let waiting = lock(&self.subtitle_waits)
-            .get(&row.id)
+            .get(id)
             .is_some_and(|(at, _)| mq_rt::StdInstant::now() < *at);
-        if waiting || self.link().offline || !lock(&self.subtitling).insert(row.id.clone()) {
+        if waiting || !due(seen) {
             return;
         }
+        {
+            let mut busy = lock(&self.subtitling);
+            if busy.len() >= SUBTITLE_STEPS || !busy.insert(id.to_owned()) {
+                return;
+            }
+        }
+        // Read once claimed: a step that just ended wrote its tracks.
+        let row = core
+            .device_library()
+            .downloads()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|r| r.id == id)
+            .filter(|r| DownloadState::read(&r.state) == DownloadState::Done)
+            .filter(due);
+        let Some(row) = row else {
+            lock(&self.subtitling).remove(id);
+            return;
+        };
         let me = Arc::downgrade(self);
         let core = core.clone();
         mq_rt::spawn(async move {
             let Some(d) = me.upgrade() else { return };
-            let kept = subtitles::keep(&d, &core, &row).await;
-            lock(&d.subtitling).remove(&row.id);
-            let subtitles::Kept::Done(kept) = kept else {
-                let mut waits = lock(&d.subtitle_waits);
-                let step = waits
-                    .get(&row.id)
-                    .map_or(SUBTITLE_WAIT, |(_, s)| (*s * 2).min(SUBTITLE_WAIT_MAX));
-                waits.insert(row.id.clone(), (mq_rt::StdInstant::now() + step, step));
-                return;
+            let done = match subtitles::keep(&d, &core, &row).await {
+                subtitles::Kept::Done(kept, asked) => {
+                    let mut written = false;
+                    d.update(&core, &row.id, |r| {
+                        // Another version meanwhile, or begun again: these
+                        // are not its tracks.
+                        if r.version != row.version
+                            || DownloadState::read(&r.state) != DownloadState::Done
+                        {
+                            return false;
+                        }
+                        written = true;
+                        r.subtitles_state = if kept.is_empty() { "none" } else { "done" }.into();
+                        r.subtitles = serde_json::to_string(&kept).unwrap_or_else(|_| "[]".into());
+                        true
+                    });
+                    written && subtitles::record(&d, &row.id, &asked).await
+                }
+                subtitles::Kept::Later => false,
             };
-            lock(&d.subtitle_waits).remove(&row.id);
-            d.update(&core, &row.id, |r| {
-                r.subtitles_state = if kept.is_empty() { "none" } else { "done" }.into();
-                r.subtitles = serde_json::to_string(&kept).unwrap_or_else(|_| "[]".into());
-                true
-            });
-            d.changed();
+            {
+                let mut waits = lock(&d.subtitle_waits);
+                if done {
+                    waits.remove(&row.id);
+                } else {
+                    let step = waits
+                        .get(&row.id)
+                        .map_or(SUBTITLE_WAIT, |(_, s)| (*s * 2).min(SUBTITLE_WAIT_MAX));
+                    waits.insert(row.id.clone(), (mq_rt::StdInstant::now() + step, step));
+                }
+            }
+            lock(&d.subtitling).remove(&row.id);
+            if done {
+                d.changed();
+            }
+            // The next download's turn.
+            *lock(&d.subtitle_look) = None;
+            d.wake.notify_one();
         });
     }
 
@@ -2369,7 +2436,8 @@ fn row_of(r: &DownloadRecord, version: Option<&Version>, live: Option<&Running>)
             let mut tags: Vec<String> = Vec::new();
             for s in kept {
                 let tag = crate::views::playback::listed_track(&s.wire).language;
-                if !tags.contains(&tag) {
+                // A torrent's file that names no language lists none.
+                if tag != "und" && !tags.contains(&tag) {
                     tags.push(tag);
                 }
             }

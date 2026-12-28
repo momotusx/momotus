@@ -624,3 +624,46 @@ async fn a_file_deleted_under_its_play_is_swept_once_the_play_ends() {
     })
     .await;
 }
+
+/// A small file beside a downloaded one is read through a reader: selecting
+/// it fetches nothing by itself, and the downloaded file stays whole and
+/// kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_small_file_is_read_beside_a_download() {
+    use tokio::io::AsyncReadExt;
+    let video: Vec<u8> = (0..3 * MIB as u32)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect();
+    let srt = b"1\n00:00:01,000 --> 00:00:02,000\nHello.\n".to_vec();
+    let s = support::swarm_files(vec![
+        ("movie.mkv", video),
+        ("Subs/English.srt", srt.clone()),
+    ])
+    .await;
+    let e = &s.leecher;
+    let (t, file, handle) = download(e, &s, "movie.mkv").await;
+    handle.stop().await;
+    let sub = e
+        .files(t)
+        .unwrap()
+        .iter()
+        .position(|f| f.path == "Subs/English.srt")
+        .unwrap();
+    e.select_idle(t, "", file).await.unwrap();
+    e.select_idle(t, "", sub).await.unwrap();
+    let reader = e.open_reader(t, "", sub).await.unwrap();
+    let mut range = reader.range(0, None).await.unwrap();
+    let mut got = Vec::new();
+    tokio::time::timeout(Duration::from_secs(30), range.read_to_end(&mut got))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(got, srt);
+    drop(range);
+    e.pause_idle(t).await.unwrap();
+    assert!(e.kept_for_tests(&s.info_hash).contains(&file));
+    until("the video is whole", || async {
+        complete_on_disk(s.leech_dir(), &s.info_hash, file)
+    })
+    .await;
+}
