@@ -7153,7 +7153,9 @@ async fn built_in_tracks(
                 };
                 let _ = url_cell.set(url.clone());
                 s.order.insert(url.clone(), (position + 1, rank));
-                if !s.snapshot.subtitles.iter().any(|known| known.url == url) {
+                // A file a download kept is listed once, as kept.
+                let known = |k: &SubtitleTrack| k.url == url || k.origin == key;
+                if !s.snapshot.subtitles.iter().any(known) {
                     s.snapshot.subtitles.push(built_in_track(url, key, found));
                 }
             }
@@ -7184,7 +7186,7 @@ fn built_in_track(url: String, origin: String, found: mq_turkcealtyazi::Track) -
 /// What the playing release says (`fit::Playing`), owned by the view and
 /// by a track's fetch.
 #[derive(Clone, Default)]
-struct OwnedPlaying {
+pub(crate) struct OwnedPlaying {
     group: Option<String>,
     source: mq_relparse::Quality,
     cut: Option<mq_relparse::Cut>,
@@ -7210,7 +7212,7 @@ impl OwnedPlaying {
     }
 
     /// The playing stream's: its release, and the disc its name says.
-    fn of_stream(stream: &ParsedStream) -> Self {
+    pub(crate) fn of_stream(stream: &ParsedStream) -> Self {
         Self {
             part: fit::part(stream_name(stream)),
             title_forced: forced_mark(stream_name(stream)),
@@ -7218,7 +7220,7 @@ impl OwnedPlaying {
         }
     }
 
-    fn get(&self) -> fit::Playing<'_> {
+    pub(crate) fn get(&self) -> fit::Playing<'_> {
         fit::Playing {
             group: self.group.as_deref(),
             source: self.source,
@@ -7438,7 +7440,7 @@ fn file_language(w: &mq_protocol::WireSubtitle) -> Option<String> {
 /// Short English words that are also language codes ("it" Italian, "is"
 /// Icelandic, "hi" Hindi and the hard-of-hearing mark): a title's last word,
 /// never a file's language.
-const ENGLISH_WORDS: &[&str] = &[
+pub(crate) const ENGLISH_WORDS: &[&str] = &[
     "an", "as", "be", "ha", "hi", "id", "is", "it", "la", "lo", "mi", "my", "ne", "no", "or", "so",
     "to",
 ];

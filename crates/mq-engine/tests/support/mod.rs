@@ -157,6 +157,14 @@ pub async fn swarm_pack(videos: &[(&str, usize)], piece_len: u32) -> Swarm {
     swarm_of(ip, &[ip], &[ip], piece_len, true, false, videos).await
 }
 
+/// A release on `127.0.0.1`: the `.nfo`, then each file as named, a `/` for
+/// a folder, in 256 KiB pieces; `movie` is the first.
+#[allow(dead_code)]
+pub async fn swarm_files(files: Vec<(&str, Vec<u8>)>) -> Swarm {
+    let ip = Ipv4Addr::LOCALHOST.into();
+    swarm_of(ip, &[ip], &[ip], 256 * 1024, true, false, files).await
+}
+
 /// The swarm on `127.0.0.1` with `movie` as the video file, named `name`.
 #[allow(dead_code)] // the server's MP4 tests use it
 pub async fn swarm_movie(name: &str, movie: Vec<u8>) -> Swarm {
@@ -187,6 +195,7 @@ async fn swarm_of(
     std::fs::create_dir_all(&src).unwrap();
     std::fs::write(src.join("a.nfo"), vec![b'n'; 37_000]).unwrap();
     for (name, bytes) in &videos {
+        std::fs::create_dir_all(src.join(name).parent().unwrap()).unwrap();
         std::fs::write(src.join(name), bytes).unwrap();
     }
     let spawner = mq_engine::librqbit::spawn_utils::BlockingSpawner::new(2);
@@ -206,6 +215,7 @@ async fn swarm_of(
     let data = seed_dir.path().join("engine").join(&info_hash);
     std::fs::create_dir_all(&data).unwrap();
     for f in std::iter::once("a.nfo").chain(videos.iter().map(|v| v.0)) {
+        std::fs::create_dir_all(data.join(f).parent().unwrap()).unwrap();
         std::fs::copy(src.join(f), data.join(f)).unwrap();
     }
     let mut videos = videos.into_iter().map(|v| v.1);

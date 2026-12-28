@@ -2976,6 +2976,8 @@ fn file_infos<B: AsRef<[u8]>>(info: &librqbit::ValidatedTorrentMetaV1Info<B>) ->
             path: fd
                 .filename
                 .iter_components()
+                // As on disk: an empty first part would read as the root.
+                .filter(|c| !c.is_empty())
                 .map(|c| librqbit::file_info::local_name(&c).into_owned())
                 .collect::<Vec<_>>()
                 .join("/"),

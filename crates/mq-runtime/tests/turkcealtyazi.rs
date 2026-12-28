@@ -788,3 +788,72 @@ async fn a_pick_before_the_frame_rate_moves_no_section() {
     let made: Vec<Option<f32>> = s.subtitles[..2].iter().map(|t| t.made_for_fps).collect();
     assert_eq!(made, [None, Some(23.976)]);
 }
+
+/// A download keeps the built-in source's Turkish files where Turkish is
+/// wanted, at most ten, under the identity a playback gives them.
+#[tokio::test]
+async fn a_download_keeps_the_built_in_turkish_files() {
+    use mq_runtime::downloads::{AddVideo, DownloadState, Link};
+    let (port, seen) = site(|_| None);
+    let core = core_at(port);
+    let video = video_origin(mkv_at_25_fps()).await;
+    let own = format!("{video}/manifest.json");
+    install(&core, &[built_in_row(), row(&own, "own", "stream", true)]);
+    core.set_prefs(&serde_json::json!({ "subtitleLanguages": ["tr"] }))
+        .unwrap();
+    core.set_free_bytes(100 << 30);
+    core.downloads().set_link(Link::default());
+    let streams = STREAM.replace("VIDEO", &format!("{video}/video.mkv"));
+    let episode = AddVideo {
+        video_id: s01e01().video_id,
+        season: Some(1),
+        episode: Some(1),
+        ..Default::default()
+    };
+    let ids = core
+        .downloads()
+        .add(
+            "p",
+            "series",
+            &s01e01().item_id,
+            vec![episode],
+            serde_json::json!({}),
+            Some(listed(&own, &streams)),
+        )
+        .unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let rows = core.downloads().board().get().rows;
+        let row = rows.iter().find(|r| r.id == ids[0]).unwrap();
+        if row.state == DownloadState::Done && row.subtitles == ["tr"] {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{row:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // Every file of the archive is the same text: one is kept, of the ten
+    // at most that are fetched.
+    let fetched = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.starts_with("POST /ind"))
+        .count();
+    assert!((1..=10).contains(&fetched), "{fetched}");
+
+    core.downloads().set_link(Link {
+        offline: true,
+        ..Link::default()
+    });
+    let view = PlaybackView::open(&core, listed(&own, &streams), s01e01());
+    let s = until(&view, "the kept track", |s| {
+        s.phase == PlaybackPhase::Ready && !s.subtitles.is_empty()
+    })
+    .await;
+    assert!(
+        s.subtitles
+            .iter()
+            .all(|t| t.source == NAME && t.language == "tr"),
+        "{s:?}"
+    );
+}
