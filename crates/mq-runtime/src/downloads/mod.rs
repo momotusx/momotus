@@ -2045,8 +2045,7 @@ impl Downloads {
             let Some(d) = me.upgrade() else { return };
             let done = match subtitles::keep(&d, &core, &row).await {
                 subtitles::Kept::Done(kept, asked) => {
-                    let mut written = false;
-                    d.update(&core, &row.id, |r| {
+                    let saved = d.update(&core, &row.id, |r| {
                         // Another version meanwhile, or begun again: these
                         // are not its tracks.
                         if r.version != row.version
@@ -2054,12 +2053,11 @@ impl Downloads {
                         {
                             return false;
                         }
-                        written = true;
                         r.subtitles_state = if kept.is_empty() { "none" } else { "done" }.into();
                         r.subtitles = serde_json::to_string(&kept).unwrap_or_else(|_| "[]".into());
                         true
                     });
-                    written && subtitles::record(&d, &row.id, &asked).await
+                    saved.is_some() && subtitles::record(&d, &row.id, &asked).await
                 }
                 subtitles::Kept::Later => false,
             };
@@ -2260,6 +2258,8 @@ impl Downloads {
         ) else {
             return;
         };
+        // A video fetched again asks for its own subtitles at once.
+        lock(&self.subtitle_waits).remove(&row.id);
         let cancel = CancellationToken::new();
         let (held, _) = watch::channel(row.bytes_done.max(0) as u64);
         running.insert(
