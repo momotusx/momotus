@@ -529,10 +529,17 @@ private func row(_ json: String) throws -> VersionRow {
     // A real empty state wins over a later failure.
     #expect(PlayerLayout.noPickState(empty("needsAccount"), failed: true)?.kind == "needsAccount")
     // Still asking with a pick not yet settled: wait on.
-    let json = try String(contentsOf: fixtures.appending(path: "shortcuts.json"), encoding: .utf8).replacingOccurrences(of: #""done": true"#, with: #""done": false"#)
+    let kept = try String(contentsOf: fixtures.appending(path: "shortcuts.json"), encoding: .utf8).replacingOccurrences(of: #""done": true"#, with: #""done": false"#)
+    let json = kept.replacingOccurrences(of: #""frozen": true"#, with: #""frozen": false"#)
     let asking = try JSONDecoder().decode(VersionsSnapshot.self, from: Data(json.utf8))
     #expect(!PickWait.ends(snapshot: asking, failed: false, settled: false))
     #expect(PickWait.ends(snapshot: asking, failed: false, settled: true))
+    // A pick the core froze (a download on this device) starts at once, as on the web and Android.
+    var frozen = try JSONDecoder().decode(VersionsSnapshot.self, from: Data(kept.utf8))
+    #expect(frozen.frozen && !frozen.done)
+    #expect(PickWait.ends(snapshot: frozen, failed: false, settled: false))
+    frozen.recommended = nil
+    #expect(!PickWait.ends(snapshot: frozen, failed: false, settled: false))
     // The wiring: Try again marks what landed before as stale and asks the view again; the wait loop reads
     // PickWait; back from the card's Settings the versions are asked again.
     let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Marquee")
