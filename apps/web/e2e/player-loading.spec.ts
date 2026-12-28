@@ -714,6 +714,8 @@ test("TV: the deck's words at contrast over the brightest backdrop", async ({ br
   for (const deck of [view(CREW, 0), view(RECEPTION, 1)]) {
     show(deck);
     await expect(page.locator(".dk-card")).toHaveCount(1);
+    // Measured once the head stands in its corner: the words' places are read before the shot, which ends every move.
+    await expect.poll(async () => { const b = await boxOf(page, ".ld-body"); return [b.left, b.top]; }).toEqual([80, 60]);
     const measures = [
       ...(await drawnContrast(page, ".dk", [".dk-eyebrow", ".dk-big", ".dk-body", ".dk-chip", ".dk-list span", ".dk-score b", ".dk-score span", ".dk-score small", ".dk-lines p"], [])),
       ...(await drawnContrast(page, ".ld-body", [".ld-cap span"], [])),
