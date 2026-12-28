@@ -448,6 +448,7 @@ async fn built_in(
         .iter()
         .filter(|k| k.addon_id == BUILT_IN_ID)
         .count();
+    let mut all = true;
     for (rank, found) in tracks.into_iter().enumerate() {
         if held >= BUILT_IN_TRACKS {
             break;
@@ -471,7 +472,13 @@ async fn built_in(
         }
         let bytes = match site.fetch(&found.row, want, &playing.get()).await {
             mq_turkcealtyazi::Fetched::File(bytes) => bytes,
-            mq_turkcealtyazi::Fetched::Fault { .. } => continue,
+            mq_turkcealtyazi::Fetched::Fault {
+                downloads_changed, ..
+            } => {
+                // The site's fault, not the file's: looked for again.
+                all &= !downloads_changed;
+                continue;
+            }
             // Blocked or gone: the next look takes the rest.
             mq_turkcealtyazi::Fetched::Problem(_) => return (true, false),
         };
@@ -488,7 +495,7 @@ async fn built_in(
         };
         held += usize::from(shelf.add(track, vtt).await);
     }
-    (true, true)
+    (true, all)
 }
 
 /// The torrent's own subtitle files not kept yet, each with its text, and
@@ -654,7 +661,13 @@ fn own_wire(hash: &str, path: &str, video_stem: &str) -> Option<WireSubtitle> {
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
         .collect();
-    let marked = |mark: &[&str]| words.iter().any(|w| mark.contains(&w.as_str()));
+    // A word of the video's own name ("Signs") marks nothing.
+    let title = video_stem.to_lowercase();
+    let marked = |mark: &[&str]| {
+        words
+            .iter()
+            .any(|w| mark.contains(&w.as_str()) && !names(&title, w))
+    };
     let word = words.iter().rev().find(|w| {
         !HARD_OF_HEARING.contains(&w.as_str()) && !PARTIAL.contains(&w.as_str()) && *w != "full"
     });
@@ -781,6 +794,8 @@ mod tests {
             of("Subs/Foreign.English.srt"),
             ("en".into(), false, true, None)
         );
+        let signs = own_wire("aa", "Subs/Signs.eng.srt", "Signs.2002.1080p").unwrap();
+        assert!(!signs.forced, "the film's name");
         // The film's own name says no language, "It" included.
         assert_eq!(
             of("Film.It.srt"),
