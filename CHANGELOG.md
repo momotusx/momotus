@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.19.1](https://github.com/momotusx/momotus/compare/v0.19.0...v0.19.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **apple:** start a downloaded film at once ([30d148e](https://github.com/momotusx/momotus/commit/30d148ed98c740832b89a002b4fd757a2c64f408))
+* **downloads:** keep every subtitle a download needs ([de42ed5](https://github.com/momotusx/momotus/commit/de42ed5d2bc69181f3c1525182e4feea5c7b8f44))
+* **downloads:** look for a new version's subtitles at once ([a5e657a](https://github.com/momotusx/momotus/commit/a5e657afdae54faba5793f7f70d97224745a0f3f))
+
 ## [0.19.0](https://github.com/momotusx/momotus/compare/v0.18.3...v0.19.0) (2026-12-27)
 
 
