@@ -518,10 +518,13 @@ test("Calendar: days in order, today's day first, an episode opens its season", 
   });
   const first = days.find((d) => d >= today);
   expect(first).toBeTruthy();
-  // The first day on or after today has focus and sits at the top.
+  // The first day on or after today has focus and sits at the top, or as high as the page's end lets it.
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest(".cal-day")?.getAttribute("data-day"))).toBe(first);
-  const top = await page.locator(`.cal-day[data-day="${first}"]`).evaluate((el) => el.getBoundingClientRect().top);
-  expect(top).toBeLessThan(400);
+  const place = await page.locator(`.cal-day[data-day="${first}"]`).evaluate((el) => {
+    const page = el.closest("[data-vscroll]")!;
+    return { top: el.getBoundingClientRect().top, left: page.scrollHeight - page.clientHeight - page.scrollTop };
+  });
+  if (place.left > 2) expect(place.top).toBeLessThan(400);
 
   // Every item reads series, episode and title.
   const card = page.locator(".cal-card:focus");
