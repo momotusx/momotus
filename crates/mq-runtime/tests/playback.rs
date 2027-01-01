@@ -852,6 +852,104 @@ async fn origins_that_ignore_range_still_count_as_alive() {
     assert_eq!(s.phase, PlaybackPhase::Ready, "{s:?}");
 }
 
+/// Serves `/<n>.mkv` as a file of `n` bytes, and `/whole/<n>.mkv` as one
+/// whose origin ignores ranges.
+async fn sized_origin() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let path = head.split(' ').nth(1).unwrap_or_default();
+                let size = path
+                    .trim_start_matches("/whole")
+                    .trim_matches('/')
+                    .trim_end_matches(".mkv");
+                let answer = if path.starts_with("/whole") {
+                    format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n")
+                } else {
+                    let last = size.parse::<u64>().unwrap_or(1) - 1;
+                    format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-{last}/{size}\r\nContent-Length: {size}\r\n"
+                    )
+                };
+                let answer =
+                    format!("{answer}Content-Type: video/mp4\r\nConnection: close\r\n\r\n");
+                let _ = socket.write_all(answer.as_bytes()).await;
+                let _ = socket.write_all(&[0u8; 32_000]).await;
+            });
+        }
+    });
+    base
+}
+
+/// A refused account or a file that is gone often answers with a small video
+/// that says so: that is no start, and the next source is tried.
+#[tokio::test]
+async fn a_notice_in_place_of_the_film_moves_on() {
+    let base = sized_origin().await;
+    let episode = PlayTarget {
+        kind: "series".into(),
+        season: Some(1),
+        episode: Some(2),
+        ..target()
+    };
+    for (notice, target) in [
+        ("20125.mkv", target()),
+        ("whole/20125.mkv", target()),
+        ("20125.mkv", episode),
+    ] {
+        let core = Core::temporary("p").unwrap();
+        let link = |path: &str| {
+            format!(
+                r#"{{"name":"Film","url":"{base}/{path}","behaviorHints":{{"videoSize":4000000000}}}}"#
+            )
+        };
+        let streams = format!(
+            r#"{{"streams":[{},{}]}}"#,
+            link(notice),
+            link("4000000000.mkv")
+        );
+        let view = PlaybackView::open(&core, setup(&core, &streams), target);
+        let s = settled(&view).await;
+        assert_eq!(s.phase, PlaybackPhase::Ready, "{s:?}");
+        let failed: Vec<_> = s.attempts.iter().map(|a| a.error.as_str()).collect();
+        let why = "The link sent a short notice, not the video";
+        assert_eq!(failed, [why], "{notice}");
+    }
+}
+
+/// What may be small: a file as small as it says, one of another size than
+/// listed but no notice's, and an episode whose row lists the pack's size.
+#[tokio::test]
+async fn a_small_file_that_is_the_video_plays() {
+    let base = sized_origin().await;
+    let row = |real: u64, row: &str| format!(r#"{{"url":"{base}/{real}.mkv",{row}}}"#);
+    let listed = |size: u64| format!(r#""name":"Film","behaviorHints":{{"videoSize":{size}}}"#);
+    let pack = r#""name":"Pack","title":"Show.S01.480p.WEB-DL.x264\n💾 2 GB""#;
+    let episode = PlayTarget {
+        kind: "series".into(),
+        season: Some(1),
+        episode: Some(2),
+        ..target()
+    };
+    for (stream, target) in [
+        (row(9_000_000, &listed(9_000_000)), target()),
+        (row(700_000_000, &listed(4_000_000_000)), target()),
+        (row(9_000_000, &listed(30_000_000)), target()),
+        (row(9_000_000, pack), episode),
+    ] {
+        let core = Core::temporary("p").unwrap();
+        let streams = format!(r#"{{"streams":[{stream}]}}"#);
+        let view = PlaybackView::open(&core, setup(&core, &streams), target);
+        let s = settled(&view).await;
+        assert_eq!(s.phase, PlaybackPhase::Ready, "{stream}: {s:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_late_fail_over_never_drops_the_next_source() {
     let base = origin().await;

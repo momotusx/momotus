@@ -4222,6 +4222,15 @@ async fn resolve_next(
                         }
                     };
                     match open {
+                        Ok(lease) if sent_a_notice(&stream, &target, &upstream, &lease) => {
+                            // "Try again" asks the store for another link.
+                            if let (Some(link), Some(resolver)) =
+                                (debrid_link(&stream, &upstream), core.debrid())
+                            {
+                                resolver.forget(&link);
+                            }
+                            Err(NOTICE.to_owned())
+                        }
                         Ok(lease) => shows_picture(&core, &stream, &lease, hvc1_only, &state)
                             .await
                             .map(|()| (upstream, filename, size, lease)),
@@ -4656,6 +4665,33 @@ async fn resolve_next(
             }
         }
     }
+}
+
+const NOTICE: &str = "The link sent a short notice, not the video";
+/// The notices measured are 15 to 31 KB; a larger file is never refused.
+const NOTICE_MAX: u64 = 16 * 1024 * 1024;
+
+/// Whether a link opened on a stand-in: an addon whose account was refused,
+/// or whose file is gone, redirects to a small video that says so, and it
+/// would count as a good start. Told by its length against the size the row
+/// lists, when that is the file's own and not a pack's.
+fn sent_a_notice(
+    stream: &ParsedStream,
+    target: &PlayTarget,
+    upstream: &Upstream,
+    lease: &Lease,
+) -> bool {
+    let episode = target.season.is_some() || target.episode.is_some();
+    let own = stream.size_is_file || stream.filename.is_some() || !episode;
+    let (Some(listed), true) = (stream.size_bytes.filter(|_| own), lease.format.is_none()) else {
+        return false;
+    };
+    if !matches!(upstream, Upstream::Http { .. }) {
+        return false;
+    }
+    lease
+        .size()
+        .is_some_and(|size| size < NOTICE_MAX && size < listed / 4)
 }
 
 /// On an engine that shows HEVC only from `hvc1` entries (Apple), a file
