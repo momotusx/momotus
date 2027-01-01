@@ -223,6 +223,19 @@ class PhoneHeroCarouselTest {
     }
 
     @Test
+    fun `a list that shrinks keeps the carousel up`() {
+        // Seen in 0.19.0: eight pages became two, and a page past the new end was still drawn.
+        val art = all.map { it.copy(tile = it.tile.copy(background = "https://images.example/${it.tile.id}.jpg")) }
+        show(art)
+        val update = CoreJson.encodeToString(HomeUpdate.serializer(), HomeUpdate.Header(HomeHeader(art.take(1))))
+        client.onMessage("""{"sub":7,"updates":[$update]}""")
+        waitFor("the list shrank to one page") {
+            compose.onAllNodesWithContentDescription("Page 1 of 3, Page One").fetchSemanticsNodes().isEmpty()
+        }
+        waitFor("still on the first page") { settledOn("Page One") }
+    }
+
+    @Test
     fun `a series page plays the core's episode, in the core's words`() {
         // The owner, 2026-10-26: Carrie showed Details alone.
         var played: Tile? = null

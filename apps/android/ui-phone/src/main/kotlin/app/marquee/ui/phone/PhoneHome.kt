@@ -451,7 +451,9 @@ private fun PhoneHeroCarousel(
                 onPlay,
                 artAlpha = { if (on) art else 1f },
                 under = if (on && trailer.loading) ({ TrailerSurface(trailers, Modifier.matchParentSize()) }) else null,
-                lag = { pager.getOffsetDistanceInPages(page) },
+                // Not getOffsetDistanceInPages: it throws for a page past the end, and a page of a longer list is
+                // still drawn for a frame after the list shrank.
+                lag = { page - pager.currentPage - pager.currentPageOffsetFraction },
             )
         }
         Row(
