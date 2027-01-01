@@ -89,7 +89,7 @@ impl StreamServer {
         filename: &str,
         deadline: Duration,
         plays: &[Format],
-    ) -> Result<Lease, String> {
+    ) -> Result<Lease, OpenError> {
         let _ = filename;
         let Upstream::Http {
             url,
@@ -98,13 +98,13 @@ impl StreamServer {
         } = upstream
         else {
             // Downloads are off on webOS: no file of this device plays.
-            return Err(FORMAT_NOT_HERE.into());
+            return Err(OpenError::format());
         };
         let http = upstream_http(&self.shared.http, addon_url.as_ref());
         let detect = detect(http, &url, headers, plays);
         let (source, format) = match mq_rt::timeout(deadline, detect).await {
             Ok(found) => found?,
-            Err(_) => return Err(SILENT.into()),
+            Err(_) => return Err(OpenError::silent()),
         };
         let token = new_token();
         let url = source.final_url.clone();
@@ -169,7 +169,7 @@ async fn detect(
     url: &str,
     headers: Vec<(String, String)>,
     plays: &[Format],
-) -> Result<(RangeSource, Option<Format>), String> {
+) -> Result<(RangeSource, Option<Format>), OpenError> {
     let source = RangeSource {
         http,
         final_url: url.to_owned(),
@@ -180,10 +180,11 @@ async fn detect(
         .http
         .get_prefix(url, 0, manifest::SNIFF as u64, &opts)
         .await
-        .map_err(|e| open_error(&e).words)?;
+        .map_err(|e| open_error(&e))?;
     let answer = &prefix.response;
     if !(200..300).contains(&answer.status) {
-        return Err(StatusCode::from_u16(answer.status).map_or(UNREACHABLE.to_owned(), refused));
+        return Err(StatusCode::from_u16(answer.status)
+            .map_or_else(|_| OpenError::unreachable("unreachable"), OpenError::status));
     }
     let content_type = header_text(&answer.headers);
     let final_url = answer.final_url.to_string();
@@ -201,10 +202,10 @@ async fn detect(
         (Sniffed::Dash, None | Some(Declared::Dash)) => Format::Dash,
         (Sniffed::File, None) => return Ok((source, None)),
         // Declared but not that format: never handed to the player raw.
-        _ => return Err(UNREADABLE_PLAYLIST.into()),
+        _ => return Err(OpenError::playlist()),
     };
     if !plays.contains(&format) {
-        return Err(FORMAT_NOT_HERE.into());
+        return Err(OpenError::format());
     }
     Ok((source, Some(format)))
 }

@@ -1055,12 +1055,13 @@ async fn a_move_past_no_picture_says_it_did_not_play_here() {
     );
 }
 
-/// Only a failure of the version's own moves on: the player's "decode"
-/// does; a network failure, the kinds the apps send for a fetch that
-/// failed or a busy decoder ("unreadable", "other") and a kind this core
-/// does not know do not, and none of them is kept.
+/// Any failure moves on, but only the version's own (the player's "decode")
+/// is said to be this device's: a network failure, the kinds the apps send
+/// for a fetch that failed or a busy decoder ("unreadable", "other") and a
+/// kind this core does not know say the version did not start, and none of
+/// them is kept.
 #[tokio::test]
-async fn only_a_failure_of_the_versions_own_moves_on() {
+async fn any_failure_moves_on_and_only_the_versions_own_is_kept() {
     let (core, _server, keys) = direct_rows(vec![
         (
             "Show.S01E01.1080p.WEB-DL.x264-ONE",
@@ -1083,11 +1084,15 @@ async fn only_a_failure_of_the_versions_own_moves_on() {
         let playback = play(&core, &view, &keys[0]);
         until("ready", || playback.snapshot().url.is_some()).await;
         playback.fail_over(None, Some(kind), None, "the player failed");
-        let failed = || playback.snapshot().phase == mq_runtime::PlaybackPhase::Failed;
-        until("the version to fail", failed).await;
+        let moved = || playback.snapshot().key.as_ref() == Some(&keys[1]);
+        until("the next version", moved).await;
         let s = playback.snapshot();
-        assert!(s.trying.is_none() && s.offer.is_none(), "{kind}");
         assert_eq!(s.attempts.len(), 1, "{kind}: words, never refused");
+        assert_eq!(
+            s.moved.as_deref(),
+            Some("Playing 720p WEB: the 1080p WEB did not start here"),
+            "{kind}"
+        );
     }
 
     let view = versions_for(&core, caps).await;
@@ -1098,6 +1103,10 @@ async fn only_a_failure_of_the_versions_own_moves_on() {
     until("the next version", moved).await;
     let s = playback.snapshot();
     assert_eq!(s.attempts.len(), 1, "the decode failure, then the next");
+    assert_eq!(
+        s.moved.as_deref(),
+        Some("Playing 720p WEB: the 1080p WEB did not play on this device")
+    );
 }
 
 /// Five direct versions: the pick from two sources of one release, a
@@ -1179,8 +1188,14 @@ async fn the_next_version_differs_in_what_did_not_play() {
         // Kept against the version's other source too: the same file.
         let pick = next.snapshot().recommended.unwrap().key;
         assert_ne!(pick, keys[1], "{kind}: the same file recommended");
-        playback.fail_over(None, Some("network"), None, "gone");
-        let failed = || playback.snapshot().phase == mq_runtime::PlaybackPhase::Failed;
+        // The versions left are tried too, before the card.
+        let failed = || {
+            let phase = playback.snapshot().phase;
+            if phase == mq_runtime::PlaybackPhase::Ready {
+                playback.fail_over(None, Some("network"), None, "gone");
+            }
+            phase == mq_runtime::PlaybackPhase::Failed
+        };
         until("the playback to fail", failed).await;
         assert_eq!(playback.snapshot().moved, None, "{kind}: none while failed");
         playback.retry();
@@ -1465,7 +1480,8 @@ async fn the_open_view_learns_its_playbacks_failure() {
 }
 
 /// Code review 2026-10-20 P2-2: a decode error after good playback is not
-/// the version's: it is not kept, and the playback does not move on.
+/// the version's: it is not kept. The playback goes on with the next
+/// version, as after any other failure.
 #[tokio::test]
 async fn a_decode_error_after_good_playback_is_not_kept() {
     let (core, _server, keys) = direct_rows(vec![
@@ -1488,9 +1504,12 @@ async fn a_decode_error_after_good_playback_is_not_kept() {
         playback.report_progress(at, 3_600_000, false);
     }
     playback.fail_over(None, Some("decode"), None, "decoder lost");
-    let failed = || playback.snapshot().phase == mq_runtime::PlaybackPhase::Failed;
-    until("the version to fail", failed).await;
-    assert!(playback.snapshot().trying.is_none(), "no move on");
+    let moved = || playback.snapshot().key.as_ref() == Some(&keys[1]);
+    until("the next version", moved).await;
+    assert_eq!(
+        playback.snapshot().moved.as_deref(),
+        Some("Playing 720p WEB: the 1080p WEB stopped loading here")
+    );
     drop((playback, view));
 
     let view = versions_for(&core, caps).await;
@@ -1572,10 +1591,9 @@ async fn relearn_ranks_with_a_speed_measured_since_the_view_opened() {
     assert_eq!(view.snapshot().recommended.unwrap().key, keys[1]);
 }
 
-/// plans/stream-ranking.md 4.5 and 4.6, torrents: the line is the higher of
-/// the last two p2p samples, so one slow torrent play (40 then 1 Mbit/s)
-/// leaves the pick where it is (that swarm is kept back by the failure
-/// memory, not the line); a second slow play moves it.
+/// Torrents: a sample is min(line, swarm), so the line is the highest of the
+/// kept five. Slow plays leave the pick where it is (such a swarm is kept back
+/// by the failure memory, not the line) until the fast sample has left them.
 #[cfg(feature = "torrent")]
 #[tokio::test]
 async fn relearn_after_one_slow_torrent_play_keeps_the_line() {
@@ -1620,9 +1638,11 @@ async fn relearn_after_one_slow_torrent_play_keeps_the_line() {
         view.snapshot().recommended.unwrap().key
     };
     assert_eq!(play_at(40), one, "40 Mbit/s measured");
-    assert_eq!(play_at(1), one, "40 then 1: the line is still 40");
-    // 1 and 1: the line is 1, the 1080p cannot keep up, the 720p pauses least.
-    assert_eq!(play_at(1), two, "a second slow play");
+    for slow in 1..=4 {
+        assert_eq!(play_at(1), one, "slow play {slow}: the 40 is still kept");
+    }
+    // The line is 1, the 1080p cannot keep up, the 720p pauses least.
+    assert_eq!(play_at(1), two, "the 40 has left the kept five");
 }
 
 /// Code review 2026-10-20 r2 P3-3: a torrent file that is not the version

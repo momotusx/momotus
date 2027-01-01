@@ -29,7 +29,7 @@ pub async fn open_lease(url: String, addon: String, hls: bool, subtitle: String)
         .await
     {
         Ok(lease) => lease,
-        Err(error) => return serde_json::json!({ "error": error }).to_string(),
+        Err(error) => return serde_json::json!({ "error": error.words }).to_string(),
     };
     let mut out = serde_json::json!({
         "url": lease.url,

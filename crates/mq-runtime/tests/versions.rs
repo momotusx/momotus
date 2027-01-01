@@ -758,3 +758,74 @@ async fn the_original_leads_a_dub_unless_the_user_chose() {
         "the user's choice"
     );
 }
+
+/// `count` torrents of one episode as an addon lists them, in order: hash
+/// `n` is `n` in hex, each listing `seeders(n)` seeders.
+fn listed_swarms(count: u32, seeders: impl Fn(u32) -> u32) -> &'static str {
+    let rows: Vec<String> = (0..count)
+        .map(|n| {
+            format!(
+                r#"{{"title":"Show.S01E01.1080p.WEB-DL.x264-G{n}\n👤 {} 💾 2.0 GB","infoHash":"{n:040x}","fileIdx":0}}"#,
+                seeders(n)
+            )
+        })
+        .collect();
+    Box::leak(format!(r#"{{"streams":[{}]}}"#, rows.join(",")).into_boxed_str())
+}
+
+fn show_params() -> VersionsParams {
+    let mut params = params();
+    params.video_id = "tt1:1:1".into();
+    params.target.title = "Show".into();
+    params
+}
+
+async fn until_done(view: &VersionsView) {
+    while !view.snapshot().done {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// A row past an addon's first 70 torrents is
+/// counted too, so a dead swarm listed with many seeders loses the pick.
+#[tokio::test]
+async fn a_swarm_past_the_first_70_is_counted() {
+    mq_relparse::warm_up();
+    let core = opens_torrents();
+    let body = listed_swarms(130, |n| if n == 120 { 91 } else { 20 });
+    let addon = stream_addon("torrents", Duration::ZERO, body).await;
+    core.library()
+        .set_addons("p", &[addon], &core.hlc())
+        .unwrap();
+    let mut counts: std::collections::HashMap<String, u32> =
+        (0..130).map(|n| (format!("{n:040x}"), 20)).collect();
+    counts.insert(format!("{:040x}", 120), 1);
+    core.set_live_seeders(counts);
+
+    let view = VersionsView::open(&core, show_params());
+    until_done(&view).await;
+    let best = view.snapshot().recommended.unwrap();
+    assert!(!best.release_name.contains("G120"), "{best:?}");
+    let pick = view.candidates(&best.key).remove(0);
+    assert_ne!(pick.seeders, Some(91), "a dead swarm was picked");
+}
+
+/// Only an answer's first packet is asked again
+/// when nothing answered; a tail packet of dead swarms never holds `done`.
+#[tokio::test]
+async fn only_the_first_packet_is_asked_again() {
+    mq_relparse::warm_up();
+    let core = opens_torrents();
+    let addon = stream_addon("torrents", Duration::ZERO, listed_swarms(140, |_| 20)).await;
+    core.library()
+        .set_addons("p", &[addon], &core.hlc())
+        .unwrap();
+    core.set_live_seeders((0..70).map(|n| (format!("{n:040x}"), 20)).collect());
+    core.delay_live_seeders(Duration::from_millis(500));
+
+    let begun = std::time::Instant::now();
+    let view = VersionsView::open(&core, show_params());
+    until_done(&view).await;
+    let took = begun.elapsed();
+    assert!(took < Duration::from_millis(1500), "held for {took:?}");
+}

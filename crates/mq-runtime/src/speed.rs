@@ -144,23 +144,25 @@ fn stored(lib: &Library, network: Network, kind: Kind, now_ms: u64) -> Stored {
     stored
 }
 
-/// The estimate for `kind` on `network`: the harmonic mean of its last 5
-/// samples from the last 30 days (one sample is itself, so the first
-/// replaces the prior: a measured line beats a guess), else the prior. The
-/// harmonic mean leans to the slow samples when they spread, a margin of
-/// its own, and barely moves on a steady line.
+/// The estimate for `kind` on `network` from its last 5 samples of the last
+/// 30 days, else the prior. HTTP and the small-swarm estimate take the
+/// harmonic mean: it leans to the slow samples when they spread, and barely
+/// moves on a steady line. The torrent line takes the highest.
 pub fn estimate(lib: &Library, network: Network, kind: Kind, now_ms: u64) -> Speed {
     let last = stored(lib, network, kind, now_ms).last;
     if last.is_empty() {
         return prior(kind);
     }
-    // A torrent sample is min(line, swarm): a slow swarm cannot drag the
-    // line down, so the higher of the last two counts, and a slower network
-    // of the same type shows after two plays (plans/stream-ranking.md 4.5).
+    // A torrent sample is min(line, swarm), so it is only a lower bound of
+    // the line. Under 3 samples, all below the prior, say nothing: one or two
+    // weak swarms are common.
     if kind == Kind::P2p {
-        let recent = &last[last.len().saturating_sub(2)..];
+        let best = last.iter().map(|(mbps, _)| *mbps).fold(0.0, f32::max);
+        if last.len() < 3 && best < prior(kind).mbps {
+            return prior(kind);
+        }
         return Speed {
-            mbps: recent.iter().map(|(mbps, _)| *mbps).fold(0.0, f32::max),
+            mbps: best,
             samples: last.len() as u32,
         };
     }
@@ -575,29 +577,32 @@ mod tests {
         assert!(!record(&lib, Network::Wifi, &small, 50, 0), "under 4 MiB");
     }
 
-    /// Research R2: a thin swarm measures itself, not the line. Its samples
-    /// (under the wanted seeders, or with none listed) go to the
-    /// small-swarm estimate, whose prior is 1.4 Mbit/s; the line's stays.
+    /// A torrent sample is min(line, swarm): the highest kept one is the
+    /// line, and one or two weak ones say nothing about it.
     #[test]
-    fn the_torrent_line_is_the_higher_of_the_last_two_samples() {
-        // plans/stream-ranking.md 4.5 and 6.3: a slow swarm cannot drag the
-        // line down; a slower network of the same type shows after two plays.
-        let run = |samples: &[u64]| {
+    fn the_torrent_line_is_the_highest_kept_sample_once_it_says_something() {
+        let run = |samples: &[f32]| {
             let lib = Library::temporary().unwrap();
             for mbps in samples {
-                assert!(record(
-                    &lib,
-                    Network::Wifi,
-                    &sample(Kind::P2p, *mbps, 10.0),
-                    50,
-                    0
-                ));
+                // 100 s, so 1.8 Mbit/s moves the 4 MiB a sample needs.
+                let one = Sample {
+                    bytes: (mbps * 100.0 / 8.0 * MB as f32) as u64,
+                    ..sample(Kind::P2p, 1, 100.0)
+                };
+                assert!(record(&lib, Network::Wifi, &one, 50, 0));
             }
-            estimate(&lib, Network::Wifi, Kind::P2p, 0).mbps
+            estimate(&lib, Network::Wifi, Kind::P2p, 0)
         };
-        assert!((run(&[4, 40, 40]) - 40.0).abs() < 0.05);
-        assert!((run(&[40, 4]) - 40.0).abs() < 0.05);
-        assert!((run(&[60, 5, 5]) - 5.0).abs() < 0.05);
+        let near = |samples: &[f32], want: f32| {
+            let got = run(samples);
+            assert!((got.mbps - want).abs() < 0.05, "{samples:?}: {got:?}");
+            assert_eq!(got.samples, samples.len() as u32);
+        };
+        assert_eq!(run(&[1.8, 1.9]), prior(Kind::P2p));
+        near(&[1.8, 1.9, 20.0], 20.0);
+        near(&[60.0, 5.0, 5.0], 60.0);
+        near(&[4.0, 4.0, 4.0], 4.0);
+        near(&[40.0, 4.0], 40.0);
         // HTTP keeps the harmonic mean: 40 and 4 give 7.3.
         let lib = Library::temporary().unwrap();
         for mbps in [40, 4] {
@@ -612,6 +617,9 @@ mod tests {
         assert!((estimate(&lib, Network::Wifi, Kind::Http, 0).mbps - 7.27).abs() < 0.05);
     }
 
+    /// Research R2: a thin swarm measures itself, not the line. Its samples
+    /// (under the wanted seeders, or with none listed) go to the
+    /// small-swarm estimate, whose prior is 1.4 Mbit/s; the line's stays.
     #[test]
     fn a_thin_swarm_measures_itself_not_the_line() {
         let lib = Library::temporary().unwrap();
