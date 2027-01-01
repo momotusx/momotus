@@ -60,7 +60,6 @@
   animation: fa-spin .9s linear infinite; }
 @keyframes fa-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .fa-acts .spin { animation: none; } }
-.fa-foot { margin-top: 36px; }
 
 /* TV: the card is the focus stop; it turns white and lifts, and its action
  * reads as a dark pill on it. */

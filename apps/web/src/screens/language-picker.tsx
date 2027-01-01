@@ -57,23 +57,6 @@ export const SpokenFlag = () => (
   </span>
 );
 
-/** What the core pre-chooses on the onboarding step: the first suggestion, or No subtitles. */
-export const preChosen = (reply: LanguageList): Pickable | null => {
-  const first = reply.suggested[0];
-  return reply.noneFirst || !first ? null : pickable(first);
-};
-
-/** The first answer for the onboarding step: the pre-chosen language and how many there are. With no
- * answer, No subtitles. */
-export async function firstChoice(): Promise<{ chosen: Pickable | null; total: number | null }> {
-  try {
-    const reply = await op<LanguageList>("languagePicker", { device: deviceLanguage() });
-    return { chosen: preChosen(reply), total: reply.results.length };
-  } catch {
-    return { chosen: null, total: null };
-  }
-}
-
 /** A text field that takes keys (the TV's query is read-only: the keys type into it). */
 const editable = (t: EventTarget | null) =>
   (t instanceof HTMLInputElement && !t.readOnly) || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable);
