@@ -5,3 +5,5 @@ import type { Hears } from "./page/transport";
 export const pageTransport: (hears: Hears) => Transport = () => {
   throw new Error("not a page build");
 };
+
+export const hostedFile: (url: string) => Promise<string | null> | null = () => null;

@@ -2,6 +2,7 @@
  * runs one Session for the page. */
 
 import init, * as core from "mq-page-core";
+import { blobFor, logoSwap, ORIGIN } from "./hosted";
 import { pageHost } from "./host";
 import { takeLock } from "./lock";
 import type { FromWorker, ToWorker } from "./protocol";
@@ -14,10 +15,6 @@ const scope = self as unknown as {
   mqHost: unknown;
   addEventListener(type: "unhandledrejection", listener: (e: { reason: unknown }) => void): void;
 };
-
-// Subtitle and logo URLs name this origin, which serves nothing yet: a port browsers block, so a request for one
-// fails at once and never asks for the local network.
-const ORIGIN = "http://0.0.0.0:1";
 
 function died(message: string) {
   scope.postMessage({ kind: "died", message: message.slice(0, 500) });
@@ -42,7 +39,12 @@ async function start(seed: string): Promise<void> {
     log: (level, line) => level <= 2 && console.warn(line),
   });
   await init();
-  core.onMessage((_, text) => scope.postMessage({ kind: "text", text }));
+  // In one chain: a message that waits for its logos keeps its place.
+  const logos = logoSwap((path) => blobFor(core.serve, path));
+  let out = Promise.resolve();
+  core.onMessage((_, text) => {
+    out = out.then(async () => scope.postMessage({ kind: "text", text: text && (await logos(text)) }));
+  });
   core.open(JSON.stringify({ dataDir: DATA, deviceSeed: seed, node: "browser", origin: ORIGIN, memoryOnly: !slots.length }));
 }
 
@@ -53,6 +55,9 @@ scope.onmessage = ({ data }) => {
   if (data.kind === "open") {
     ready = start(data.seed);
     ready.catch((e) => died(String((e as Error)?.stack ?? e)));
+  } else if (data.kind === "file") {
+    const answer = (url: string | null) => scope.postMessage({ kind: "file", id: data.id, url });
+    void ready.then(() => blobFor(core.serve, data.path)).then(answer, () => answer(null));
   } else {
     void ready.then(
       () => core.send(1, data.text),
