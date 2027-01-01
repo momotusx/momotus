@@ -1395,6 +1395,7 @@ impl StreamServer {
         Lease {
             url,
             format,
+            untried: false,
             token,
             playback,
             shared: self.shared.clone(),
@@ -1597,6 +1598,9 @@ pub struct Lease {
     pub url: String,
     /// `None` for a file.
     pub format: Option<Format>,
+    /// Nobody could read the link: a browser page's first read was blocked,
+    /// so it may be dead. Nothing lasting is kept of it until it plays.
+    pub untried: bool,
     token: String,
     playback: Arc<Playback>,
     shared: Arc<Shared>,

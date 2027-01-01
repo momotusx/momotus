@@ -820,9 +820,13 @@ struct State {
     zap_at: Option<u64>,
     zap_held: bool,
     zap_played_ms: u64,
-    /// What a held zap would have written: the stream it plays, and
-    /// Trakt's state, written and shown when the hold lifts.
+    /// The stream memory not written yet: a held zap's, written as its hold
+    /// lifts, or an untried link's (`Lease::untried`), written once it plays.
+    /// With it, a held zap's Trakt state, shown then.
     held_stream: Option<(ParsedStream, Option<(usize, u64)>)>,
+    /// Native servers read every link: this makes one untried.
+    #[cfg(test)]
+    untried_for_test: bool,
     trakt_kept: Option<crate::trakt::TraktPlayback>,
     last: Option<(u64, u64)>,
     saved_at: Option<Instant>,
@@ -1096,6 +1100,8 @@ impl State {
             zap_held: false,
             zap_played_ms: 0,
             held_stream: None,
+            #[cfg(test)]
+            untried_for_test: false,
             trakt_kept: None,
             source: 0,
             lookup: None,
@@ -2193,7 +2199,7 @@ impl PlaybackView {
         // A torrent that plays past the start keeps up again: written outside
         // the lock, once (plans/swarm-speed.md v2).
         let mut kept_up: Option<String> = None;
-        // A zap's stream memory, written outside the lock as its hold lifts.
+        // A held stream memory, written outside the lock.
         let mut released: Option<(ParsedStream, Option<(usize, u64)>)> = None;
         let due = {
             let mut s = lock(&self.state);
@@ -2204,6 +2210,10 @@ impl PlaybackView {
                 .filter(|&step| step > 0 && step <= PLAYED_STEP.as_millis() as u64);
             if let Some(step) = step {
                 s.played_ms += step;
+                // An untried link played: it is remembered now.
+                if !s.zap_held && s.snapshot.phase == PlaybackPhase::Ready {
+                    released = s.held_stream.take();
+                }
                 if s.zap_held {
                     s.zap_played_ms += step;
                     if s.zap_played_ms >= crate::zap::HOLD_MS {
@@ -4335,6 +4345,7 @@ async fn resolve_next(
                     })
                     .collect();
                 let delay = remembered_delay(&core, &target, &stream.key);
+                let untried = lease.untried;
                 let proven = {
                     let mut s = lock(&state);
                     if !adopt(&mut s, run, lease) {
@@ -4432,13 +4443,16 @@ async fn resolve_next(
                     Upstream::Torrent { file, .. } => size.map(|len| (*file, len)),
                     _ => None,
                 };
-                // A held zap keeps it for when its hold lifts (plans/zap.md 1.2).
+                // A held zap keeps it for when its hold lifts (plans/zap.md 1.2),
+                // an untried link for when it plays. Any other start drops what
+                // an earlier source left held.
                 let held = {
                     let mut s = lock(&state);
-                    if s.zap_held {
-                        s.held_stream = Some((stream.clone(), played));
-                    }
-                    s.zap_held
+                    #[cfg(test)]
+                    let untried = untried || s.untried_for_test;
+                    let held = s.zap_held || untried;
+                    s.held_stream = held.then(|| (stream.clone(), played));
+                    held
                 };
                 if !held {
                     remember_stream(&core, &target, &stream, played);
@@ -10853,6 +10867,91 @@ mod tests {
             "{:?}",
             s.snapshot.attempts
         );
+    }
+
+    /// A link nobody could read (`Lease::untried`, a browser page's blocked
+    /// first read) may be dead: the title keeps the stream that played before
+    /// until this one plays, and a zap still waits for its hold.
+    #[tokio::test]
+    async fn an_untried_link_is_remembered_only_once_it_plays() {
+        let core = Core::temporary("default").unwrap();
+        let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", origin.local_addr().unwrap());
+        mq_rt::spawn(async move {
+            while let Ok((mut socket, _)) = origin.accept().await {
+                let mut buf = [0u8; 4096];
+                let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut buf).await;
+                let _ = tokio::io::AsyncWriteExt::write_all(
+                    &mut socket,
+                    b"HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Range: bytes 0-0/10\r\nContent-Length: 1\r\nConnection: close\r\n\r\nM",
+                )
+                .await;
+            }
+        });
+        let target = PlayTarget {
+            kind: "movie".into(),
+            item_id: "tt1".into(),
+            video_id: "tt1".into(),
+            ..PlayTarget::default()
+        };
+        let link = |name: &str| {
+            let mut link = stream(&format!(
+                r#"{{"url":"{base}/{name}","behaviorHints":{{"filename":"{name}"}}}}"#
+            ));
+            link.addon_url = url::Url::parse("http://127.0.0.1:9/manifest.json").ok();
+            vec![link]
+        };
+        let kept = || stream_memory(&core, &target).unwrap_or_default()["release"].clone();
+        async fn ready(view: &PlaybackView) {
+            let started = mq_rt::Instant::now();
+            while view.snapshot().phase != PlaybackPhase::Ready {
+                assert!(started.elapsed().as_secs() < 60, "{:?}", view.snapshot());
+                mq_rt::sleep(Duration::from_millis(10)).await;
+            }
+            // The memory is written after the snapshot says ready.
+            mq_rt::sleep(Duration::from_millis(100)).await;
+        }
+        let untried = |view: PlaybackView| {
+            lock(&view.state).untried_for_test = true;
+            view
+        };
+
+        let view = PlaybackView::open(&core, link("good.mp4"), target.clone());
+        ready(&view).await;
+        assert_eq!(kept(), "good.mp4");
+        drop(view);
+
+        let view = untried(PlaybackView::open(&core, link("dead.mp4"), target.clone()));
+        ready(&view).await;
+        // Where it starts is not play.
+        view.report_progress(60_000, 3_600_000, false);
+        view.report_progress(60_000, 3_600_000, false);
+        drop(view);
+        assert_eq!(kept(), "good.mp4");
+
+        let view = untried(PlaybackView::open(&core, link("new.mp4"), target.clone()));
+        ready(&view).await;
+        view.report_progress(0, 3_600_000, false);
+        view.report_progress(5_000, 3_600_000, false);
+        assert_eq!(kept(), "new.mp4");
+        drop(view);
+
+        let view = untried(PlaybackView::open_zap_at(
+            &core,
+            link("zap.mp4"),
+            target.clone(),
+            600_000,
+        ));
+        ready(&view).await;
+        let mut at = 600_000;
+        view.report_progress(at, 3_600_000, false);
+        while at + 5_000 < 600_000 + crate::zap::HOLD_MS {
+            at += 5_000;
+            view.report_progress(at, 3_600_000, false);
+        }
+        assert_eq!(kept(), "new.mp4");
+        view.report_progress(at + 5_000, 3_600_000, false);
+        assert_eq!(kept(), "zap.mp4");
     }
 
     /// Review 2026-10-23 P2-2, in any build: a link opening slowly gets

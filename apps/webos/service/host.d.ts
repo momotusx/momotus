@@ -63,7 +63,10 @@ export interface HostResponse {
   truncated?: boolean;
   /** Only from a host that follows redirects itself (apps/web/src/core/page): where it ended. */
   finalUrl?: string;
-  error?: 'timeout' | 'refused' | 'dns' | 'tls' | 'reset' | 'cap' | 'aborted';
+  /** `blocked`: only from a browser page (apps/web/src/core/page), whose `fetch` was rejected: refused by CORS or
+   * the host is down, it cannot tell which. Where it redirected cannot be seen either: for a redirect to a private
+   * address the browser's own local-network rules are the only guard. The service's host never sends it. */
+  error?: 'timeout' | 'refused' | 'dns' | 'tls' | 'reset' | 'cap' | 'aborted' | 'blocked';
 }
 
 /** Exports of the core module (`mq_wasm`, 3.5). */

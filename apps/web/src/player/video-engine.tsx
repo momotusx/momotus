@@ -6,13 +6,14 @@
  * On LG webOS with the wasm core the element gets the CDN's own URL (no
  * `crossorigin`: a CDN sends no CORS headers); with the native core it gets the
  * loopback URLs, as in a browser. The TV plays HLS itself; that build leaves
- * hls.js out. */
+ * hls.js out. The page build gets the source's own URL like LG. */
 
 import type Hls from "hls.js";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { attachSound } from "../audio/web-audio";
 import { earlyFailure, hlsFailure, mediaFailure, pendingStart } from "../lib/failover";
-import { isWebOS, wasmCore } from "../lib/webos";
+import { videoCrossOrigin } from "../lib/page";
+import { isWebOS } from "../lib/webos";
 import { startAudio } from "../lib/words";
 import type { Engine, EngineEvents, Track } from "./engine";
 import { needsHlsJs } from "./hls";
@@ -139,7 +140,7 @@ export function createVideoEngine(events: EngineEvents): Engine {
       classList={{ on: started() }}
       playsinline
       preload="auto"
-      crossorigin={wasmCore() ? undefined : "anonymous"}
+      crossorigin={videoCrossOrigin()}
       onPlay={() => {
         setPaused(false);
         events.onPlay();

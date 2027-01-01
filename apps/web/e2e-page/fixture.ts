@@ -1,6 +1,6 @@
 /** The network of the page walk: a made-up Cinemeta and empty default addons, answered here. No test needs the
  * internet. */
-import type { BrowserContext, Route } from "@playwright/test";
+import type { BrowserContext, Page, Route } from "@playwright/test";
 
 export const FILM = { id: "tt0063350", name: "Night of the Living Dead" };
 
@@ -9,19 +9,38 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQ
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify(body) });
 
-function answer(route: Route) {
+/** A made-up public name the browsers resolve to this machine (playwright.page.config.ts): a private address is
+ * refused by the core's rules on purpose. */
+export const FILM_HOST = "films.example.net";
+
+/** The first run, up to Home. */
+export async function firstRun(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Get started" }).or(page.getByRole("link", { name: "Get started" })).first().click();
+  await page.getByRole("textbox").first().fill("Ada");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Start watching" }).click();
+}
+
+function answer(route: Route, streams: string[]) {
   const url = new URL(route.request().url());
   if (route.request().resourceType() === "image") return route.fulfill({ contentType: "image/png", body: PIXEL });
   const cinemeta = url.hostname === "v3-cinemeta.strem.io";
   if (url.pathname.endsWith("/manifest.json")) {
     const catalogs = cinemeta ? [{ type: "movie", id: "top", name: "Popular" }] : [];
-    const resources = cinemeta ? ["catalog", "meta"] : [];
+    const resources = cinemeta ? ["catalog", "meta", ...(streams.length ? ["stream"] : [])] : [];
     return json(route, { id: `fixture.${url.hostname}`, version: "1.0.0", name: cinemeta ? "Cinemeta" : url.hostname, description: "fixture", types: ["movie"], idPrefixes: ["tt"], resources, catalogs });
   }
   if (cinemeta && url.pathname.startsWith("/catalog/movie/top")) return json(route, { metas: url.pathname.includes("skip=") ? [] : [meta] });
   if (cinemeta && url.pathname === `/meta/movie/${FILM.id}.json`) return json(route, { meta });
+  if (cinemeta && url.pathname === `/stream/movie/${FILM.id}.json`) return json(route, { streams: streams.map((s, i) => ({ url: s, name: "Fixture", title: "1080p" })) });
   return json(route, { error: "not in the fixture" }, 404);
 }
 
-/** Every request off this machine is answered by the fixture. */
-export const serveNetwork = (context: BrowserContext) => context.route((u) => u.hostname !== "127.0.0.1" && u.protocol !== "blob:" && u.protocol !== "data:", answer);
+/** Every request off this machine is answered by the fixture, but the film host's, which a local server answers.
+ * `streams` are the links the fixture addon offers for the film. */
+export const serveNetwork = (context: BrowserContext, streams: string[] = []) =>
+  context.route(
+    (u) => u.hostname !== "127.0.0.1" && u.hostname !== FILM_HOST && u.protocol !== "blob:" && u.protocol !== "data:",
+    (route) => answer(route, streams),
+  );

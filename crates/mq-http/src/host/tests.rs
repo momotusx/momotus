@@ -425,6 +425,29 @@ async fn statuses_failures_and_prefixes() {
     );
 }
 
+/// A browser page's host only: its `fetch` was rejected, by CORS or by a host
+/// that is down. A network failure like any other, told apart for `detect`.
+#[tokio::test]
+async fn a_blocked_answer_is_a_network_failure_that_says_so() {
+    host(&[("a.example", &[PUBLIC_A])], |r| match url_of(r) {
+        "https://a.example/blocked" => json!({"error": "blocked"}),
+        _ => json!({"error": "reset"}),
+    });
+    let opts = RequestOptions::default();
+    let http = client();
+    let err = http
+        .get_prefix("https://a.example/blocked", 0, 16, &opts)
+        .await
+        .unwrap_err();
+    assert!(err.blocked(), "{err:?}");
+    assert_eq!((err.kind(), err.reach()), ("network", "unreachable"));
+    let err = http
+        .get_prefix("https://a.example/down", 0, 16, &opts)
+        .await
+        .unwrap_err();
+    assert!(!err.blocked(), "{err:?}");
+}
+
 #[tokio::test]
 async fn a_host_that_followed_the_redirects_says_where_it_ended() {
     host(

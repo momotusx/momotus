@@ -263,6 +263,7 @@ fn host_error(kind: &str, opts: &RequestOptions) -> HttpError {
         "dns" => HttpError::Network("dns error: the name did not resolve".into()),
         "refused" => HttpError::Network("connection refused".into()),
         "tls" => HttpError::Network("tls: the server's certificate was refused".into()),
+        "blocked" => HttpError::Network(crate::BLOCKED.into()),
         _ => HttpError::Network("connection reset".into()),
     }
 }

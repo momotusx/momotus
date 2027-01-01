@@ -1,5 +1,6 @@
 /** The device's own Sound choices (plans/audio-leveling.md 2): never synced, read when a film starts. */
 import type { Leveling, Speakers } from "../audio/leveler";
+import { coreInPage } from "./page";
 import { isWebOS } from "./webos";
 
 const SPEAKERS = "mq.soundSpeakers";
@@ -39,10 +40,11 @@ export function setLeveling(value: Leveling) {
 /**
  * Whether this browser can apply the choices. Needs an audio worklet; Safari plays HLS natively and its media elements
  * fall silent through Web Audio (WebKit bug 180696); a webOS TV's hardware pipeline is unproven (plans/audio-leveling.md
- * 1.3). Where it cannot, Settings does not show the rows.
+ * 1.3); the page build's element reads the host without CORS, so Web Audio would hear silence. Where it cannot,
+ * Settings does not show the rows.
  */
 export function soundSupported(ua = typeof navigator === "undefined" ? "" : navigator.userAgent, webos = isWebOS()): boolean {
-  if (webos) return false;
+  if (webos || coreInPage()) return false;
   const safari = /Safari\//.test(ua) && !/Chrome\/|Chromium\/|Android|CriOS|FxiOS|Edg\//.test(ua);
   return !safari && typeof AudioWorkletNode === "function";
 }
