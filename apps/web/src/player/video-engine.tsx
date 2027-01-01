@@ -11,6 +11,7 @@
 import type Hls from "hls.js";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { attachSound } from "../audio/web-audio";
+import { hostedFile } from "../core/page-transport";
 import { earlyFailure, hlsFailure, mediaFailure, pendingStart } from "../lib/failover";
 import { videoCrossOrigin } from "../lib/page";
 import { isWebOS } from "../lib/webos";
@@ -44,6 +45,17 @@ export function createVideoEngine(events: EngineEvents): Engine {
   const [subtitle, setSubtitle] = createSignal<{ url: string; lang: string } | null>(null);
   const [second, setSecond] = createSignal<{ url: string; lang: string } | null>(null);
   const lines: Record<1 | 2, HTMLTrackElement | undefined> = { 1: undefined, 2: undefined };
+  // The page build loads a line from a `blob:` address of its own: dropped with its line, and with the player.
+  const blobs: Record<1 | 2, string | null> = { 1: null, 2: null };
+  const askedFor: Record<1 | 2, number> = { 1: 0, 2: 0 };
+  const dropBlob = (line: 1 | 2) => {
+    const url = blobs[line];
+    blobs[line] = null;
+    if (url) URL.revokeObjectURL(url);
+  };
+  onCleanup(() => {
+    for (const line of [1, 2] as const) (askedFor[line]++, dropBlob(line));
+  });
   // Audio tracks where the browser lists them (Safari; Chromium only behind a
   // flag); subtitles are the core's WebVTT list, kept by the player.
   const [tracks, setTracks] = createSignal<Track[]>([]);
@@ -259,10 +271,24 @@ export function createVideoEngine(events: EngineEvents): Engine {
       video.volume = Math.min(1, Math.max(0, percent / 100));
     },
     setSubtitle(sub, line = 1) {
-      if (line === 1) setSubtitle(sub);
-      else setSecond(sub);
-      if (!sub) lines[line] = undefined;
-      else hide(line);
+      const asked = ++askedFor[line];
+      const put = (t: { url: string; lang: string } | null) => {
+        if (line === 1) setSubtitle(t);
+        else setSecond(t);
+        if (!t) lines[line] = undefined;
+        else hide(line);
+      };
+      const hosted = sub && hostedFile(sub.url);
+      // A `<track>` with no address is an error: the old line goes, the new one comes with its file.
+      put(hosted ? null : sub);
+      dropBlob(line);
+      if (!sub || !hosted) return;
+      void hosted.then((url) => {
+        if (asked !== askedFor[line]) return void (url && URL.revokeObjectURL(url));
+        if (!url) return events.onSubtitleError(sub.lang, line);
+        blobs[line] = url;
+        put({ url, lang: sub.lang });
+      });
     },
     setSubtitleDelay(sec, line = 1, ratio = 1) {
       delays[line] = sec;

@@ -16,7 +16,7 @@ export function page(config: UserConfig): UserConfig {
     resolve: {
       alias: [
         { find: "mq-page-core", replacement: GLUE },
-        { find: "./page-transport", replacement: join(ROOT, "src/core/page/transport.ts") },
+        { find: /^\.{1,2}(\/core)?\/page-transport$/, replacement: join(ROOT, "src/core/page/transport.ts") },
       ],
     },
     plugins: [...(config.plugins ?? []), spaFallback()],

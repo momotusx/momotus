@@ -2,6 +2,7 @@
  * shell has painted; what is sent before then waits in order. */
 
 import type { Transport } from "../bridge";
+import { ORIGIN } from "./hosted";
 import type { FromWorker, ToWorker } from "./protocol";
 
 export interface CoreWorker {
@@ -44,15 +45,33 @@ export interface Hears {
   memoryOnly(): void;
 }
 
+let askFile: (path: string) => Promise<string | null> = async () => null;
+
+/** For a file the core hands out itself, the `blob:` address to load in its place (the caller revokes it); `null`
+ * for any other address, which loads as it is. */
+export function hostedFile(url: string): Promise<string | null> | null {
+  return url.startsWith(`${ORIGIN}/`) ? askFile(url.slice(ORIGIN.length)) : null;
+}
+
 export function pageTransport(hears: Hears, start: () => CoreWorker = spawn, later: (run: () => void) => void = afterPaint, seed = deviceSeed): Transport {
   let worker: CoreWorker | null = null;
   let closed = false;
   const waiting: string[] = [];
   let receive: (text: string) => void = () => {};
   const closers: (() => void)[] = [];
+  const files = new Map<number, (url: string | null) => void>();
+  let asked = 0;
+  askFile = (path) =>
+    new Promise((ok) => {
+      if (closed || !worker) return ok(null);
+      files.set(++asked, ok);
+      worker.postMessage({ kind: "file", id: asked, path });
+    });
   const close = () => {
     if (closed) return;
     closed = true;
+    for (const ok of files.values()) ok(null);
+    files.clear();
     waiting.length = 0;
     worker?.terminate();
     for (const c of closers) c();
@@ -68,6 +87,7 @@ export function pageTransport(hears: Hears, start: () => CoreWorker = spawn, lat
     worker.onmessage = ({ data }) => {
       if (data.kind === "elsewhere" || data.kind === "free" || data.kind === "memoryOnly") hears[data.kind]();
       else if (data.kind === "text" && data.text !== null) receive(data.text);
+      else if (data.kind === "file") (files.get(data.id)?.(data.url), files.delete(data.id));
       else {
         if (data.kind === "died") console.error(data.message);
         close();

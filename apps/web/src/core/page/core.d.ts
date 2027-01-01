@@ -2,6 +2,7 @@
 declare module "mq-page-core" {
   export default function init(): Promise<unknown>;
   export function open(config: string): string;
+  export function serve(path: string): Promise<unknown>;
   export function send(socket: number, json: string): void;
   export function onMessage(callback: (socket: number, json: string | null) => void): void;
   export function fire(id: number): void;
