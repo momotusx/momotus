@@ -5,8 +5,9 @@ import type { DefaultAddonInfo } from "../core/generated/DefaultAddonInfo";
 import { firstRunWords } from "./first-run";
 import { coreInPage } from "./page";
 
-/** The defaults' switches that start off in this build. */
-export const offHere = (addons: DefaultAddonInfo[]): Set<string> => new Set(coreInPage() ? addons.filter((a) => a.group === "streams").map((a) => a.key) : []);
+/** The defaults' switches that start off in this build: besides the stream addons the subtitle site whose pages the
+ * core reads, which no page may, so each film would say a source did not answer. */
+export const offHere = (addons: DefaultAddonInfo[]): Set<string> => new Set(coreInPage() ? addons.filter((a) => a.group === "streams" || a.key === "turkcealtyazi").map((a) => a.key) : []);
 
 /** What first run's setup says is on. */
 export const sourcesOn = (): string => (coreInPage() ? "Films free to watch are on." : firstRunWords.sourcesOn);
