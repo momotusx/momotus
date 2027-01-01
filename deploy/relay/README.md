@@ -25,6 +25,8 @@ ssh "$MQ_RELAY_SSH" 'sudo useradd --system --no-create-home --shell /usr/sbin/no
 ssh "$MQ_RELAY_SSH" 'sudo python3 -I - create' < deploy/relay/identity.py
 # The owner, in his own terminal, copies the key into his password manager:
 #   ssh <server> sudo cat /etc/momotus/identity.json
+# The SES key file of email sign-in, which momotus.env's --mail reads (plans/accounts-email.md):
+ssh "$MQ_RELAY_SSH" 'sudo install -m 0600 /dev/stdin /etc/momotus/ses.json' < <the key file>
 # Then the relay itself (also installs and enables the units and the backup timer):
 MQ_RELAY_SSH=... deploy/relay/deploy.sh
 ```
@@ -94,7 +96,7 @@ The owner's console values go into `.env.accounts.local` at the repository root 
 ```sh
 ssh "$MQ_RELAY_SSH" 'sudo python3 -I /opt/momotus/identity.py merge' < .env.accounts.local
 ssh "$MQ_RELAY_SSH" 'sudo systemctl restart momotus-relay'
-curl -s https://momotus.normalisdead.mom/v1/relay   # providers: ["google","facebook"]
+curl -s https://momotus.normalisdead.mom/v1/relay   # providers: ["google","facebook","email"]
 ```
 
 `merge` keeps the key (it refuses a file without one), keeps the old file as `identity.json.prev`, and prints the key's fingerprint, which must not change.
@@ -172,7 +174,7 @@ Momotus's instance below; another one has its own `<NAME>` in every path and uni
    ```ini
    [Service]
    ExecStart=
-   ExecStart=/opt/momotus/bin/mq-sync-server --db /var/lib/momotus/relay.sqlite --listen 127.0.0.1:8787 --trust-proxy --public-host momotus.normalisdead.mom --identity %d/identity.json --new-generation
+   ExecStart=/opt/momotus/bin/mq-sync-server --db /var/lib/momotus/relay.sqlite --listen 127.0.0.1:8787 --trust-proxy --public-host momotus.normalisdead.mom --identity %d/identity.json --mail %d/ses.json --reports /var/lib/momotus/reports.sqlite --deck /var/lib/momotus/deck.sqlite $RELAY_FLAGS --new-generation
    ```
 
    `sudo systemctl daemon-reload && sudo systemctl start momotus-relay`; `/v1/relay` shows a new `generation`.

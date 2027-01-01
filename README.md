@@ -29,7 +29,7 @@
   <tr>
     <td align="center" width="200"><a href="#build-from-source"><picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/tile-ios-light.svg"><img src="docs/readme/tile-ios-dark.svg" alt="" width="44"></picture></a><br><b>iPhone and iPad</b><br><sub><a href="#build-from-source">Build with Xcode</a></sub></td>
     <td align="center" width="200"><a href="#build-from-source"><picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/tile-tvos-light.svg"><img src="docs/readme/tile-tvos-dark.svg" alt="" width="44"></picture></a><br><b>Apple TV</b><br><sub><a href="#build-from-source">Build with Xcode</a></sub></td>
-    <td align="center" width="200"><a href="#build-from-source"><picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/tile-pc-light.svg"><img src="docs/readme/tile-pc-dark.svg" alt="" width="44"></picture></a><br><b>PC</b><br><sub><a href="#build-from-source">Run in a browser</a></sub></td>
+    <td align="center" width="200"><a href="https://github.com/momotusx/momotus/releases"><picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/tile-pc-light.svg"><img src="docs/readme/tile-pc-dark.svg" alt="" width="44"></picture></a><br><b>PC</b><br><sub><a href="https://github.com/momotusx/momotus/releases">Windows installer</a> or <a href="#build-from-source">in a browser</a></sub></td>
   </tr>
 </table>
 </div>
@@ -85,6 +85,8 @@
 ## Install
 
 **Android, Android TV and Fire TV.** Download the APK from the newest release on the [Releases](https://github.com/momotusx/momotus/releases) page, open it on the device and allow installs from that source. `momotus-android-arm64-phone.apk` is for phones, tablets and 64-bit TVs; `momotus-android-armv7-firetv.apk` is for 32-bit devices such as Fire TV sticks.
+
+**Windows.** Download `momotus-windows-x64-<version>-setup.exe` from the newest release on the [Releases](https://github.com/momotusx/momotus/releases) page and run it; it needs no administrator. The installer is not signed, so Windows may warn first: choose More info, then Run anyway. New versions install themselves when you close the app.
 
 **LG TV (webOS).** Download `momotus-webos-<version>.ipk` from the newest release on the [Releases](https://github.com/momotusx/momotus/releases) page. Turn on Developer Mode on the TV with LG's Developer Mode app (it needs an LG developer account), then install the IPK with the [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) app, or with LG's command line tools: `ares-setup-device` once, then `ares-install momotus-webos-<version>.ipk`. webOS 6 (2021 models) and newer are expected to work; it has not been tested on a TV yet. Developer Mode lapses after 1000 hours unless renewed in its app, and the TV then removes the app.
 

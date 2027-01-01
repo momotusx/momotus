@@ -10,7 +10,7 @@ The marks the title page's ratings row shows beside each number (plans/title-pag
 | `google.svg` | Google's standard four-colour "G" | the G the Google Identity Services button draws (accounts.google.com/gsi), as developers.google.com/identity/branding-guidelines requires it unchanged; read 2026-11-04 |
 | `facebook.svg` | Facebook's "f" in its circle, the Login button's #1877F2 | the Facebook Login button's mark (developers.facebook.com/docs/facebook-login, Login button); the same artwork as design/exploration/v3/src/kit.ts |
 
-Where they live: web `apps/web/src/components/marks.ts`, Android `design/Marks.kt` (vectors from these paths), Apple `Marks.xcassets` (the sign-in marks on web and Apple only, where the desktop sign-in draws them). Apple's asset catalog renderer reads presentation attributes only, so its copies have TMDB's class fill written inline and IMDb's 100% rect in user units: the same artwork.
+Where they live: web `apps/web/src/components/marks.ts`, Android `apps/android/design/src/main/kotlin/app/marquee/design/Marks.kt` (vectors from these paths), Apple `Marks.xcassets` (the sign-in marks on web and Apple only, where the desktop sign-in draws them). Apple's asset catalog renderer reads presentation attributes only, so its copies have TMDB's class fill written inline and IMDb's 100% rect in user units: the same artwork.
 
 Sign-in buttons (desktop, plans/owner-picks.md 2026-11-04): Google's dark theme, fill #131314, a 1 px #8E918F stroke inside, #E3E3E3 title, the G on a white circle; Facebook's #1877F2 fill with the white mark and title.
 

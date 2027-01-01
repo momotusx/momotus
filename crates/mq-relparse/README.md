@@ -147,8 +147,7 @@ backtracker scratch buffer per thread.
 
 ## Known gaps
 
-* `Resolution` has no 240p or 360p step, those parse as `Unknown`; odd heights such as 800p
-  round to the nearest step.
+* Odd heights such as 800p round to the nearest step.
 * Latino Spanish and Spanish both come out as `es`; Chinese variants are all `zh`.
 * Not exposed although PTT computes them (they still shape the title): date, site, network,
   region, extras, edition (only `extended` is exposed), unrated, volumes, episode code, scene,
