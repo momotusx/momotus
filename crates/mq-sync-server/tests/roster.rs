@@ -6,7 +6,7 @@ use mq_http::{ClientConfig, HttpClient, HttpError, RequestOptions};
 use mq_library::hlc::{HlcClock, now_ms};
 use mq_library::{Library, ProgressRow};
 use mq_sync::pair::{approve_pairing, cancel_pairing, make_kit, start_pairing};
-use mq_sync::roster::{Entry, Hex, MemberSecret, Roster, Sponsor, TokenRequest};
+use mq_sync::roster::{Entry, Hex, Kind, MemberSecret, Roster, Sponsor, TokenRequest};
 use mq_sync::wire::{AppendRequest, PushRequest, ReplayRequest, TokenGrant};
 use mq_sync::{SyncConfig, SyncError, SyncReport, sync_once};
 use mq_sync_server::{Config, router};
@@ -2141,4 +2141,62 @@ async fn the_journal_keeps_recording_after_a_deletion() {
         entry.starts_with("{\"account\":\"") && entry.contains(",\"entry\":{\"body\":\""),
         "{entry}"
     );
+}
+
+/// One account may store only so much roster, by either route; what it holds
+/// already still replays.
+#[tokio::test]
+async fn an_account_stores_only_so_much_roster() {
+    let relay = Relay::new().await;
+    let phone = Device::first(&relay).await;
+    let me = phone.record.secret();
+    let account = relay.entries()[0].parse().unwrap().account;
+    let (first, _) = (prefix(&relay, 1).revoke(&me, &phone.record.keys, vec![], 1)).unwrap();
+    let mut body = first.parse().unwrap();
+    let mut entries = relay.entries();
+    for _ in 0..30 {
+        if let Kind::Revoke(r) = &mut body.kind {
+            r.prev_blob = vec![7; 46_000];
+        }
+        let entry = Entry::sign(&me, &body);
+        body.seq += 1;
+        body.prev = entry.hash();
+        if let Kind::Revoke(r) = &mut body.kind {
+            r.new_epoch += 1;
+        }
+        entries.push(entry);
+    }
+    let replay = async |entries: &[Entry]| {
+        let request = ReplayRequest {
+            account,
+            entries: entries.to_vec(),
+        };
+        let url = format!("{}/v1/roster/replay", relay.url);
+        http().post_json(&url, &request, &token("")).await
+    };
+    let full = |refused: Option<HttpError>| {
+        assert!(
+            matches!(refused, Some(HttpError::Status { status: 413, .. })),
+            "{refused:?}"
+        );
+    };
+    full(replay(&entries).await.err());
+    assert_eq!(relay.rows(), 1, "nothing of a refused batch stays");
+    replay(&entries[..16]).await.unwrap();
+    replay(&entries[..16]).await.unwrap();
+    full(replay(&entries[16..]).await.err());
+    replay(&entries[16..17]).await.unwrap();
+    for entry in &entries[17..] {
+        let request = AppendRequest {
+            entry: entry.clone(),
+        };
+        let url = format!("{}/v1/roster", relay.url);
+        let with = token(&phone.record.device_token);
+        if let Err(refused) = http().post_json(&url, &request, &with).await {
+            full(Some(refused));
+            assert!((17..19).contains(&relay.rows()), "{}", relay.rows());
+            return;
+        }
+    }
+    panic!("the whole history was stored");
 }

@@ -70,6 +70,9 @@ const MAX_REQUEST: usize = 8 * 1024 * 1024;
 /// Raw bytes, where the engine's push cap counts base64: the same order of
 /// size, not the same unit.
 const PULL_BYTES: usize = 8 * 1024 * 1024;
+/// Roster entries one account may store, in bytes. A rotation of ten members takes about 5 KB,
+/// so an account reaches this after some two hundred.
+const MAX_ROSTER: usize = 1024 * 1024;
 /// Bytes charged per stored record on top of its body.
 const RECORD_OVERHEAD: i64 = 96;
 /// Pairing slots open at once across the relay, and how long one lives.
@@ -1610,6 +1613,32 @@ fn account_entries(db: &Connection, account: &Id) -> rusqlite::Result<Vec<Entry>
     .collect()
 }
 
+/// The refusal when `entries` would take the account's roster past `MAX_ROSTER`. Entries it holds
+/// already count once, so a replay of a whole roster passes.
+fn roster_full(
+    db: &Connection,
+    account: &Id,
+    entries: &[Entry],
+) -> rusqlite::Result<Option<Refused>> {
+    let (head, held): (i64, i64) = db.query_row(
+        "SELECT COALESCE(MAX(seq), -1), COALESCE(SUM(LENGTH(body)), 0)
+         FROM roster WHERE account = ?1",
+        params![hex::encode(account.0)],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let new: usize = (entries.iter())
+        .filter(|e| e.parse().is_ok_and(|b| b.seq as i64 > head))
+        .map(|e| e.body.len())
+        .sum();
+    Ok((held as usize + new > MAX_ROSTER).then(|| {
+        Refused(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "this account's device history is full".into(),
+            Some("rosterFull"),
+        )
+    }))
+}
+
 /// Appends `entries` after the account's head, checking each with the
 /// roster rules and applying its effects, inside the caller's transaction.
 /// Entries already stored (same seq, same hash) are skipped, so a retry
@@ -1883,6 +1912,9 @@ async fn append_roster(
     }
     let appended = (|| {
         let tx = db.transaction()?;
+        if let Some(full) = roster_full(&tx, &auth.account, std::slice::from_ref(&request.entry))? {
+            return Ok(Err(full));
+        }
         let stored = append_entries(
             &tx,
             &auth.account,
@@ -1964,6 +1996,9 @@ async fn replay_roster(
     }
     let appended = (|| {
         let tx = db.transaction()?;
+        if let Some(full) = roster_full(&tx, &request.account, &request.entries)? {
+            return Ok(Err(full));
+        }
         // History, but never past the escrow rule: a replay needs no token.
         // Only in the hour after a restore may it carry a drop of the
         // escrowed kit that the backup missed (its row then goes too).
