@@ -387,7 +387,7 @@ export function HeroCarousel(props: { heroes: Hero[]; waiting: boolean }) {
                   class="hero-bd"
                   ramp={form() === "phone" ? "heroPhone" : "hero"}
                 />
-                <HeroWords hero={h} active={on()} labels={labels()} />
+                <HeroWords hero={h} active={on()} near={near()} labels={labels()} />
               </div>
             );
           }}
@@ -446,13 +446,13 @@ export function HeroCarousel(props: { heroes: Hero[]; waiting: boolean }) {
 }
 
 /** One page's words: logo, genre line, meta with ratings, synopsis, the reason, Play and Details. Only
- * the active page carries focus keys. */
-function HeroWords(props: { hero: Hero; active: boolean; labels: string[] }) {
+ * the active page carries focus keys, and only a page beside it or itself loads its logo. */
+function HeroWords(props: { hero: Hero; active: boolean; near: boolean; labels: string[] }) {
   const h = () => props.hero;
   const key = (k: string) => (props.active ? k : undefined);
   return (
     <div class="hero-body">
-      <Logo src={h().tile.logo} name={h().tile.name} class="hero-logo" level={form() === "phone" ? 2 : 1} />
+      <Logo src={props.near ? h().tile.logo : null} name={h().tile.name} class="hero-logo" level={form() === "phone" ? 2 : 1} />
       <div class="hero-lines">
         <p class="genre">{[kindLabel(h().tile.kind), ...h().genres].join(" · ")}</p>
         <p class="meta" ref={separators}>
