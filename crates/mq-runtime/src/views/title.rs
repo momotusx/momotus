@@ -53,6 +53,8 @@ pub struct TitleDetails {
     pub background: Option<String>,
     pub logo: Option<String>,
     pub release_info: Option<String>,
+    /// The meta's `released` day (YYYY-MM-DD), null when it names none.
+    pub released: Option<String>,
     pub runtime: Option<String>,
     pub genres: Vec<String>,
     /// From the meta's `Cast` links, in its order, each with TMDB's
@@ -1516,6 +1518,7 @@ fn details(
         background: p.background.as_ref().map(|u| u.to_string()),
         logo: p.logo.as_ref().map(|u| u.to_string()),
         release_info: super::home::year_line(p.release_info.as_deref()),
+        released: p.released.map(|d| d.date_naive().to_string()),
         runtime: p.runtime.clone(),
         genres: links("Genres"),
         cast: links("Cast")

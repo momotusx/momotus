@@ -35,6 +35,8 @@ import { kidsLine } from "./lib/words";
 import { isSettingsPage } from "./lib/settings-sections";
 import { backThenReplace, currentPathname, endMemory, entryOwner, historyBase, historyDepth, leaveGuarded, markBack, resetHistoryBase, stampEntriesWith, startMemory, takeAfterBack, takeBack } from "./history";
 import Addons from "./screens/addons";
+import Apps from "./screens/apps";
+import { coreInPage } from "./lib/page";
 import FindAddons from "./screens/find-addons";
 import Plugins from "./screens/plugins";
 import CalendarScreen from "./screens/calendar";
@@ -90,7 +92,7 @@ function backAt(path: string, form: Form): "art" | "bar" | null {
   if (parts[0] === "settings" && parts[1]) return form === "phone" ? "bar" : null;
   if (parts[0] === "title" && parts.length === 3) return "art";
   if (parts[0] === "title" && parts[3] === "versions") return "bar";
-  return path === "/profiles" ? "bar" : null;
+  return path === "/profiles" || path === "/apps" ? "bar" : null;
 }
 
 /** How long the focus rests on a TV tab before its place shows: the androidx.tv TabRow's debounce. Longer than a
@@ -552,6 +554,7 @@ function routes() {
       <Route path="/library/downloads/:itemId" component={DownloadedSeries} />
       <Route path="/calendar" component={CalendarScreen} />
       <Route path="/addons" component={Addons} />
+      <Route path="/apps" component={coreInPage() ? Apps : NotFound} />
       <Route path="/recommended-addons" component={RecommendedAddons} />
       <Route path="/find-addons" component={FindAddons} />
       <Route path="/plugins" component={Plugins} />

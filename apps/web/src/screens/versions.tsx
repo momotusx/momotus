@@ -17,6 +17,11 @@ import { Backdrop } from "../components/art";
 import { downloadAdd, downloadsHere } from "../components/download";
 import { Chips } from "../components/grid";
 import { EmptyActs } from "../components/empty-acts";
+import { AppLink } from "../components/app-link";
+import { appDevice, appLine, offersApp, pageEmpty, unreleased } from "../lib/app-offer";
+import { coreInPage } from "../lib/page";
+import { profiles } from "../core/profiles";
+import { kidsSession } from "../lib/kids";
 import { KeyedPage } from "../components/keyed-page";
 import { Why } from "../components/why";
 import { LargerFoot } from "../player/versions-panel";
@@ -176,9 +181,11 @@ export function VersionsPage(props: { kind: string; id: string; videoId: string;
   const snap = (): VersionsSnapshot | null => ctx.versions()?.state.data ?? null;
   // Why nothing can play (plans/play-every-version.md, the shared Step 3 table): the rows found, if
   // any, listed dimmed as they would rank; an account's rows cannot be started here, the others are an attempt.
-  const empty = () => snap()?.empty ?? null;
+  const empty = () => (coreInPage() ? pageEmpty(snap()) : (snap()?.empty ?? null));
   const dimmed = () => !!empty()?.rows.length;
   const startable = () => empty()?.kind !== "needsAccount";
+  // The page's own page of versions (not the player's layer): the app's line and button above the list.
+  const appSaid = () => (coreInPage() && !props.onBack && !keeping && !kidsSession(profiles()) && !unreleased(ctx.ref?.season != null ? ctx.episode()?.released : ctx.details()?.released) && offersApp(empty()?.kind) ? appLine(appDevice(), props.kind) : null);
   // A dimmed row says why in place of its own line, with a ban.
   const dimWord = () => {
     const e = empty();
@@ -404,13 +411,13 @@ export function VersionsPage(props: { kind: string; id: string; videoId: string;
   };
   const doneWords = () => {
     const e = empty();
-    return !snap()?.done ? "" : e ? emptyWords(e).text : (count() ?? "");
+    return !snap()?.done ? "" : e ? (appSaid() ?? emptyWords(e).text) : (count() ?? "");
   };
   const statusLine = () => {
     const s = snap();
     if (ctx.failure()) return "";
     const e = empty();
-    if (e) return emptyWords(e).text;
+    if (e) return appSaid() ?? emptyWords(e).text;
     // Until a row or the core's answer (once every addon is done, it may still check a kept source).
     // Only rows of the plugins' own pass: never picked, so the viewer chooses (4.4).
     if (s?.done && !s.recommended && !s.rows.length && s.plugins.rows.length) return pluginWords.choose;
@@ -435,7 +442,7 @@ export function VersionsPage(props: { kind: string; id: string; videoId: string;
             </p>
           </div>
           {/* Reserved from the first paint, so nothing below moves when it fills or empties. */}
-          <p class="vstatus">{statusLine()}</p>
+          <p class="vstatus" classList={{ offer: !!appSaid() }}>{statusLine()}</p>
           <Show when={form() !== "phone"}>{kindRow()}</Show>
           {/* Said once when the list is done (3.6): the count, or why nothing can play; never each row. */}
           <p class="sr" role="status">
@@ -487,8 +494,10 @@ export function VersionsPage(props: { kind: string; id: string; videoId: string;
                       return (
                         // The line is the header's status line; here, the state's actions (the shared table).
                         <div class="blocked acts">
-                          <EmptyActs empty={e()} at="versions" onVersions retry={props.retry} play={play} />
-                          <button class="btn" classList={{ primary: lone() }} data-f="versions:back" data-autofocus={lone() ? "" : undefined} onClick={() => (props.onBack ?? goBack)()}>
+                          <Show when={!appSaid()} fallback={<AppLink at="versions:app" />}>
+                            <EmptyActs empty={e()} at="versions" onVersions retry={props.retry} play={play} />
+                          </Show>
+                          <button class="btn" classList={{ primary: lone() && !appSaid() }} data-f="versions:back" data-autofocus={lone() && !appSaid() ? "" : undefined} onClick={() => (props.onBack ?? goBack)()}>
                             <ArrowLeft aria-hidden />
                             {versionsWords.back}
                           </button>

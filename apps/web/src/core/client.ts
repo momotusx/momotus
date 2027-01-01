@@ -55,14 +55,14 @@ const [keepsNothing, setKeepsNothing] = createSignal(false);
 export { elsewhere, keepsNothing, setKeepsNothing };
 const transport = shellHandler
   ? ipcTransport(shellHandler, (r) => (shellCaps = asCaps(r.caps)))
-  : isWebOS()
-    ? webosTransport(webosSocket)
-    : coreInPage()
-      ? pageTransport({ elsewhere: () => setElsewhere(true), free: () => setElsewhere(false), memoryOnly: () => setKeepsNothing(true) })
+  : coreInPage()
+    ? pageTransport({ elsewhere: () => setElsewhere(true), free: () => setElsewhere(false), memoryOnly: () => setKeepsNothing(true) })
+    : isWebOS()
+      ? webosTransport(webosSocket)
       : webSocketTransport(bridgeUrl);
 export const bridge = new Bridge(transport);
 // The TV app updates from GitHub Releases through its service (plans/auto-update.md section 2).
-if (!shellHandler && isWebOS()) startUpdates();
+if (!shellHandler && isWebOS() && !coreInPage()) startUpdates();
 /** Whether the sync record may travel this link: the shell's IPC, or a socket that is encrypted or stays on this machine. */
 export const privateLink = shellHandler !== null || coreInPage() || isPrivateLink(isWebOS() ? webosSocket : bridgeUrl);
 
