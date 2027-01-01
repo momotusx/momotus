@@ -128,11 +128,3 @@
 .lp-setting .flag { width: 44px; height: 44px; flex: none; }
 /* In a Settings group the row lies flat on the group, as its neighbours do. */
 .sgroup .lp-setting { background: none; box-shadow: none; }
-/* The onboarding step's selector: the choice alone, search-shaped; the picker opens from it. */
-.lp-kicker { display: block; margin: 8px 0 -6px; }
-.lp-selector { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 8px 18px 8px 10px; border-radius: var(--radius-pill);
-  background: var(--surface); text-align: start; color: var(--text); }
-.lp-selector .flag { width: 42px; height: 42px; flex: none; }
-.lp-selector .lp-names b { font: 600 var(--type-headline) / 1.2 var(--font-text); }
-.lp-selector .lp-names small { font: 400 var(--type-callout) / 1.2 var(--font-text); color: var(--dim); }
-.lp-sel-icon { width: 20px; height: 20px; margin-left: auto; color: var(--dim); flex: none; }

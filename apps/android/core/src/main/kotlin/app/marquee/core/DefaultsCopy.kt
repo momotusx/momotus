@@ -12,13 +12,11 @@ import app.marquee.core.route.DefaultsMode
  */
 object DefaultsCopy {
     const val TITLE = "Recommended addons"
-    const val LEAD = "Momotus starts with these. Turn off any you do not want; you can change this later in Settings."
     const val REVIEW_TITLE = "New recommended addons"
     const val REVIEW_LEAD = "Momotus now also recommends these. Turn off any you do not want."
     const val SETTINGS_LEAD = "The addons Momotus starts with. Turn any on or off, or add back one you removed."
     const val NO_CATALOG = "Home and search need a catalog addon."
     const val FROM_STREMIO = "From Stremio"
-    const val TV_MORE = "Add more later from your phone or computer."
     const val CONTINUE = "Continue"
     const val SAVE = "Save"
     const val WORKING = "Installing"

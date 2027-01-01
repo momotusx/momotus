@@ -66,16 +66,11 @@ object SyncCopy {
     const val REMOVE = "Remove"
     const val REPORT_LOST = "Report lost"
     const val CANCEL = "Cancel"
-    const val ADD_TITLE = "Add a device"
     const val ADD_TEXT = "Approve a new device with the code it shows."
     const val KIT_TITLE = "Make a recovery kit"
     const val KIT_TEXT = "Get your account back if you lose all your devices."
-    const val NO_KIT =
-        "This account has no recovery kit. If you lose all your devices, your synced data cannot be read again. " +
-            "Make one and keep it somewhere private."
     const val AFTER_RECOVER = "You joined with a recovery kit. Make a new one now, and remove the device you lost."
     const val TV_ONLY = "On your phone or computer"
-    const val TV_ADD = "Add devices from your phone or computer: a TV has no camera to scan the code."
     const val TV_KIT = "Make recovery kits on your phone or computer: on a TV, anyone in the room can read one."
     const val TV_AFTER_RECOVER =
         "You joined with a recovery kit. Make a new one on your phone or computer, and remove the device you lost."
@@ -109,15 +104,12 @@ object SyncCopy {
     const val DELETE_ASK =
         "Your profiles, library, progress and settings are deleted from the sync service. This device keeps its " +
             "own copy."
-    const val DELETING = "Deleting"
     const val ACCOUNT_GONE = "Your Momotus account was deleted. Your library stays on this device."
     const val OK = "OK"
 
     // Add a device
     const val ADD_LEDE =
         "On the new device, open Settings, then Account, then Pair this device. It shows a code."
-    const val ADD_WARNING =
-        "Approve only a code on a screen in front of you. Whoever controls that screen gets your account."
     const val SCAN = "Scan the code"
     const val SCANNING = "Point the camera at the code on the other device."
 
@@ -127,21 +119,9 @@ object SyncCopy {
     const val NEXT = "Next"
     const val CAMERA_DENIED = "Momotus may not use the camera. Allow it in the system settings."
 
-    /** The step before approving: the code's server is always this account's own, so it asks about the device. */
-    const val REVIEW_ASK = "Approve a new device?"
-    const val APPROVE = "Approve"
-    const val APPROVING = "Approving"
-    const val APPROVED_STEP = "The new device now shows six digits. They must be these:"
-    const val APPROVED_HELP =
-        "If they match, confirm on the new device. If they differ, say so there, and press They differ here."
     const val DONE = "Done"
-    const val DIFFER = "They differ"
-    const val ADD_AGAIN = "Add a device again"
     const val SHOW_LETTERS = "Show the letters"
     const val HIDE_LETTERS = "Hide the letters"
-    const val DIFFER_ENDED =
-        "The approval ended and your sync key changed: whoever answered cannot join with it, and a device that " +
-            "already did is removed, with any device it added."
 
     // Compare device lists, after the sync server showed a different one
     const val FORK_TITLE = "Compare device lists"
@@ -175,9 +155,7 @@ object SyncCopy {
     const val FORK_NONE = "This device and the sync server list the same devices. There is nothing to compare."
 
     // The joining device's side
-    const val COPY_CODE = "Copy the code"
     const val COPIED = "Copied"
-    const val COPY_HELP = "No camera? Copy the code, then paste it on the other device under Add a device."
 
     // Recovery kit
     const val KIT_LEDE =
@@ -238,7 +216,6 @@ object SyncCopy {
     const val AUTH_LOST = "Report a device lost"
     const val AUTH_KIT = "Make a recovery kit"
     const val AUTH_APPROVE = "Approve a new device"
-    const val AUTH_DIFFER = "End the approval of a device"
     const val AUTH_SERVER_LIST = "Keep syncing with the sync server's device list"
     const val AUTH_LEAVE = "Stop syncing on this device"
     const val AUTH_DELETE = "Delete your sync account"
