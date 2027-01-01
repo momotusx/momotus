@@ -36,6 +36,8 @@ pub struct Sources {
     pub tvmaze: Url,
     pub cinemeta: Url,
     pub private_ok: bool,
+    /// Tests only: the day of the recording (`YYYY-MM-DD`), not the clock's.
+    pub today: Option<String>,
     /// examples/record.rs only: every answer read, trimmed.
     pub record: Option<Recording>,
 }
@@ -47,6 +49,7 @@ impl Default for Sources {
             tvmaze: Url::parse("https://api.tvmaze.com/").expect("static url"),
             cinemeta: Url::parse("https://v3-cinemeta.strem.io/").expect("static url"),
             private_ok: false,
+            today: None,
             record: None,
         }
     }
@@ -481,6 +484,11 @@ fn year(date: Option<&str>) -> Option<i32> {
     date?.get(..4)?.parse().ok()
 }
 
+/// The last day a date from [`Val::date`] can mean: "2027" is 2027-12-31.
+fn last_day(date: &str) -> String {
+    format!("{date}{}", "-12-31".get(date.len() - 4..).unwrap_or(""))
+}
+
 /// Today as `YYYY-MM-DD` (UTC), for "released yet".
 fn today() -> String {
     let days = SystemTime::now()
@@ -560,7 +568,7 @@ pub async fn build(http: &HttpClient, sources: &Sources, id: &DeckId) -> TitleFa
         http,
         sources,
         complete: true,
-        today: today(),
+        today: sources.today.clone().unwrap_or_else(today),
         labels: HashMap::new(),
         films: HashMap::new(),
     };
@@ -859,7 +867,7 @@ impl Build<'_> {
                     let first = dates
                         .iter()
                         .enumerate()
-                        .filter_map(|(i, c)| Some((c.val()?.date()?, i)))
+                        .filter_map(|(i, c)| Some((last_day(&c.val()?.date()?), i)))
                         .min()
                         .map(|(_, i)| i);
                     let keep: Vec<Claim> =
@@ -886,7 +894,7 @@ impl Build<'_> {
             else {
                 continue;
             };
-            if first > self.today {
+            if last_day(&first) > self.today {
                 continue; // not released yet
             }
             let minutes = e.claims("P2047").iter().find_map(|c| {
@@ -1528,6 +1536,13 @@ mod tests {
         assert_eq!(civil(0), "1970-01-01");
         assert_eq!(civil(11_016), "2000-02-29");
         assert_eq!(civil(20_806), "2026-12-19");
+    }
+
+    #[test]
+    fn a_vague_date_means_its_last_day() {
+        assert_eq!(last_day("2027"), "2027-12-31");
+        assert_eq!(last_day("2027-03"), "2027-03-31");
+        assert_eq!(last_day("2027-03-05"), "2027-03-05");
     }
 
     #[test]

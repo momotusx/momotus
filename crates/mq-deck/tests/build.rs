@@ -21,6 +21,9 @@ type Answer = (u16, Vec<(String, String)>, String);
 /// replaces the recorded answer.
 type Fault = Box<dyn Fn(&str, usize) -> Option<Answer> + Send + Sync>;
 
+/// The day the fixtures were recorded (their README).
+const RECORDED: &str = "2026-12-19";
+
 struct Fake {
     sources: Sources,
     /// Every request key, in order, and its User-Agent.
@@ -106,6 +109,7 @@ fn fake(answers: HashMap<String, Option<String>>, fault: Fault) -> Fake {
             tvmaze: at("tvmaze/"),
             cinemeta: at("cinemeta/"),
             private_ok: true,
+            today: Some(RECORDED.into()),
             record: None,
         },
         seen,
@@ -117,8 +121,17 @@ fn no_fault() -> Fault {
 }
 
 async fn run(dir: &str, fault: Fault) -> (TitleFacts, TitleFacts, Vec<(String, String)>) {
+    run_on(RECORDED, dir, fault).await
+}
+
+async fn run_on(
+    today: &str,
+    dir: &str,
+    fault: Fault,
+) -> (TitleFacts, TitleFacts, Vec<(String, String)>) {
     let (answers, recorded) = fixtures(dir);
-    let f = fake(answers.clone(), fault);
+    let mut f = fake(answers.clone(), fault);
+    f.sources.today = Some(today.into());
     let http = HttpClient::new(ClientConfig::default()).expect("client");
     let id = DeckId::parse(&dir.replacen('-', ":", 2)).expect("id");
     let facts = build(&http, &f.sources, &id).await;
@@ -182,6 +195,47 @@ async fn blade_runner_gives_the_mock_values() {
         "The Duellists, Alien, Blade Runner"
     );
     assert_eq!(facts.music.as_ref().unwrap().name, "Vangelis");
+}
+
+/// Rendezvous with Rama among the crew's films, known in the recording only
+/// as "2027".
+fn rama(facts: &TitleFacts) -> bool {
+    let mut films = facts.crew.iter().flat_map(|c| &c.filmography);
+    films.any(|id| id == "tt0134933")
+}
+
+/// Known as "2027" and as March 5, it is released on March 5.
+#[tokio::test]
+async fn an_exact_date_wins_over_its_year() {
+    let year =
+        r#"{"mainsnak":{"datavalue":{"value":{"precision":9.0,"time":"+2027-00-00T00:00:00Z"}}}}"#;
+    let day = year
+        .replace("9.0", "11.0")
+        .replace("2027-00-00", "2027-03-05");
+    for (today, out) in [("2027-03-04", false), ("2027-03-05", true)] {
+        let (answers, _) = fixtures("tt1856101");
+        let both = format!("{year},{day}");
+        let fault: Fault = Box::new(move |key, _| {
+            let body = answers.get(key)?.as_ref()?;
+            body.contains(year)
+                .then(|| (200, vec![], body.replace(year, &both)))
+        });
+        let (facts, ..) = run_on(today, "tt1856101", fault).await;
+        assert_eq!(rama(&facts), out, "on {today}");
+    }
+}
+
+/// January 1 does not release a film known only by its year.
+#[tokio::test]
+async fn a_film_with_only_a_year_waits_for_its_end() {
+    for (today, out) in [
+        ("2027-01-01", false),
+        ("2027-12-30", false),
+        ("2027-12-31", true),
+    ] {
+        let (facts, ..) = run_on(today, "tt1856101", no_fault()).await;
+        assert_eq!(rama(&facts), out, "on {today}");
+    }
 }
 
 #[tokio::test]
