@@ -30,6 +30,7 @@ import { syncWords } from "../lib/words";
 import { keptScroll } from "../lib/kept-scroll";
 import { nativeInert } from "../lib/compat";
 import { isWebOS, wasmCore } from "../lib/webos";
+import { coreInPage } from "../lib/page";
 import "./home.css";
 
 const pageScroll = keptScroll();
@@ -272,8 +273,8 @@ export default function Home() {
   const ready = createMemo(() => continueFirst(home.rows.map(shown)), null, { equals: (a, b) => prepareKey(a) === prepareKey(b) });
   createEffect(() => {
     const p = ready();
-    // A TV on the wasm core has no engine to prepare with.
-    if (p && !wasmCore()) op("prepare", p).catch(() => {});
+    // A TV on the wasm core, or the core in a page, has no engine to prepare with.
+    if (p && !wasmCore() && !coreInPage()) op("prepare", p).catch(() => {});
   });
   const empty = () => home.status.state === "open" && home.rows.length === 0;
   const hero = () => home.heroes.length > 0;

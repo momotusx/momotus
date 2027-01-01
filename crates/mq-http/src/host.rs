@@ -9,7 +9,7 @@
 
 use crate::{
     Body, HttpClient, HttpError, MAX_REDIRECTS, Method, OUT_OF_HOPS, OUT_OF_SCOPE, Request,
-    RequestOptions, Response, Url, build_headers, header_limit, headers_for, host_tag,
+    RequestOptions, Response, Url, build_headers, downgrades, header_limit, headers_for, host_tag,
     is_private_host, is_private_ip, literal, lock, next_hop, redact_str, redirect_allowed,
     same_origin_credentials,
 };
@@ -238,6 +238,10 @@ struct HostResponse {
     #[serde(default)]
     truncated: bool,
     error: Option<String>,
+    /// A host that follows redirects itself (a browser page cannot do
+    /// otherwise) says where it ended; webOS's host sends none.
+    #[serde(rename = "finalUrl")]
+    final_url: Option<String>,
 }
 
 /// The first bytes of an answer, whatever its status (plans/webos.md 3.4).
@@ -378,18 +382,27 @@ impl HttpClient {
             // A hop's own limit covers its body too here: the host buffers it.
             let hop_limit = header_limit(&req, opts).as_secs_f64() * 1000.0;
             let timeout_ms = left.min(hop_limit).ceil().max(1.0) as u64;
-            let (status, headers, body, truncated) = self
+            let (status, headers, body, truncated, followed) = self
                 .hop(&req, &owner, addresses, timeout_ms, opts, prefix)
                 .await?;
             let mut sent = req.url.clone();
             let _ = sent.set_username("");
             let _ = sent.set_password(None);
+            let elsewhere = |to: &&Url| {
+                let (mut to, mut from) = ((*to).clone(), sent.clone());
+                to.set_fragment(None);
+                from.set_fragment(None);
+                to != from
+            };
+            if let Some(to) = followed.as_ref().filter(elsewhere) {
+                self.check_followed(&req.url, to, &first, opts).await?;
+            }
             let done = |status, headers, body| {
                 let response = Response {
                     status,
                     headers,
                     body,
-                    final_url: sent.clone(),
+                    final_url: followed.clone().unwrap_or_else(|| sent.clone()),
                 };
                 Ok((response, truncated))
             };
@@ -422,6 +435,29 @@ impl HttpClient {
             }
             req.url = same_origin_credentials(&first, next);
         }
+    }
+
+    /// A redirect the host followed itself (`finalUrl`), held to the rules
+    /// of a hop: the answer from `to` is refused as the hop there would be.
+    async fn check_followed(
+        &self,
+        from: &Url,
+        to: &Url,
+        first: &Url,
+        opts: &RequestOptions,
+    ) -> Result<(), HttpError> {
+        let out = || HttpError::BlockedPrivate(OUT_OF_HOPS.into());
+        if self.hops.as_ref().is_some_and(|rule| !rule.follow) {
+            return Err(out());
+        }
+        self.check_hops(to)?;
+        if !self.plain_http && downgrades(from, to) {
+            return Err(match self.hops {
+                Some(_) => out(),
+                None => HttpError::Network("redirect from https to http".into()),
+            });
+        }
+        self.approve(to, first, 1, opts).await.map(drop)
     }
 
     /// Where a hop may connect, in order, IPv4 first. Scoped: the handle's
@@ -487,7 +523,7 @@ impl HttpClient {
         timeout_ms: u64,
         opts: &RequestOptions,
         prefix: Option<usize>,
-    ) -> Result<(u16, HeaderMap, Bytes, bool), HttpError> {
+    ) -> Result<(u16, HeaderMap, Bytes, bool, Option<Url>), HttpError> {
         let request = self.host_request(req, owner, addresses, timeout_ms, opts, prefix);
         let answer = Call::start(&FETCHES, true, |id| imports::fetch(id, &request)).await;
         let bad = || HttpError::Network("unreadable host answer".into());
@@ -515,7 +551,8 @@ impl HttpClient {
                 limit: opts.max_bytes,
             });
         }
-        Ok((status, headers, body.into(), answer.truncated))
+        let followed = answer.final_url.and_then(|u| Url::parse(&u).ok());
+        Ok((status, headers, body.into(), answer.truncated, followed))
     }
 
     /// The JSON `fetch` gets. URL credentials go as Basic auth, as reqwest

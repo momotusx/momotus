@@ -30,6 +30,8 @@ import type { Network } from "./generated/Network";
 import { webosDeviceCaps } from "./webos-caps";
 import { keepsAv1, probeAv1 } from "./av1-probe";
 import { webosTransport } from "./webos-transport";
+import { pageTransport } from "./page-transport";
+import { coreInPage } from "../lib/page";
 import { startUpdates } from "./webos-update";
 import { isWebOS, nativeCore } from "../lib/webos";
 import type { ProbeAnswer } from "../lib/failover";
@@ -46,16 +48,23 @@ let shellCaps: DeviceCaps | null = null;
 // On webOS the service serves this page and its socket on one origin (a walk build has its own port). The page says
 // which core it was built for: the service closes a socket from a page whose core it no longer runs, and the page reloads.
 const webosSocket = `ws://${location.host}/ws?core=${nativeCore() ? "native" : "wasm"}`;
+// In the page build the core runs in a Worker here; it says when another tab already holds it.
+const [elsewhere, setElsewhere] = createSignal(false);
+// And when storage is refused, so nothing is kept.
+const [keepsNothing, setKeepsNothing] = createSignal(false);
+export { elsewhere, keepsNothing, setKeepsNothing };
 const transport = shellHandler
   ? ipcTransport(shellHandler, (r) => (shellCaps = asCaps(r.caps)))
   : isWebOS()
     ? webosTransport(webosSocket)
-    : webSocketTransport(bridgeUrl);
+    : coreInPage()
+      ? pageTransport({ elsewhere: () => setElsewhere(true), free: () => setElsewhere(false), memoryOnly: () => setKeepsNothing(true) })
+      : webSocketTransport(bridgeUrl);
 export const bridge = new Bridge(transport);
 // The TV app updates from GitHub Releases through its service (plans/auto-update.md section 2).
 if (!shellHandler && isWebOS()) startUpdates();
 /** Whether the sync record may travel this link: the shell's IPC, or a socket that is encrypted or stays on this machine. */
-export const privateLink = shellHandler !== null || isPrivateLink(isWebOS() ? webosSocket : bridgeUrl);
+export const privateLink = shellHandler !== null || coreInPage() || isPrivateLink(isWebOS() ? webosSocket : bridgeUrl);
 
 export type Link = "connecting" | "open" | "closed";
 const [link, setLink] = createSignal<Link>("connecting");
@@ -111,7 +120,7 @@ export type ViewStatus = { state: "opening" } | { state: "open" } | { state: "fa
 export const deviceLanguage = () => (navigator.language || "en").split("-")[0]?.toLowerCase() || "en";
 
 /** The link to the core is gone: plain words, never its address (QA r1, Q5 row 39). */
-export const lostWords = "Lost the connection to Momotus. Start it again, then reload.";
+export const lostWords = coreInPage() ? "Momotus stopped. Reload to go on." : "Lost the connection to Momotus. Start it again, then reload.";
 
 /** What a screen says for a failure: its kind's words (apps/shared/error-words.json), never the raw text. */
 export const reasonOf = (e: unknown) =>
@@ -440,6 +449,8 @@ export function displayCaps(): DeviceCaps {
     containers: CONTAINERS.filter(([name, type]) => plays(type) || (name === "m3u8" && mediaSource())).map(([name]) => name),
     passthrough: [],
     hasFallbackEngine: false,
+    // The page's core has no proxy for a source that needs request headers.
+    ...(coreInPage() ? { directOnly: true } : {}),
     language: deviceLanguage(),
   };
 }

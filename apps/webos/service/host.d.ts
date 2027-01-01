@@ -61,6 +61,8 @@ export interface HostResponse {
   /** base64 of the decoded body (or prefix). */
   body?: string;
   truncated?: boolean;
+  /** Only from a host that follows redirects itself (apps/web/src/core/page): where it ended. */
+  finalUrl?: string;
   error?: 'timeout' | 'refused' | 'dns' | 'tls' | 'reset' | 'cap' | 'aborted';
 }
 
