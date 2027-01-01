@@ -2832,21 +2832,17 @@ async fn reachable(
         ),
         _ => {}
     }
-    // A built-in source (`mq-builtin:`) or a plugin (`mq-plugin:`) has no
-    // link to ask, and its file is asked as its playback asks it, held to
-    // its hosts.
-    let builtin = (stream.addon_url.as_ref())
-        .filter(|u| matches!(u.scheme(), "mq-builtin" | crate::plugins::LINK_SCHEME));
-    let http = match builtin {
-        Some(link) => mq_server::upstream_http(core.http(), Some(link)),
-        None => {
-            urls.extend(stream.addon_url.as_ref().map(ToString::to_string));
-            core.http().clone()
-        }
-    };
+    // A built-in source (`mq-builtin:`) or a plugin (`mq-plugin:`) has no link
+    // to ask. Every source is asked as its playback asks it, held to its hosts:
+    // an addon names these addresses, and must not reach this network by them.
+    urls.extend(
+        (stream.addon_url.as_ref())
+            .filter(|u| !matches!(u.scheme(), "mq-builtin" | crate::plugins::LINK_SCHEME))
+            .map(ToString::to_string),
+    );
+    let http = mq_server::upstream_http(core.http(), stream.addon_url.as_ref());
     let opts = mq_http::RequestOptions {
         timeout: REACH,
-        allow_private: true,
         ..Default::default()
     };
     for url in urls.iter().take(3) {
@@ -8563,6 +8559,40 @@ pub(crate) fn kept_stream(core: &Core, item_id: &str, key: &str) -> Option<Parse
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whether the network works is asked of addresses an addon names: a
+    /// public install's trackers and links ask no host on this network, a
+    /// local one's still do.
+    #[tokio::test]
+    async fn the_network_check_asks_only_where_its_install_may_reach() {
+        let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", origin.local_addr().unwrap());
+        let core = Core::temporary("p").unwrap();
+        let hash = "a".repeat(40);
+        for source in [
+            format!(r#"{{"infoHash":"{hash}","sources":["tracker:{base}/announce"]}}"#),
+            format!(r#"{{"url":"{base}/x.mkv"}}"#),
+        ] {
+            for (install, asks) in [
+                ("https://public.invalid/manifest.json", false),
+                ("http://127.0.0.1:9/manifest.json", true),
+            ] {
+                let stream = ParsedStream {
+                    addon_url: Some(install.parse().unwrap()),
+                    ..stream(&source)
+                };
+                #[cfg(feature = "torrent")]
+                let check = reachable(&core, &stream, None);
+                #[cfg(not(feature = "torrent"))]
+                let check = reachable(&core, &stream, ());
+                let asked = tokio::select! {
+                    _ = origin.accept() => true,
+                    _ = check => false,
+                };
+                assert_eq!(asked, asks, "{install} {source}");
+            }
+        }
+    }
 
     /// A stutter too short for a report between its stalls: a drop then opens
     /// the source again where it stopped, and what it played counts once.
