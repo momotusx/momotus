@@ -8,9 +8,10 @@ afterAll(() => void (process.env.MODE = mode));
 const addons = [
   { key: "cinemeta", group: "catalogs" },
   { key: "torrentio", group: "streams" },
+  { key: "turkcealtyazi", group: "subtitles" },
 ] as DefaultAddonInfo[];
 
-test("only the page build starts with the stream addons off and adds the free films at the top", async () => {
+test("only the page build starts with what it cannot use off and adds the free films at the top", async () => {
   const sent: unknown[] = [];
   const op = async (name: string, fields: unknown) => void sent.push([name, fields]);
 
@@ -20,7 +21,7 @@ test("only the page build starts with the stream addons off and adds the free fi
   expect(sent).toEqual([]);
 
   process.env.MODE = "page";
-  expect([...offHere(addons)]).toEqual(["torrentio"]);
+  expect([...offHere(addons)]).toEqual(["torrentio", "turkcealtyazi"]);
   await addFreeFilms(op, "https://site.example");
   const url = "https://site.example/free/manifest.json";
   expect(sent).toEqual([

@@ -34,8 +34,6 @@ test.afterAll(() => {
 async function serve(context: BrowserContext, files: [string, string][]) {
   await serveNetwork(context, [`${host}/film.webm`]);
   const json = (body: unknown) => ({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
-  // The core's own subtitle source: out of reach, as a host without CORS is.
-  await context.route(/turkcealtyazi/, (route) => route.abort());
   await context.route("https://v3-cinemeta.strem.io/manifest.json", (route) =>
     route.fulfill(json({ id: "fixture.subs", version: "1.0.0", name: "Cinemeta", description: "fixture", types: ["movie"], idPrefixes: ["tt"], resources: ["catalog", "meta", "stream", "subtitles"], catalogs: [{ type: "movie", id: "top", name: "Popular" }] })),
   );

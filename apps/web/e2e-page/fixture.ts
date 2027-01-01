@@ -42,8 +42,11 @@ function answer(route: Route, streams: Offered[]) {
 
 /** Every request off this machine is answered by the fixture, but the film host's, which a local server answers.
  * `streams` are the links the fixture addon offers for the film. */
-export const serveNetwork = (context: BrowserContext, streams: Offered[] = []) =>
-  context.route(
+export async function serveNetwork(context: BrowserContext, streams: Offered[] = []) {
+  await context.route(
     (u) => u.hostname !== "127.0.0.1" && u.hostname !== FILM_HOST && u.protocol !== "blob:" && u.protocol !== "data:",
     (route) => answer(route, streams),
   );
+  // The site's own free films have this film too: only the links a test names are offered.
+  await context.route("**/free/stream/**", (route) => json(route, { streams: [] }));
+}
