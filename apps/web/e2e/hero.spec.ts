@@ -30,6 +30,22 @@ async function home(context: BrowserContext, form: "phone" | "desktop" | "tv") {
   return page;
 }
 
+test("desktop: only the pages beside the one shown load their logo, a page far away when it comes", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await home(context, "desktop");
+  const pages = await page.locator(".hero-page").count();
+  expect(pages).toBeGreaterThan(3);
+  const base = await activePage(page);
+  const withLogo = () => page.locator(".hero-page:has(img.hero-logo)").evaluateAll((els) => els.map((el) => Number((el as HTMLElement).dataset.page)));
+  await expect.poll(withLogo, { timeout: 15_000 }).toContain(base);
+  expect((await withLogo()).filter((i) => Math.abs(i - base) > 1)).toEqual([]);
+  const far = base >= pages / 2 ? 0 : pages - 1;
+  await page.locator(".hero-dots .dot").nth(far).click({ force: true });
+  await expect.poll(() => activePage(page)).toBe(far);
+  await expect.poll(withLogo, { timeout: 15_000 }).toContain(far);
+  await context.close();
+});
+
 // A phone dot is not a target of its own (home.css): a finger lands on the strip, which pages to the nearest dot, so the
 // dots are clicked by position (force) and the strip answers.
 for (const form of ["phone", "desktop", "tv"] as const) {
