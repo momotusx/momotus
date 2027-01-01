@@ -180,7 +180,36 @@ function create(opts) {
       });
   }
 
+  // The IPK an earlier start downloaded and the user has not installed yet.
+  // Only the feed's hash makes it one; every other leftover is removed.
+  function waiting(found) {
+    const root = opts.tmp || os.tmpdir();
+    let kept = null;
+    for (const name of fs.readdirSync(root)) {
+      if (name.indexOf('momotus-update-') !== 0) continue;
+      const dir = path.join(root, name);
+      const file = path.join(dir, 'momotus.ipk');
+      try {
+        // Another user's directory could change the file after the check.
+        if (fs.lstatSync(dir).uid !== process.getuid()) continue;
+        const whole = !kept && fs.statSync(file).size === found.size && sha256(file) === found.sha256;
+        if (whole && ipkPackage(file) === opts.app) {
+          kept = file;
+          continue;
+        }
+        fs.unlinkSync(file);
+        fs.rmdirSync(dir);
+      } catch (e) {}
+    }
+    return kept;
+  }
+
   function download(found) {
+    const kept = waiting(found);
+    if (kept) {
+      staged = { version: found.version, file: kept, sha256: found.sha256 };
+      return set({ kind: 'ready', version: found.version });
+    }
     set({ kind: 'downloading', version: found.version, percent: 0 });
     const dir = fs.mkdtempSync(path.join(opts.tmp || os.tmpdir(), 'momotus-update-'));
     const file = path.join(dir, 'momotus.ipk');
