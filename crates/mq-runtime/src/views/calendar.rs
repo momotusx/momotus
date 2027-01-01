@@ -472,14 +472,27 @@ fn render(core: &Core, today: NaiveDate, series: &HashMap<String, Series>) -> Ca
         })
         .collect();
     items.sort_by(|a, b| {
-        (&a.date, &a.name, a.season, a.episode, &a.video_id).cmp(&(
-            &b.date,
-            &b.name,
-            b.season,
-            b.episode,
-            &b.video_id,
-        ))
+        (
+            &a.date,
+            &a.name,
+            a.season,
+            a.episode,
+            &a.video_id,
+            &a.item_id,
+        )
+            .cmp(&(
+                &b.date,
+                &b.name,
+                b.season,
+                b.episode,
+                &b.video_id,
+                &b.item_id,
+            ))
     });
+    // A show kept under two ids brings each of its episodes twice: the apps
+    // key a day's row by the episode, so each is listed once a day.
+    let mut listed = HashSet::new();
+    items.retain(|i| listed.insert((i.date.clone(), i.video_id.clone())));
     // After today a series shows its first episode of a day only: a binge
     // drop, or a placeholder date for episodes with none yet (Kitsu dates
     // Pokemon's episodes 155 to 200 one day), reads as one entry. Today and

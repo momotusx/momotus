@@ -40,7 +40,14 @@ static DROP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
 /// tt5 is a 404 until a test sets this, then answers as tt2 does.
 static TT5_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// A meta addon: tt1, tt2 and tt4 answer after `delay`, anything else is a 404.
+/// The same show under two library ids: an addon answers both with the
+/// show's own episode ids.
+const TWIN: &str = r#"{"meta":{"id":"tt6","type":"series","name":"Twin","videos":[
+  {"id":"tt6:1:1","title":"One","season":1,"episode":1,"released":"2026-10-17T05:00:00.000Z"},
+  {"id":"tt6:1:2","title":"Two","season":1,"episode":2,"released":"2026-10-30T05:00:00.000Z"},
+  {"id":"tt6:1:3","title":"Three","season":1,"episode":3,"released":"2026-10-30T05:00:00.000Z"}]}}"#;
+
+/// A meta addon: tt1, tt2, tt4, tt6 and tt6b answer after `delay`, anything else is a 404.
 async fn meta_addon(delay: Duration) -> AddonRow {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -59,6 +66,10 @@ async fn meta_addon(delay: Duration) -> AddonRow {
                     Some(UNDATED)
                 } else if line.contains("/meta/series/tt4.json") {
                     Some(DROP.as_str())
+                } else if line.contains("/meta/series/tt6.json")
+                    || line.contains("/meta/series/tt6b.json")
+                {
+                    Some(TWIN)
                 } else if line.contains("/meta/series/tt5.json")
                     && TT5_UP.load(std::sync::atomic::Ordering::SeqCst)
                 {
@@ -301,6 +312,24 @@ async fn a_series_shows_one_episode_on_a_future_day() {
             ("2026-10-30".into(), vec!["tt4:1:4".into()]),
         ]
     );
+}
+
+/// A show kept under two ids (one from each of two catalogs) is one entry an
+/// episode: the apps key a day's row by the episode, and the Android app
+/// closed on the second one.
+#[tokio::test]
+async fn a_show_kept_under_two_ids_lists_each_episode_once() {
+    let core = setup(Duration::ZERO, &[("tt6", "Twin"), ("tt6b", "Twin again")]).await;
+    let view = CalendarView::open(&core, parse_day("2026-10-17").unwrap());
+    let s = settled(&view, |s| !s.days.is_empty()).await;
+    assert_eq!(
+        layout(&s),
+        [
+            ("2026-10-17".to_string(), vec!["tt6:1:1".to_string()]),
+            ("2026-10-30".into(), vec!["tt6:1:2".into()]),
+        ]
+    );
+    assert_eq!(s.days[0].items[0].name, "Twin");
 }
 
 /// Kitsu's answer for an anime: a series meta with season 1 episodes, one
