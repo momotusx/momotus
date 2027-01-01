@@ -32,6 +32,8 @@ pub(crate) struct RangeSource {
     /// The URL after every hop the core followed: what the player gets.
     pub(crate) final_url: String,
     headers: Vec<(String, String)>,
+    /// The file's length as the first answer said it.
+    pub(crate) len: Option<u64>,
 }
 
 impl RangeSource {
@@ -174,6 +176,7 @@ async fn detect(
         http,
         final_url: url.to_owned(),
         headers,
+        len: None,
     };
     let opts = source.options();
     let prefix = source
@@ -191,6 +194,7 @@ async fn detect(
     let len = total_len(answer, prefix.truncated);
     let source = RangeSource {
         final_url,
+        len,
         ..source
     };
     if declared.is_none() && !manifest::candidate(content_type, len) {

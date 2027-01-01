@@ -204,6 +204,8 @@ struct Shared {
     received: Option<Arc<AtomicU64>>,
     meta: OnceLock<Arc<Meta>>,
     passthrough: AtomicBool,
+    /// The file's length as its first answer said it, ranges or not.
+    told: OnceLock<u64>,
     /// Cancelled when the playback is released.
     released: CancellationToken,
     /// Held around the release check and each cache write, so nothing
@@ -246,6 +248,7 @@ impl Source {
                 received,
                 meta: OnceLock::new(),
                 passthrough: AtomicBool::new(false),
+                told: OnceLock::new(),
                 released: CancellationToken::new(),
                 writing: Mutex::default(),
                 sample: Mutex::new(Sample::new(mq_rt::StdInstant::now())),
@@ -306,6 +309,11 @@ impl Source {
 
     pub(crate) fn passthrough(&self) -> bool {
         self.shared.passthrough.load(Ordering::Acquire)
+    }
+
+    /// The file's length, once an answer said it.
+    pub(crate) fn told(&self) -> Option<u64> {
+        self.shared.told.get().copied()
     }
 
     /// Starts reading the file's beginning, so the player's first request
@@ -621,6 +629,13 @@ impl Shared {
                 return Err(Refusal::Status(status, headers));
             }
         };
+        let told = match upstream.status {
+            206 => content_range(&upstream.headers).map(|(_, _, len)| len),
+            _ => header_len(&upstream.headers),
+        };
+        if let Some(told) = told {
+            let _ = self.told.set(told);
+        }
         let Some(len) = len else {
             return Err(Refusal::Passthrough);
         };
@@ -731,6 +746,11 @@ async fn pump(shared: &Shared, cursor: &Cursor, mut upstream: StreamingResponse)
             None | Some(Err(_)) => return Phase::Closed,
         }
     }
+}
+
+fn header_len(headers: &HeaderMap) -> Option<u64> {
+    let value = headers.get(header::CONTENT_LENGTH)?.to_str().ok()?;
+    value.trim().parse().ok()
 }
 
 /// `bytes first-last/len` as `(first, last, len)`.

@@ -1631,6 +1631,19 @@ impl Lease {
         }
     }
 
+    /// The file's length as its origin said it, also for one that ignores
+    /// ranges; `None` when it said none, and for a torrent or a kept file.
+    pub fn size(&self) -> Option<u64> {
+        match &self.playback.body {
+            #[cfg(target_arch = "wasm32")]
+            Content::Http(source) => source.len,
+            #[cfg(not(target_arch = "wasm32"))]
+            Content::Http(source) => source.told(),
+            #[allow(unreachable_patterns)]
+            _ => None,
+        }
+    }
+
     /// The connection's capacity as this playback measured it
     /// (plans/m13-stream-choice.md 5): bytes received while the origin's
     /// answer was awaited, and that time, in its first 30 s. `None` for a
