@@ -32,6 +32,7 @@ import { keepsAv1, probeAv1 } from "./av1-probe";
 import { webosTransport } from "./webos-transport";
 import { pageTransport } from "./page-transport";
 import { coreInPage } from "../lib/page";
+import { opensMkv, probeMkv } from "./mkv-probe";
 import { startUpdates } from "./webos-update";
 import { isWebOS, nativeCore } from "../lib/webos";
 import type { ProbeAnswer } from "../lib/failover";
@@ -404,6 +405,8 @@ const DECODERS: [name: string, type: string][] = [
 ];
 
 void probeAv1();
+// The page build's `<video>` opens the file itself, and some browsers open MKV.
+if (coreInPage()) probeMkv();
 
 const decodes = (type: string) =>
   (typeof MediaSource !== "undefined" && MediaSource.isTypeSupported(type)) || document.createElement("video").canPlayType(type) === "probably";
@@ -446,7 +449,7 @@ export function displayCaps(): DeviceCaps {
     decoders: DECODERS.filter(([name, type]) => decodes(type) && (name !== "av1" || keepsAv1())).map(([name]) => name),
     tenBitHevc: decodes('video/mp4; codecs="hvc1.2.4.L120.90"'),
     audioDecoders: AUDIO.filter(([, type]) => plays(type)).map(([name]) => name),
-    containers: CONTAINERS.filter(([name, type]) => plays(type) || (name === "m3u8" && mediaSource())).map(([name]) => name),
+    containers: [...CONTAINERS.filter(([name, type]) => plays(type) || (name === "m3u8" && mediaSource())).map(([name]) => name), ...(opensMkv() ? ["mkv"] : [])],
     passthrough: [],
     hasFallbackEngine: false,
     // The page's core has no proxy for a source that needs request headers.

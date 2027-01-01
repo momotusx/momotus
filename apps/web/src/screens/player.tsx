@@ -1087,7 +1087,7 @@ function PlayerPage(props: {
       }
       loaded.load();
       // Ready under Versions: it loads held there, so nothing plays or sounds until the viewer plays it.
-      engine.load(u, prev ? engine.position() : start.next(props.startOver ? 0 : (snap()?.resumeMs ?? 0) / 1000), untrack(layer));
+      engine.load(u, prev ? engine.position() : start.next(props.startOver ? 0 : (snap()?.resumeMs ?? 0) / 1000), untrack(layer), untrack(snap) ?? undefined);
     }),
   );
   // The core takes the saved position away once this file's length shows another title (far off the
