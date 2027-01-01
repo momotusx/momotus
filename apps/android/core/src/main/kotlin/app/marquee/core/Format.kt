@@ -72,9 +72,6 @@ object Format {
         return (h * 60 + m).takeIf { it > 0 }
     }
 
-    /** 0.0 to 1.0, clamped. */
-    fun clamp01(x: Float) = x.coerceIn(0f, 1f)
-
     /**
      * Release names break between tokens so a focused row never truncates: after a dot unless a
      * digit follows ("5.1", "H.265", "S02E03.2160p" stay whole), and before the release group.

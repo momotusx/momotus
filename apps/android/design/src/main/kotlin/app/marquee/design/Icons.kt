@@ -115,14 +115,6 @@ object Icons {
         )
     }
 
-    val CheckCheck: ImageVector by lazy {
-        strokeIcon(
-            "check-check",
-        "M18 6 7 17l-5-5",
-        "m22 10-7.5 7.5L13 16",
-        )
-    }
-
     val ChevronDown: ImageVector by lazy {
         strokeIcon(
             "chevron-down",
@@ -357,28 +349,6 @@ object Icons {
         "M15 10v1",
         "M7.528 20.472a1.6 1.6 0 012.277 0l1.057 1.056a1.6 1.6 0 002.276 0l1.057-1.056a1.6 1.6 0 012.277 0l1.114 1.114a1.4 1.4 0 002.414-1V10a8 8 0 00-16 0v10.586a1.4 1.4 0 002.414 1z",
         "M9 10v1",
-        )
-    }
-
-    val GripVertical: ImageVector by lazy {
-        strokeIcon(
-            "grip-vertical",
-        "M8 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z",
-        "M8 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z",
-        "M8 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z",
-        "M14 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z",
-        "M14 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z",
-        "M14 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z",
-        )
-    }
-
-    val HardDrive: ImageVector by lazy {
-        strokeIcon(
-            "hard-drive",
-        "M10 16h.01",
-        "M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
-        "M21.946 12.013H2.054",
-        "M6 16h.01",
         )
     }
 
@@ -723,17 +693,6 @@ object Icons {
         )
     }
 
-    val ScanLine: ImageVector by lazy {
-        strokeIcon(
-            "scan-line",
-        "M3 7V5a2 2 0 0 1 2-2h2",
-        "M17 3h2a2 2 0 0 1 2 2v2",
-        "M21 17v2a2 2 0 0 1-2 2h-2",
-        "M7 21H5a2 2 0 0 1-2-2v-2",
-        "M7 12h10",
-        )
-    }
-
     val Search: ImageVector by lazy {
         strokeIcon(
             "search",
@@ -919,16 +878,6 @@ object Icons {
         "M11.5 15H7a4 4 0 0 0-4 4v2",
         "M21.378 16.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z",
         "M6 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z",
-        )
-    }
-
-    val UserRoundX: ImageVector by lazy {
-        strokeIcon(
-            "user-round-x",
-        "m16.5 16.5 5 5",
-        "M2 21a8 8 0 0 1 11.531-7.18",
-        "m21.5 16.5-5 5",
-        "M5 8a5 5 0 1 0 10 0a5 5 0 1 0 -10 0z",
         )
     }
 
