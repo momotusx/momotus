@@ -22,7 +22,10 @@ export async function firstRun(page: Page) {
   await page.getByRole("button", { name: "Start watching" }).click();
 }
 
-function answer(route: Route, streams: string[]) {
+/** A link, or a link with the release name its addon gives it. */
+export type Offered = string | { url: string; title: string };
+
+function answer(route: Route, streams: Offered[]) {
   const url = new URL(route.request().url());
   if (route.request().resourceType() === "image") return route.fulfill({ contentType: "image/png", body: PIXEL });
   const cinemeta = url.hostname === "v3-cinemeta.strem.io";
@@ -33,13 +36,13 @@ function answer(route: Route, streams: string[]) {
   }
   if (cinemeta && url.pathname.startsWith("/catalog/movie/top")) return json(route, { metas: url.pathname.includes("skip=") ? [] : [meta] });
   if (cinemeta && url.pathname === `/meta/movie/${FILM.id}.json`) return json(route, { meta });
-  if (cinemeta && url.pathname === `/stream/movie/${FILM.id}.json`) return json(route, { streams: streams.map((s, i) => ({ url: s, name: "Fixture", title: "1080p" })) });
+  if (cinemeta && url.pathname === `/stream/movie/${FILM.id}.json`) return json(route, { streams: streams.map((s) => ({ name: "Fixture", ...(typeof s === "string" ? { url: s, title: "1080p" } : s) })) });
   return json(route, { error: "not in the fixture" }, 404);
 }
 
 /** Every request off this machine is answered by the fixture, but the film host's, which a local server answers.
  * `streams` are the links the fixture addon offers for the film. */
-export const serveNetwork = (context: BrowserContext, streams: string[] = []) =>
+export const serveNetwork = (context: BrowserContext, streams: Offered[] = []) =>
   context.route(
     (u) => u.hostname !== "127.0.0.1" && u.hostname !== FILM_HOST && u.protocol !== "blob:" && u.protocol !== "data:",
     (route) => answer(route, streams),

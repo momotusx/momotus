@@ -3,6 +3,7 @@
  * desktop shells (plans/m3-desktop.md section 5). The player screen talks to
  * an Engine only; everything engine-specific stays behind it. */
 
+import type { PlaybackSnapshot } from "../core/generated/PlaybackSnapshot";
 import type { Accessor, JSX } from "solid-js";
 import type { PlayerFailure } from "../lib/failover";
 
@@ -59,8 +60,9 @@ export interface Engine {
   rate: Accessor<number>;
   tracks: Accessor<Track[]>;
   /** A new source (first start or failover), from `startSec`, then plays unless `hold`: held, it
-   * loads and shows its first frame but never plays or sounds until `play`. */
-  load(url: string, startSec: number, hold?: boolean): void;
+   * loads and shows its first frame but never plays or sounds until `play`. `from` is the core's word for what the
+   * source holds, which the page build's `<video>` needs. */
+  load(url: string, startSec: number, hold?: boolean, from?: Pick<PlaybackSnapshot, "container" | "audio">): void;
   play(): void;
   pause(): void;
   toggle(): void;

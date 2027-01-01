@@ -824,6 +824,8 @@ struct State {
     /// lifts, or an untried link's (`Lease::untried`), written once it plays.
     /// With it, a held zap's Trakt state, shown then.
     held_stream: Option<(ParsedStream, Option<(usize, u64)>)>,
+    /// The playing source's `Lease::untried`: nobody read its link before the player did.
+    untried: bool,
     /// Native servers read every link: this makes one untried.
     #[cfg(test)]
     untried_for_test: bool,
@@ -1100,6 +1102,7 @@ impl State {
             zap_held: false,
             zap_played_ms: 0,
             held_stream: None,
+            untried: false,
             #[cfg(test)]
             untried_for_test: false,
             trakt_kept: None,
@@ -1839,6 +1842,12 @@ impl PlaybackView {
                 }
             }
             note_failure(&mut s);
+            // A browser page cannot tell a dead link from a format it lacks:
+            // a link nobody read that never played did not start here, so the
+            // next version follows once this one's sources are spent.
+            if s.untried && !progressed && !local {
+                failed_to_start(&mut s);
+            }
             s.snapshot.phase = PlaybackPhase::Resolving;
             s.snapshot.key = None;
             s.snapshot.moved = None;
@@ -4452,6 +4461,7 @@ async fn resolve_next(
                     let untried = untried || s.untried_for_test;
                     let held = s.zap_held || untried;
                     s.held_stream = held.then(|| (stream.clone(), played));
+                    s.untried = untried;
                     held
                 };
                 if !held {
@@ -10477,6 +10487,67 @@ mod tests {
             s.empty,
             s.attempts
         );
+    }
+
+    /// A browser page reads no dead link before its player does: one that
+    /// never played moves to the next version, one that had played or that
+    /// the core had read stays with its own.
+    #[tokio::test]
+    async fn an_untried_link_that_never_played_moves_to_the_next_version() {
+        for (untried, progressed, moves) in [
+            (true, false, true),
+            (false, false, false),
+            (true, true, false),
+        ] {
+            let core = Core::temporary("default").unwrap();
+            let versions = crate::views::versions::VersionsView::open(
+                &core,
+                crate::views::versions::film_params(),
+            );
+            let link = |name: &str, n: u32| {
+                stream(&format!(
+                    r#"{{"title":"{name}","url":"http://127.0.0.1:9/{n}.mkv"}}"#
+                ))
+            };
+            let rows = crate::views::versions::rank_for_tests(vec![
+                link("Movie.2020.1080p.WEB-DL.x264-FIRST", 1),
+                link("Movie.2020.720p.WEB-DL.x264-NEXT", 2),
+            ]);
+            let (first, next) = (rows[0].stream.clone(), rows[1].stream.key.clone());
+            while !versions.snapshot().done {
+                mq_rt::sleep(Duration::from_millis(10)).await;
+            }
+            versions.rows_for_tests(rows);
+            versions.recommend_first_for_tests();
+
+            let view = PlaybackView::open(&core, Vec::new(), PlayTarget::default());
+            {
+                let mut s = lock(&view.state);
+                // Any resolve of the empty view stands down.
+                s.run += 1;
+                s.pick = Some(versions.pick(&first.key).handle);
+                s.tried = vec![first.key.clone()];
+                s.candidates = vec![first];
+                s.next = 1;
+                s.untried = untried;
+                s.progressed = progressed;
+                s.snapshot.phase = PlaybackPhase::Ready;
+                s.snapshot.empty = None;
+            }
+            view.fail_over(None, Some("network"), None, "network");
+            let begun = mq_rt::Instant::now();
+            while view.snapshot().phase != PlaybackPhase::Failed && begun.elapsed().as_secs() < 30 {
+                mq_rt::sleep(Duration::from_millis(10)).await;
+            }
+            let s = view.snapshot();
+            assert_eq!(
+                s.attempts.iter().any(|a| a.key == next),
+                moves,
+                "untried {untried}, played {progressed}: {:?} {:?}",
+                s.empty,
+                s.attempts
+            );
+        }
     }
 
     /// Plans/swarm-speed.md v2: a start that ran `LIVE` from its add marks
