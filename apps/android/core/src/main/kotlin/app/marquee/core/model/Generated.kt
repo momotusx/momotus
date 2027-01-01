@@ -2460,6 +2460,8 @@ data class TitleDetails(
     val background: String? = null,
     val logo: String? = null,
     val releaseInfo: String? = null,
+    /** The meta's `released` day (YYYY-MM-DD), null when it names none. */
+    val released: String? = null,
     val runtime: String? = null,
     val genres: List<String> = emptyList(),
     /** From the meta's `Cast` links, in its order, each with TMDB's headshot and role once its credits land (asked with `scores`). */

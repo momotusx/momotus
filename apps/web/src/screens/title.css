@@ -69,6 +69,8 @@
 .vnote .st { display: flex; align-items: flex-start; }
 .vnote .dot { margin-top: .35em; }
 .vnote .vtext { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--vnote-lines); overflow: hidden; }
+.vnote.offer { --vnote-lines: 3; }
+[data-form="phone"] .vnote.offer { --vnote-lines: 4; }
 [data-form="phone"] .vnote { --vnote-lines: 2; margin-top: 10px; text-align: left; }
 .muted { color: var(--muted); }
 /* The facts: a key and value table on solid `surface` (content, so no glass and no edge). */

@@ -30,12 +30,15 @@ import { type LiveView, op, rawOf, type TitleView, titleView, versionsView } fro
 import type { CastMember } from "../core/generated/CastMember";
 import type { DownloadBadge } from "../core/generated/DownloadBadge";
 import type { EmptyKind } from "../core/generated/EmptyKind";
+import type { EmptyVersions } from "../core/generated/EmptyVersions";
 import type { HomeRow } from "../core/generated/HomeRow";
 import type { Episode } from "../core/generated/Episode";
 import type { VersionsSnapshot } from "../core/generated/VersionsSnapshot";
 import { focusEl, goBack, pointerInUse, reducedMotion, remember } from "../focus/dom";
 import { isWebOS, wasmCore } from "../lib/webos";
 import { coreInPage } from "../lib/page";
+import { AppLink } from "../components/app-link";
+import { appDevice, appLine, offersApp, pageEmpty, unreleased } from "../lib/app-offer";
 import { prepareKey, resumeOf } from "../lib/prepare";
 import { form, viewport } from "../form";
 import { airDate, clock, decoded, episodeLabel, initials, offersLibrary, parseVideo, pct, playPath, playState, runtimeMinutes, seasonName, versionsPath } from "../lib/format";
@@ -331,6 +334,11 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
     return (!!e && BACK_ONLY.has(e.kind)) || (header()?.state.state === "ready" && !target() && !header()?.nextAirs);
   };
 
+  // The page, and nothing plays here: the app's line and button stand in Play's place, never in a kids profile.
+  const emptyNow = () => (coreInPage() ? pageEmpty(versions()?.state.data) : (versions()?.state.data?.empty ?? null));
+  const out = () => !unreleased(view.state.episodes.find((e) => e.videoId === target()?.videoId)?.released ?? (series() ? null : d()?.released));
+  const appSaid = () => (coreInPage() && !kidsSession(profiles()) && out() && offersApp(emptyNow()?.kind) ? appLine(appDevice(), props.kind) : null);
+
   // Where Play goes when the core says nothing plays as is (the lead, 2026-10-23): the kept version when
   // the sources are unreachable, else Versions, which holds the state's line, its action and the rows
   // that start. The title page itself never offers Settings, Try again or Choose a version.
@@ -496,6 +504,7 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
                         The next episode not out yet: its day, in place of Play (header.nextAirs). A
                         series watched to its end gets "Play again from S1:E1" from the core as its
                         label. */}
+                    <Show when={!appSaid()} fallback={<AppLink at="title:play" big />}>
                     <Show
                       when={!playInert() && target()}
                       fallback={
@@ -519,9 +528,10 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
                         </RouteA>
                       )}
                     </Show>
+                    </Show>
                     {/* Part way in: the same video from its beginning (not in a Back-only state: it
                         would open the same dead end). */}
-                    <Show when={!playInert() && target()?.resumeMs ? target() : null}>
+                    <Show when={!playInert() && !appSaid() && target()?.resumeMs ? target() : null}>
                       {(t) => (
                         <RouteA class="btn big again" href={playPath(props.kind, props.id, t().videoId)} state={{ startOver: true }} data-f="title:startover" aria-label="Start over" title="Start over">
                           <RotateCcw aria-hidden />
@@ -655,7 +665,7 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
                 <Show when={form() === "tv"}>
                   <RemovalNote />
                 </Show>
-                <VersionNote target={!!target()} noVideo={playInert() && !target()} view={versions()} />
+                <VersionNote target={!!target()} noVideo={playInert() && !target()} view={versions()} app={appSaid()} empty={emptyNow()} />
                 {/* Phone reads top to bottom: episodes before the details. */}
                 <Show when={series() && form() === "phone"}>
                   <Episodes view={view} kind={props.kind} id={props.id} runtime={runtimeMinutes(x().runtime)} art={x().background ?? x().poster} downloads={downloads()} offline={offline()} onDownload={pressDownload} />
@@ -842,21 +852,22 @@ function versionCount(s: VersionsSnapshot | null): number | null {
  * versions could not load (in plain words, `problemWords`). Its slot is as tall as the longest `empty`
  * line from the first paint (`role="status"`), and a longer failure is clamped to it, so nothing moves
  * when it fills. "Finding versions" is not said: Play and the Versions button carry that. */
-function VersionNote(props: { target: boolean; noVideo: boolean; view: LiveView<VersionsSnapshot> | null }) {
+function VersionNote(props: { target: boolean; noVideo: boolean; view: LiveView<VersionsSnapshot> | null; app: string | null; empty: EmptyVersions | null }) {
   const words = () => {
+    if (props.app) return props.app;
     // ponytail: no video and nothing airing has no core state yet; it reads as noResults.
     if (props.noVideo) return choiceWords.empty.noResults.text;
     const v = props.view;
     if (!props.target || !v) return null;
     if (v.state.status.state === "failed") return `Versions could not load. ${problemWords(v.state.status.reason).text}`;
-    const e = v.state.data?.empty;
+    const e = props.empty;
     if (!e) return null;
     // Versions that need an account are said quietly, with their count and no way to an account (the
     // owner, 2026-10-23: accounts are set up in Settings only), as Android and Apple say it.
     return e.kind === "needsAccount" ? blockedWords("needsAccount", e.count).text : emptyEntry(e.kind).text;
   };
   return (
-    <p class="vnote" role="status">
+    <p class="vnote" classList={{ offer: !!props.app }} role="status">
       <Show when={words()}>
         {(w) => (
           <span class="st warn">

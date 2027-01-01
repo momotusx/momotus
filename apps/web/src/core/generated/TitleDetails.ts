@@ -26,7 +26,11 @@ cover: string | null,
  * anime's Kitsu poster, an addon's own art), which keeps the logo or
  * the name with it.
  */
-coverTitled: boolean, background: string | null, logo: string | null, releaseInfo: string | null, runtime: string | null, genres: Array<string>, 
+coverTitled: boolean, background: string | null, logo: string | null, releaseInfo: string | null, 
+/**
+ * The meta's `released` day (YYYY-MM-DD), null when it names none.
+ */
+released: string | null, runtime: string | null, genres: Array<string>, 
 /**
  * From the meta's `Cast` links, in its order, each with TMDB's
  * headshot and role once its credits land (asked with `scores`).
