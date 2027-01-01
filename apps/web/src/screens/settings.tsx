@@ -51,6 +51,7 @@ import { levelingChoice, setLeveling, setSpeakers, SOUND_WORDS, soundSupported, 
 import { headerOnTvNow, previewsOn, setPreviewsOn } from "../lib/trailers";
 import { defaultsWords } from "../lib/defaults";
 import { audioTrackList, isWebOS, wasmCore } from "../lib/webos";
+import { coreInPage } from "../lib/page";
 import reportWords from "../../../shared/report-words.json";
 import { UpdateRow } from "../components/update-row";
 import { addonsSummary, choiceSummary, choiceWords, findAddons, languageName, syncSummary, syncWords, deckCredit, tmdbCredit } from "../lib/words";
@@ -932,7 +933,7 @@ export default function SettingsScreen() {
                   onPick={(v) => chooseForm(v)}
                 />
               </div>
-              <Show when={!wasmCore()}>
+              <Show when={!wasmCore() && !coreInPage()}>
                 <ReportsRow />
               </Show>
             </section>

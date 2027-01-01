@@ -35,6 +35,7 @@ import type { Episode } from "../core/generated/Episode";
 import type { VersionsSnapshot } from "../core/generated/VersionsSnapshot";
 import { focusEl, goBack, pointerInUse, reducedMotion, remember } from "../focus/dom";
 import { isWebOS, wasmCore } from "../lib/webos";
+import { coreInPage } from "../lib/page";
 import { prepareKey, resumeOf } from "../lib/prepare";
 import { form, viewport } from "../form";
 import { airDate, clock, decoded, episodeLabel, initials, offersLibrary, parseVideo, pct, playPath, playState, runtimeMinutes, seasonName, versionsPath } from "../lib/format";
@@ -302,7 +303,7 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
   const ready = createMemo(() => resumeOf(props.kind, props.id, target()), null, { equals: (a, b) => prepareKey(a) === prepareKey(b) });
   createEffect(() => {
     const p = ready();
-    if (p && !wasmCore()) op("prepare", p).catch(() => {});
+    if (p && !wasmCore() && !coreInPage()) op("prepare", p).catch(() => {});
   });
 
   // Open Versions for the play target as soon as the name is known: the

@@ -9,6 +9,8 @@
     "tokens": "bun scripts/tokens.ts",
     "build": "tsc --noEmit && vite build",
     "build:webos": "tsc --noEmit && vite build --mode webos && bun scripts/webos-check.ts",
+    "build:page": "bash scripts/build-page-core.sh && tsc --noEmit && vite build --mode page",
+    "e2e:page": "playwright test -c playwright.page.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test --isolate src",
     "e2e": "playwright test",

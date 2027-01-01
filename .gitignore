@@ -33,3 +33,5 @@
 
 # Prebuilt wasm tools for build-wasm.sh (plans/webos.md 2)
 /.tools/
+/apps/web/page-core/
+/apps/web/dist-page/
