@@ -17,6 +17,14 @@ host.setOnDied((message) => {
 });
 core = require(path.resolve(process.argv[2]));
 
+// The browser page's host (apps/web/src/core/page/host.ts) answers `blocked` for a fetch it was refused; LG's never
+// does, so the path is faked here for the names below.
+const fetch = global.mqHost.fetch;
+global.mqHost.fetch = (id, request) =>
+  /\/blocked[^/]*$/.test(JSON.parse(request).url)
+    ? setImmediate(() => core.fetched(id, JSON.stringify({ error: 'blocked' })))
+    : fetch(id, request);
+
 const FILE = Buffer.alloc(1 << 20, 7);
 const PLAYLIST = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg0.ts\n#EXT-X-ENDLIST\n';
 const SRT = '1\n00:00:01,000 --> 00:00:02,000\nHello\n';
@@ -72,9 +80,10 @@ function route(req, res) {
 const server = http.createServer(route).listen(0, '127.0.0.1', async () => {
   const base = 'http://127.0.0.1:' + server.address().port;
   const addon = base + '/manifest.json';
-  const open = (p, hls, sub) => core.open_lease(base + p, addon, hls, sub ? base + sub : '').then(JSON.parse);
+  const open = (p, hls, sub, name) =>
+    core.open_lease(base + p, addon, hls, sub ? base + sub : '', name || 'film.mp4').then(JSON.parse);
   const cases = [
-    ['a ranged file is leased under its own URL', () => open('/film.mp4', true), (r) => r.url === base + '/film.mp4' && r.format === null],
+    ['a ranged file is leased under its own URL', () => open('/film.mp4', true), (r) => r.url === base + '/film.mp4' && r.format === null && r.untried === false],
     [
       'a server that ignores Range is read only to the sniff size',
       // The server sees the dropped connection a moment after the answer.
@@ -84,6 +93,19 @@ const server = http.createServer(route).listen(0, '127.0.0.1', async () => {
     ['an HLS playlist is leased as listed', () => open('/live.m3u8', true), (r) => r.url === base + '/live.m3u8' && r.format === 'm3u8'],
     ['HLS for a player without it fails with the format words', () => open('/live.m3u8', false), (r) => /format/.test(r.error)],
     ['a redirect chain leases its final URL', () => open('/r1', true), (r) => r.url === base + '/film.mp4'],
+    [
+      'a first read the page host calls blocked is leased, for the player to try',
+      () => open('/blocked.mp4', true),
+      (r) => r.url === base + '/blocked.mp4' && r.format === null && r.untried === true,
+    ],
+    [
+      'a blocked file name with # and ? still says it is a playlist',
+      () => open('/blocked', true, '', 'Show #1? the end.m3u8'),
+      (r) => r.format === 'm3u8',
+    ],
+    ['a blocked playlist is still a playlist', () => open('/blocked.m3u8', true), (r) => r.format === 'm3u8'],
+    ['a blocked playlist a player cannot play fails with the format words', () => open('/blocked.m3u8', false), (r) => /format/.test(r.error)],
+    ["LG's host refuses a dead link", () => core.open_lease('http://127.0.0.1:1/film.mp4', base + '/manifest.json', true, '', 'film.mp4').then(JSON.parse), (r) => r.error === 'The source could not be reached'],
     ['a 404 fails with its words', () => open('/gone.mp4', true), (r) => r.error === 'The link no longer exists'],
     [
       'a subtitle is served as WebVTT, never cached',

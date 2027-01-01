@@ -10,8 +10,9 @@ export default defineConfig({
   timeout: 90_000,
   use: { baseURL: `http://127.0.0.1:${PORT}`, colorScheme: "dark" },
   projects: [
-    { name: "chromium", use: devices["Desktop Chrome"] },
-    { name: "firefox", use: devices["Desktop Firefox"] },
+    // `films.example.net` is this machine (e2e-page/fixture.ts).
+    { name: "chromium", use: { ...devices["Desktop Chrome"], launchOptions: { args: ["--host-resolver-rules=MAP films.example.net 127.0.0.1"] } } },
+    { name: "firefox", use: { ...devices["Desktop Firefox"], launchOptions: { firefoxUserPrefs: { "network.dns.localDomains": "films.example.net" } } } },
   ],
   webServer: { command: "bun e2e-page/serve.ts", url: `http://127.0.0.1:${PORT}`, reuseExistingServer: false, env: { PORT: String(PORT) } },
 });

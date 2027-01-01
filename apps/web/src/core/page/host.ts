@@ -118,7 +118,7 @@ export function pageHost({ core, slots, died, log = () => {}, fetch: send = fetc
   async function run(req: HostRequest, signal: AbortSignal): Promise<HostResponse> {
     const url = new URL(req.url);
     const headers = req.headers.filter(([name]) => !FORBIDDEN.test(name));
-    const res = await send(req.url, {
+    const sent = send(req.url, {
       method: req.method,
       headers,
       body: req.body ? fromBase64(req.body) : undefined,
@@ -127,6 +127,12 @@ export function pageHost({ core, slots, died, log = () => {}, fetch: send = fetc
       referrerPolicy: "no-referrer",
       redirect: headers.every(([name]) => PLAIN.test(name)) ? "follow" : "error",
     });
+    // A page cannot tell "refused by CORS" from "host down": both reject. The core lets the player try such a video.
+    const res = await sent.catch((e) => {
+      if (signal.aborted) throw e;
+      return null;
+    });
+    if (!res) return { error: "blocked" };
     // The browser followed the redirects: none may have led from a public host to a private one.
     const final = res.url || req.url;
     if (writtenPrivate(new URL(final).hostname) && !writtenPrivate(url.hostname)) return { error: "refused" };

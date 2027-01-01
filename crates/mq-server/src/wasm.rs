@@ -92,7 +92,6 @@ impl StreamServer {
         deadline: Duration,
         plays: &[Format],
     ) -> Result<Lease, String> {
-        let _ = filename;
         let Upstream::Http {
             url,
             headers,
@@ -103,8 +102,8 @@ impl StreamServer {
             return Err(FORMAT_NOT_HERE.into());
         };
         let http = upstream_http(&self.shared.http, addon_url.as_ref());
-        let detect = detect(http, &url, headers, plays);
-        let (source, format) = match mq_rt::timeout(deadline, detect).await {
+        let detect = detect(http, &url, filename, headers, plays);
+        let (source, format, untried) = match mq_rt::timeout(deadline, detect).await {
             Ok(found) => found?,
             Err(_) => return Err(SILENT.into()),
         };
@@ -124,6 +123,7 @@ impl StreamServer {
         Ok(Lease {
             url,
             format,
+            untried,
             token,
             playback,
             shared: self.shared.clone(),
@@ -169,9 +169,10 @@ impl StreamServer {
 async fn detect(
     http: HttpClient,
     url: &str,
+    filename: &str,
     headers: Vec<(String, String)>,
     plays: &[Format],
-) -> Result<(RangeSource, Option<Format>), String> {
+) -> Result<(RangeSource, Option<Format>, bool), String> {
     let source = RangeSource {
         http,
         final_url: url.to_owned(),
@@ -179,11 +180,26 @@ async fn detect(
         len: None,
     };
     let opts = source.options();
-    let prefix = source
+    let read = source
         .http
         .get_prefix(url, 0, manifest::SNIFF as u64, &opts)
-        .await
-        .map_err(|e| open_error(&e).words)?;
+        .await;
+    let prefix = match read {
+        Ok(prefix) => prefix,
+        // A browser page may not read this host, yet its `<video>` may: not
+        // known, so the player tries, and the names alone say what it is.
+        Err(e) if e.blocked() => {
+            // Set as a path, so a `#` or `?` in the name stays in it.
+            let mut named = Url::parse("file:///").map_err(|_| UNREACHABLE.to_owned())?;
+            named.set_path(filename);
+            let format = manifest::declared(None, &[url, named.as_str()]).map(|d| match d {
+                Declared::Hls => Format::Hls,
+                Declared::Dash => Format::Dash,
+            });
+            return leased(source, format, plays, true);
+        }
+        Err(e) => return Err(open_error(&e).words),
+    };
     let answer = &prefix.response;
     if !(200..300).contains(&answer.status) {
         return Err(StatusCode::from_u16(answer.status).map_or(UNREACHABLE.to_owned(), refused));
@@ -198,19 +214,29 @@ async fn detect(
         ..source
     };
     if declared.is_none() && !manifest::candidate(content_type, len) {
-        return Ok((source, None));
+        return Ok((source, None, false));
     }
     let format = match (manifest::sniff(&answer.body), declared) {
         (Sniffed::Hls, None | Some(Declared::Hls)) => Format::Hls,
         (Sniffed::Dash, None | Some(Declared::Dash)) => Format::Dash,
-        (Sniffed::File, None) => return Ok((source, None)),
+        (Sniffed::File, None) => return Ok((source, None, false)),
         // Declared but not that format: never handed to the player raw.
         _ => return Err(UNREADABLE_PLAYLIST.into()),
     };
-    if !plays.contains(&format) {
+    leased(source, Some(format), plays, false)
+}
+
+/// The lease, unless it is a playlist the player cannot play as listed.
+fn leased(
+    source: RangeSource,
+    format: Option<Format>,
+    plays: &[Format],
+    untried: bool,
+) -> Result<(RangeSource, Option<Format>, bool), String> {
+    if format.is_some_and(|f| !plays.contains(&f)) {
         return Err(FORMAT_NOT_HERE.into());
     }
-    Ok((source, Some(format)))
+    Ok((source, format, untried))
 }
 
 /// The whole body's length: `Content-Range`'s total for a 206, the body for

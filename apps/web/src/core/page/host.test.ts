@@ -63,8 +63,11 @@ describe("fetch", () => {
     expect(await fetched(send)).toEqual({ error: "refused" });
   });
 
-  test("a failure and a timeout are their kinds", async () => {
-    expect(await fetched(async () => Promise.reject(new TypeError("no")))).toEqual({ error: "reset" });
+  test("a rejected fetch is blocked; a timeout and a broken body keep their kinds", async () => {
+    // A page cannot tell "refused by CORS" from "host down": both reject with a TypeError.
+    expect(await fetched(async () => Promise.reject(new TypeError("no")))).toEqual({ error: "blocked" });
+    const broken = async () => new Response(new ReadableStream({ pull: (c) => c.error(new TypeError("cut")) }));
+    expect(await fetched(broken)).toEqual({ error: "reset" });
     const hang = (_: string, init: RequestInit) => new Promise<Response>((_, no) => init.signal?.addEventListener("abort", () => no(new Error("aborted"))));
     expect(await fetched(hang, { timeoutMs: 5 })).toEqual({ error: "timeout" });
   });

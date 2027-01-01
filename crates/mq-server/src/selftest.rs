@@ -9,10 +9,16 @@ use wasm_bindgen::prelude::*;
 
 /// Opens `url` as a stream of the install at `addon` (its host is the one
 /// private address the playback may reach), for a player that plays HLS
-/// when `hls`. Answers `{url, format}` or `{error}`, and with `subtitle`
+/// when `hls`, of a file called `name`. Answers `{url, format, untried}` or `{error}`, and with `subtitle`
 /// the lease's VTT for that file as `answer` serves it.
 #[wasm_bindgen]
-pub async fn open_lease(url: String, addon: String, hls: bool, subtitle: String) -> String {
+pub async fn open_lease(
+    url: String,
+    addon: String,
+    hls: bool,
+    subtitle: String,
+    name: String,
+) -> String {
     mq_rt::set_panic_hook();
     set_origin(SocketAddr::from(([127, 0, 0, 1], 47801)));
     let http = HttpClient::new(ClientConfig::default()).expect("a client");
@@ -24,16 +30,14 @@ pub async fn open_lease(url: String, addon: String, hls: bool, subtitle: String)
     };
     let plays = if hls { vec![Format::Hls] } else { Vec::new() };
     let deadline = Duration::from_secs(10);
-    let lease = match server
-        .open_for(upstream, "film.mp4", deadline, &plays)
-        .await
-    {
+    let lease = match server.open_for(upstream, &name, deadline, &plays).await {
         Ok(lease) => lease,
         Err(error) => return serde_json::json!({ "error": error }).to_string(),
     };
     let mut out = serde_json::json!({
         "url": lease.url,
         "format": lease.format.map(Format::extension),
+        "untried": lease.untried,
     });
     if !subtitle.is_empty() {
         let served = lease

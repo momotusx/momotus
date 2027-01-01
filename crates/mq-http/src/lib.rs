@@ -46,6 +46,7 @@ const MAX_REDIRECTS: usize = 5;
 const OUT_OF_SCOPE: &str = "outside the playback's scope";
 /// A hop a handle's `HopRule` refuses.
 const OUT_OF_HOPS: &str = "outside the source's hosts";
+const BLOCKED: &str = "blocked by the browser";
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -119,6 +120,13 @@ impl HttpError {
     /// http), as opposed to a name that resolved only to private addresses.
     pub fn hop_refused(&self) -> bool {
         matches!(self, HttpError::BlockedPrivate(m) if m == OUT_OF_HOPS)
+    }
+
+    /// A browser page's `fetch` was rejected (webOS's core built for a page
+    /// only): the host refuses the page (CORS) or nothing answers, and a page
+    /// cannot tell which. A `<video>` needs no such permission.
+    pub fn blocked(&self) -> bool {
+        matches!(self, HttpError::Network(m) if m == BLOCKED)
     }
 
     /// The name did not resolve (no such name, or no address for it): unlike

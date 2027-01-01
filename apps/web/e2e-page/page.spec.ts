@@ -1,7 +1,7 @@
 /** The built page (`bun run build:page`) with no bridge: the core runs in a Worker of the page. First run, Home, a
  * title, a reload that keeps the library, and a second tab. */
 import { expect, type Page, test } from "@playwright/test";
-import { FILM, serveNetwork } from "./fixture";
+import { FILM, firstRun, serveNetwork } from "./fixture";
 
 const link = (page: Page, name: string) => page.getByRole("link", { name }).first();
 
@@ -11,11 +11,7 @@ test("Home, a title, a reload and a second tab", async ({ context, page }) => {
   await serveNetwork(context);
 
   const t0 = Date.now();
-  await page.goto("/");
-  await page.getByRole("button", { name: "Get started" }).or(link(page, "Get started")).click();
-  await page.getByRole("textbox").first().fill("Ada");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Start watching" }).click();
+  await firstRun(page);
   await expect(link(page, FILM.name)).toBeVisible();
   console.log(`first visit to Home, through first run: ${Date.now() - t0} ms`);
 
