@@ -143,6 +143,33 @@ test('a newer IPK downloads through a redirect, is checked and waits for Install
   assert.strictEqual((fs.statSync(path.join(dir, staged[0])).mode & 0o777).toString(8), '700');
 });
 
+test('a waiting IPK is taken up again after a restart, anything else left behind is downloaded anew', async () => {
+  const dir = h.tmpDir();
+  const key = keys(dir);
+  const bytes = ipk(APP);
+  const s = await site({ '/feed': sign(key, { webos: entry(bytes) }), '/ipk': bytes });
+  let downloads = 0;
+  const get = (url, limit, sink) => {
+    if (/moved$/.test(url)) downloads += 1;
+    return s.get(url, limit, sink);
+  };
+  const kept = () => fs.readdirSync(dir).filter((n) => n.indexOf('momotus-update-') === 0);
+  const start = () => updater({ dir, keyPem: key.pub, get }).u.check(false);
+  const ready = { kind: 'ready', version: '0.5.0' };
+  assert.deepStrictEqual(await start(), ready);
+  const first = kept();
+  // A new updater is a new start of the service.
+  assert.deepStrictEqual(await start(), ready);
+  assert.strictEqual(downloads, 1);
+  assert.deepStrictEqual(kept(), first);
+  // Cut off halfway, or an older version's: never offered, and not left to pile up.
+  fs.writeFileSync(path.join(dir, first[0], 'momotus.ipk'), bytes.slice(0, 100));
+  assert.deepStrictEqual(await start(), ready);
+  s.close();
+  assert.strictEqual(downloads, 2);
+  assert.strictEqual(kept().length, 1);
+});
+
 test('another app, a changed IPK, a bad signature or a lower version is never staged', async () => {
   const dir = h.tmpDir();
   const key = keys(dir);
