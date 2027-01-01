@@ -424,3 +424,74 @@ async fn statuses_failures_and_prefixes() {
         Some("identity")
     );
 }
+
+#[tokio::test]
+async fn a_host_that_followed_the_redirects_says_where_it_ended() {
+    host(
+        &[("a.example", &[PUBLIC_A]), ("b.example", &[PUBLIC_B])],
+        |_| {
+            let mut answer = ok("done");
+            answer["finalUrl"] = json!("https://b.example/x");
+            answer
+        },
+    );
+    let opts = RequestOptions::default();
+    let response = get(&client(), "https://a.example/m", &opts).await.unwrap();
+    assert_eq!(response.final_url.as_str(), "https://b.example/x");
+    assert_eq!(requests().len(), 1);
+}
+
+#[tokio::test]
+async fn redirects_the_host_followed_obey_the_hop_rules() {
+    host(
+        &[("a.example", &[PUBLIC_A]), ("b.example", &[PUBLIC_B])],
+        |r| {
+            let mut answer = ok("x");
+            answer["finalUrl"] = json!(match url_of(r) {
+                "https://a.example/lan" => "https://10.0.0.1/admin",
+                "https://a.example/name" => "https://localhost/admin",
+                "https://a.example/down" => "http://a.example/down",
+                "https://a.example/away" => "https://b.example/x",
+                url => url,
+            });
+            answer
+        },
+    );
+    let http = client();
+    let opts = RequestOptions::default();
+    for path in ["lan", "name"] {
+        let url = format!("https://a.example/{path}");
+        let err = get(&http, &url, &opts).await.unwrap_err();
+        assert!(err.to_string().contains("public to a private"), "{err}");
+    }
+    let err = get(&http, "https://a.example/down", &opts)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("https to http"), "{err}");
+    get(&http.to_plain_http(), "https://a.example/down", &opts)
+        .await
+        .unwrap();
+    let rule = http.with_hops(HopRule::under("a.example"));
+    for path in ["down", "away"] {
+        let url = format!("https://a.example/{path}");
+        let err = get(&rule, &url, &opts).await.unwrap_err();
+        assert!(err.hop_refused(), "{path}: {err:?}");
+    }
+    let stay = http.with_hops(HopRule::new(|_| true, false));
+    let err = get(&stay, "https://a.example/away", &opts)
+        .await
+        .unwrap_err();
+    assert!(err.hop_refused(), "{err:?}");
+    // The same address, fragment aside, is no redirect.
+    get(&stay, "https://a.example/same#part", &opts)
+        .await
+        .unwrap();
+    test_dns::set_interfaces(&http, Ok(Vec::new()));
+    let err = get(&http.scoped(&[]), "https://a.example/lan", &opts)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, HttpError::BlockedPrivate(m) if m == OUT_OF_SCOPE),
+        "{err:?}"
+    );
+}

@@ -14,7 +14,7 @@ import { ProfileMenu } from "./components/avatar";
 import Brand from "./components/brand";
 import { DownloadStatus, OfflineBanner } from "./components/download";
 import { KidsMenuHost } from "./components/kids";
-import { bridge, link, listEveryKind, lostWords, takenOff } from "./core/client";
+import { bridge, elsewhere, keepsNothing, setKeepsNothing, link, listEveryKind, lostWords, takenOff } from "./core/client";
 // Error reports: the core hears who this app is and its uncaught errors (plans/error-reports.md 6.5).
 import "./core/reports";
 // The debrid accounts follow the core from the start, whatever screen is open.
@@ -399,6 +399,7 @@ function Shell(props: RouteSectionProps) {
   return (
     <div class="app" ref={watchScroll}>
       {/* A lost core takes the profile with it: nothing shows until a reload starts the next one. */}
+      <Show when={!elsewhere()} fallback={<main class="stub"><h1>Momotus</h1><p role="status">Momotus is open in another tab.</p></main>}>
       <Show when={link() !== "closed"}>
         <Show
           when={profiles()}
@@ -476,6 +477,15 @@ function Shell(props: RouteSectionProps) {
             </Show>
           </Show>
         </Show>
+      </Show>
+      </Show>
+      <Show when={keepsNothing() && link() !== "closed"}>
+        <p class="banner" role="status">
+          This window keeps nothing. Your library is gone when you close it.
+          <button class="banner-x" data-f="banner:keeps-nothing" aria-label="Dismiss" onClick={() => setKeepsNothing(false)}>
+            <X aria-hidden />
+          </button>
+        </p>
       </Show>
       <Show when={link() === "closed"}>
         {/* A TV whose service could not be started again: a reload cannot help, reopening the app can. */}

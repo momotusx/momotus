@@ -1,5 +1,6 @@
 import { defineConfig, searchForWorkspaceRoot, type UserConfig } from "vite";
 import solid from "vite-plugin-solid";
+import { page } from "./scripts/page-build";
 import { webos } from "./scripts/webos-build";
 
 export default defineConfig(({ mode }): UserConfig => {
@@ -10,5 +11,6 @@ export default defineConfig(({ mode }): UserConfig => {
     build: { target: "es2020" },
   };
   // The LG webOS TV build (plans/webos.md section 2): Chromium 79, served by the app's own service.
+  if (mode === "page") return page(config);
   return mode === "webos" ? webos(config) : config;
 });
