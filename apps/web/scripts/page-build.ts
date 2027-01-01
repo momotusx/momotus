@@ -1,7 +1,7 @@
 /** The page build (`vite build --mode page`, after scripts/build-page-core.sh): `dist-page/` is static files only,
  * the core in a Worker of the page. The other builds never load this file. */
 
-import { copyFileSync, existsSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin, UserConfig } from "vite";
 
@@ -19,13 +19,20 @@ export function page(config: UserConfig): UserConfig {
         { find: /^\.{1,2}(\/core)?\/page-transport$/, replacement: join(ROOT, "src/core/page/transport.ts") },
       ],
     },
-    plugins: [...(config.plugins ?? []), spaFallback()],
+    plugins: [...(config.plugins ?? []), siteFiles()],
     worker: { format: "es" },
     build: { ...config.build, outDir: "dist-page", emptyOutDir: true },
   };
 }
 
-/** A plain static server knows no routes: `404.html` is the app again, so a reload on a title page opens it. */
-function spaFallback(): Plugin {
-  return { name: "momotus-page-fallback", closeBundle: () => copyFileSync(join(ROOT, "dist-page/index.html"), join(ROOT, "dist-page/404.html")) };
+/** The page's own static files. `404.html` is the app again (a plain static server knows no routes, and a reload
+ * on a title page opens it); `free/` is the "Free to watch" addon (page-addon/). */
+function siteFiles(): Plugin {
+  return {
+    name: "momotus-page-site",
+    closeBundle: () => {
+      copyFileSync(join(ROOT, "dist-page/index.html"), join(ROOT, "dist-page/404.html"));
+      cpSync(join(ROOT, "page-addon/free"), join(ROOT, "dist-page/free"), { recursive: true });
+    },
+  };
 }

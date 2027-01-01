@@ -32,6 +32,7 @@ import { form } from "../form";
 import { resetHistoryBase } from "../history";
 import { type AvatarColor, formatAvatar, formColors, parseAvatar } from "../lib/avatar";
 import { catalogMissing, choicesFor, defaultsWords, grouped, switchable } from "../lib/defaults";
+import { addFreeFilms, offHere, sourcesOn } from "../lib/free";
 import { deviceSubtitleLanguage, firstRunWords as fw, MORE, nextStep, NONE, setupChips, setupPatch, type Step } from "../lib/first-run";
 import { kidsSession, ownerOf } from "../lib/kids";
 import { profileProblem } from "../lib/profiles";
@@ -83,7 +84,8 @@ function leave(navigate: (to: string, o?: { replace?: boolean }) => void, to: st
  * `installDefaults` ends `fresh`, so Home stops sending the profile here. */
 export async function installAllDefaults() {
   const d = await op<DefaultAddons>("defaultAddons");
-  await op("installDefaults", { choices: choicesFor(d.addons, new Set()) });
+  await op("installDefaults", { choices: choicesFor(d.addons, offHere(d.addons)) });
+  await addFreeFilms(op, location.origin);
 }
 
 type FirstStep = "welcome" | "login" | "profile" | "setup";
@@ -542,7 +544,7 @@ function SetupStep() {
       <div class="sfoot">
         <span class="srcl">
           <Layers aria-hidden />
-          {fw.sourcesOn}
+          {sourcesOn()}
           <A class="flink" href="/welcome?step=2&review=1&first=1" data-f="setup:review">
             {fw.review}
           </A>
@@ -629,13 +631,14 @@ export function DefaultRow(props: {
  * the rows with a switch, then goes Home (Home's card) or back to the setup sheet (first run's Review). */
 function Recommended(props: { defaults: DefaultAddons | null; error: string | null; hasCatalog: boolean; review: boolean; first: boolean }) {
   const navigate = useNavigate();
-  const [off, setOff] = createSignal<ReadonlySet<string>>(new Set());
+  const [chosen, setOff] = createSignal<ReadonlySet<string> | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [problem, setProblem] = createSignal<string | null>(null);
   const [more, setMore] = createSignal(false);
   // One primary: Continue, unless a link waits in the field (then Install).
   const [draft, setDraft] = createSignal("");
   const all = () => props.defaults?.addons ?? [];
+  const off = () => chosen() ?? offHere(all());
   const shown = () => (props.review ? switchable(all()) : all());
   const toggle = (key: string) => {
     const next = new Set(off());
@@ -649,6 +652,8 @@ function Recommended(props: { defaults: DefaultAddons | null; error: string | nu
     setProblem(null);
     try {
       await op("installDefaults", { choices: choicesFor(all(), off()) });
+      // This ends first run too, so the films come with it.
+      if (props.first) await addFreeFilms(op, location.origin);
       if (props.first) goBack();
       else leave(navigate, "/");
     } catch (e) {

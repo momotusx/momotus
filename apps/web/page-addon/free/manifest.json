@@ -1,0 +1,69 @@
+{
+  "id": "app.momotus.free",
+  "version": "1.0.0",
+  "name": "Free to watch",
+  "description": "Films in the public domain, played from the Internet Archive.",
+  "types": [
+    "movie"
+  ],
+  "idPrefixes": [
+    "tt0063350",
+    "tt0032599",
+    "tt0042369",
+    "tt0037638",
+    "tt0054033",
+    "tt0033891",
+    "tt0038991",
+    "tt0046414",
+    "tt0047542",
+    "tt0034012",
+    "tt0039152",
+    "tt0029322",
+    "tt0025586",
+    "tt0039645",
+    "tt0044789",
+    "tt0031397",
+    "tt0029606",
+    "tt0038988",
+    "tt0031593",
+    "tt0041098"
+  ],
+  "resources": [
+    "catalog",
+    {
+      "name": "stream",
+      "types": [
+        "movie"
+      ],
+      "idPrefixes": [
+        "tt0063350",
+        "tt0032599",
+        "tt0042369",
+        "tt0037638",
+        "tt0054033",
+        "tt0033891",
+        "tt0038991",
+        "tt0046414",
+        "tt0047542",
+        "tt0034012",
+        "tt0039152",
+        "tt0029322",
+        "tt0025586",
+        "tt0039645",
+        "tt0044789",
+        "tt0031397",
+        "tt0029606",
+        "tt0038988",
+        "tt0031593",
+        "tt0041098"
+      ]
+    }
+  ],
+  "catalogs": [
+    {
+      "type": "movie",
+      "id": "free",
+      "name": "Films free to watch"
+    }
+  ]
+}

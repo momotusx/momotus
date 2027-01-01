@@ -13,5 +13,5 @@
     "types": ["vite/client", "bun-types"],
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "e2e", "scripts", "e2e-page", "playwright.config.ts", "playwright.page.config.ts", "vite.config.ts"]
+  "include": ["src", "e2e", "scripts", "e2e-page", "page-addon", "playwright.config.ts", "playwright.page.config.ts", "vite.config.ts"]
 }
