@@ -1110,15 +1110,21 @@ impl VersionsView {
     /// episode, not the app's. A refused target opens denied: no work, an
     /// empty snapshot, and `denied()` says so.
     pub fn open_checked(core: &Core, params: VersionsParams, item_id: Option<&str>) -> Self {
-        Self::open_with(core, params, item_id, false)
+        Self::open_with(core, params, item_id, false, Vec::new())
     }
 
     /// `open_checked` ranked to download (plans/offline-downloads.md 4.5):
     /// no speed rule, the size limit on every row, only what fits whole,
     /// the smaller file first among versions as good, and no row for a
-    /// download already kept.
-    pub fn open_to_download(core: &Core, params: VersionsParams, item_id: Option<&str>) -> Self {
-        Self::open_with(core, params, item_id, true)
+    /// download already kept. Sources whose key digest is in `refused` are
+    /// not ranked.
+    pub fn open_to_download(
+        core: &Core,
+        params: VersionsParams,
+        item_id: Option<&str>,
+        refused: Vec<String>,
+    ) -> Self {
+        Self::open_with(core, params, item_id, true, refused)
     }
 
     fn open_with(
@@ -1126,6 +1132,7 @@ impl VersionsView {
         mut params: VersionsParams,
         item_id: Option<&str>,
         download: bool,
+        refused: Vec<String>,
     ) -> Self {
         let verified = if core.policy().kids() {
             let Some(verified) = verify_play(core, &params.kind, item_id, &params.video_id) else {
@@ -1294,6 +1301,7 @@ impl VersionsView {
             remembered: resumes(core, &item_id, &params.video_id),
             params,
             item_id,
+            refused,
         });
         lock(&state).ranking = Some(ranking.clone());
         if !download {
@@ -2613,6 +2621,8 @@ struct Ranking {
     /// The release a Resume of this video plays: the title's remembered
     /// one, when the video has a resume point.
     remembered: Option<String>,
+    /// Digests of sources a download refused.
+    refused: Vec<String>,
 }
 
 /// The title's remembered release when `video_id` resumes (it has a resume
@@ -2740,9 +2750,16 @@ fn pins(s: &State, ranking: &Ranking) -> Vec<String> {
 /// with the view's input and the cap now.
 fn rank_lists(s: &mut State, ranking: &Ranking) {
     let pins = pins(s, ranking);
-    s.ranked = rank(s.streams.clone(), &input(ranking, &s.rank, s.cap, &pins));
-    s.archive_ranked = rank(s.archive.clone(), &input(ranking, &s.rank, s.cap, &pins));
-    s.plugins_ranked = rank(s.plugins.clone(), &input(ranking, &s.rank, s.cap, &pins));
+    let taken = |streams: &[ParsedStream]| {
+        let mut streams = streams.to_vec();
+        if !ranking.refused.is_empty() {
+            streams.retain(|st| !ranking.refused.contains(&mq_streams::key_digest(&st.key)));
+        }
+        streams
+    };
+    s.ranked = rank(taken(&s.streams), &input(ranking, &s.rank, s.cap, &pins));
+    s.archive_ranked = rank(taken(&s.archive), &input(ranking, &s.rank, s.cap, &pins));
+    s.plugins_ranked = rank(taken(&s.plugins), &input(ranking, &s.rank, s.cap, &pins));
 }
 
 fn rerank(s: &mut State, ranking: &Ranking) {
@@ -3622,6 +3639,7 @@ mod tests {
             torrent('b', 300, "Movie.2020.720p.WEBRip.x264-BETA"),
         ];
         let ranking = Arc::new(Ranking {
+            refused: Vec::new(),
             cap: None,
             params: film_params(),
             kids: None,
@@ -3637,6 +3655,7 @@ mod tests {
             .map(|r| r.stream.key.clone())
             .unwrap();
         let resumes = Arc::new(Ranking {
+            refused: Vec::new(),
             cap: None,
             params: film_params(),
             kids: None,
@@ -3670,6 +3689,7 @@ mod tests {
         let link =
             wire(r#"{"title":"Movie.2020.720p.WEB-DL.x264-L","url":"https://a.example/m.mkv"}"#);
         let ranking = Arc::new(Ranking {
+            refused: Vec::new(),
             cap: None,
             params: film_params(),
             kids: None,
@@ -4020,6 +4040,7 @@ mod tests {
 
     fn capped(cap: Option<u64>, remembered: Option<String>) -> Arc<Ranking> {
         Arc::new(Ranking {
+            refused: Vec::new(),
             cap,
             params: film_params(),
             kids: None,
@@ -4242,6 +4263,7 @@ mod tests {
         let mut s = lock(&view.state);
         s.archive = vec![twin];
         let ranking = Arc::new(Ranking {
+            refused: Vec::new(),
             params: VersionsParams {
                 last_binge_group: Some("big-4k".into()),
                 ..film_params()

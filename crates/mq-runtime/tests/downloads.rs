@@ -2,7 +2,9 @@
 //! their queue, and playing them with no network.
 
 use mq_library::AddonRow;
-use mq_runtime::downloads::{AddRequest, DownloadReason, DownloadRow, DownloadState, Link, Scope};
+use mq_runtime::downloads::{
+    Action, AddRequest, DownloadReason, DownloadRow, DownloadState, Link, Scope,
+};
 use mq_runtime::{Core, PlayTarget, PlaybackPhase, PlaybackView, VersionsParams, VersionsView};
 use mq_streams::{DeviceCaps, StreamPrefs, Target};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -209,6 +211,8 @@ struct Extras {
     subtitles_fail: bool,
     /// What a subtitle's file holds instead of its one line.
     bodies: Vec<(&'static str, String)>,
+    /// Every stream answer after the first takes this long.
+    again: Duration,
 }
 
 /// The poster a test addon serves.
@@ -217,7 +221,11 @@ const POSTER: &[u8] = b"\xFF\xD8\xFF\xE0 a poster";
 async fn addon_serving(stream: serde_json::Value, delay: Duration, extras: Extras) -> AddonRow {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let streams = serde_json::json!({ "streams": [stream] }).to_string();
+    let listed = match stream {
+        serde_json::Value::Array(all) => all,
+        one => vec![one],
+    };
+    let streams = serde_json::json!({ "streams": listed }).to_string();
     let poster = match extras.public_name {
         Some(name) => {
             mq_http::test_dns::set_public(name, &[std::net::Ipv4Addr::LOCALHOST.into()]);
@@ -249,13 +257,15 @@ async fn addon_serving(stream: serde_json::Value, delay: Duration, extras: Extra
     }})
     .to_string();
     let subtitles_fail = extras.subtitles_fail;
+    let again = extras.again;
+    let listings = Arc::new(AtomicUsize::new(0));
     let bodies = Arc::new(extras.bodies);
     tokio::spawn(async move {
         loop {
             let Ok((mut socket, _)) = listener.accept().await else {
                 return;
             };
-            let bodies = bodies.clone();
+            let (bodies, listings) = (bodies.clone(), listings.clone());
             let (streams, meta, series, subtitles) = (
                 streams.clone(),
                 meta.clone(),
@@ -321,7 +331,8 @@ async fn addon_serving(stream: serde_json::Value, delay: Duration, extras: Extra
                 } else if head.contains("/meta/") {
                     meta
                 } else {
-                    tokio::time::sleep(delay).await;
+                    let nth = listings.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(if nth > 0 { again } else { delay }).await;
                     streams
                 };
                 let resp = format!(
@@ -640,6 +651,155 @@ async fn a_page_instead_of_a_video_fails() {
     assert_eq!(row.reason, Some(DownloadReason::NotVideo));
     // Refused at its first bytes, not after downloading the page.
     assert_eq!(row.bytes_done, 0, "{row:?}");
+}
+
+/// The start of a ZIP: a direct link that answers one is no video.
+fn zip() -> Arc<Vec<u8>> {
+    let mut bytes = b"PK\x03\x04".to_vec();
+    bytes.resize(1 << 20, 0);
+    Arc::new(bytes)
+}
+
+/// One addon listing each of `urls` as a version of its own, best first.
+async fn addon_of_versions(urls: &[String]) -> AddonRow {
+    addon_listing(versions_of(urls), Duration::ZERO).await
+}
+
+/// The streams of [`addon_of_versions`].
+fn versions_of(urls: &[String]) -> serde_json::Value {
+    let releases = [
+        ("1080p", "BluRay.x264-AAA"),
+        ("720p", "WEB-DL.x264-BBB"),
+        ("480p", "WEB-DL.x264-CCC"),
+        ("360p", "DVDRip.x264-DDD"),
+    ];
+    urls.iter()
+        .zip(releases)
+        .map(|(url, (height, release))| {
+            let file = format!("Sintel.2010.{height}.{release}.mp4");
+            serde_json::json!({
+                "name": format!("Direct\n{height}"),
+                "title": file,
+                "url": url,
+                "behaviorHints": { "filename": file }
+            })
+        })
+        .collect()
+}
+
+fn retry(core: &Core, ids: &[String]) {
+    core.downloads()
+        .act(ids, Action::Retry { mobile_data: false })
+        .unwrap();
+}
+
+/// The best version's link answers a ZIP: the next best is downloaded.
+#[tokio::test]
+async fn a_link_that_is_no_video_gives_way_to_the_next_version() {
+    let data = video(1 << 20);
+    let (bad, asked) = origin(zip(), How::default()).await;
+    let (good, _) = origin(data.clone(), How::default()).await;
+    let core = core_with(addon_of_versions(&[bad, good]).await).await;
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    until(&core, &ids[0], "done", |r| r.state == DownloadState::Done).await;
+    assert_eq!(file_of(&core, &ids[0]), *data);
+    assert_eq!(asked.answers.load(Ordering::SeqCst), 1);
+}
+
+/// While the next version is picked, the row holds nothing of the one it
+/// left: a pause or a relaunch then never asks that one again.
+#[tokio::test]
+async fn a_row_picking_the_next_version_holds_none() {
+    let (bad, asked) = origin(zip(), How::default()).await;
+    let (good, _) = origin(video(1 << 20), How::default()).await;
+    let extras = Extras {
+        again: Duration::from_secs(5),
+        ..Extras::default()
+    };
+    let streams = versions_of(&[bad, good]);
+    let core = core_with(addon_serving(streams, Duration::ZERO, extras).await).await;
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    until(&core, &ids[0], "asked", |_| {
+        asked.answers.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    // The board publishes each second while a job runs.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let row = row_of(&core, &ids[0]).unwrap();
+    assert_eq!(row.state, DownloadState::Running);
+    assert_eq!(
+        (row.quality, row.bytes_done, row.bytes_total),
+        (None, 0, None)
+    );
+    until(&core, &ids[0], "done", |r| r.state == DownloadState::Done).await;
+}
+
+/// A version picked by hand is never replaced.
+#[tokio::test]
+async fn a_hand_picked_link_that_is_no_video_is_not_replaced() {
+    let (bad, _) = origin(zip(), How::default()).await;
+    let (good, other) = origin(video(1 << 20), How::default()).await;
+    let row = addon_of_versions(&[bad.clone(), good]).await;
+    let core = core_with(row.clone()).await;
+    let id = pick_movie(&core, version_at(&bad, &row));
+    until(&core, &id, "failed", |r| r.state == DownloadState::Failed).await;
+    assert_eq!(
+        row_of(&core, &id).unwrap().reason,
+        Some(DownloadReason::NotVideo)
+    );
+    assert_eq!(other.answers.load(Ordering::SeqCst), 0);
+}
+
+/// Every link is no video for a while (a hotel's sign-in page): once they
+/// heal, "Try again" downloads, whether the run left a version untried (three
+/// listed take all three) or ran out of them first (two).
+#[tokio::test]
+async fn links_that_heal_download_on_try_again() {
+    for versions in [2, 3] {
+        let data = video(1 << 20);
+        let mut urls = Vec::new();
+        for _ in 0..versions {
+            let how = How {
+                then: Some(data.clone()),
+                ..How::default()
+            };
+            urls.push(origin(zip(), how).await.0);
+        }
+        let core = core_with(addon_of_versions(&urls).await).await;
+        let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+        until(&core, &ids[0], "failed", |r| {
+            r.state == DownloadState::Failed
+        })
+        .await;
+        assert_eq!(
+            row_of(&core, &ids[0]).unwrap().reason,
+            Some(DownloadReason::NotVideo)
+        );
+        retry(&core, &ids);
+        until(&core, &ids[0], "done", |r| r.state == DownloadState::Done).await;
+        assert_eq!(file_of(&core, &ids[0]), *data, "{versions}");
+    }
+}
+
+/// One run tries three versions and stops; "Try again" goes on with the
+/// one not tried yet.
+#[tokio::test]
+async fn a_run_gives_up_after_three_versions() {
+    let (url, seen) = origin(zip(), How::default()).await;
+    let urls: Vec<String> = (1..=4).map(|n| format!("{url}?v={n}")).collect();
+    let core = core_with(addon_of_versions(&urls).await).await;
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    until(&core, &ids[0], "failed", |r| {
+        r.state == DownloadState::Failed
+    })
+    .await;
+    assert_eq!(seen.answers.load(Ordering::SeqCst), 3);
+    retry(&core, &ids);
+    until(&core, &ids[0], "failed again", |r| {
+        r.state == DownloadState::Failed && seen.answers.load(Ordering::SeqCst) > 3
+    })
+    .await;
+    assert_eq!(seen.answers.load(Ordering::SeqCst), 4);
 }
 
 /// The queue's holds: no network, a metered network with Wi-Fi only (and

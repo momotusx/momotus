@@ -166,6 +166,10 @@ pub struct Facts {
     pub release_info: Option<String>,
     pub released: Option<String>,
     pub episodes_in_season: Option<u32>,
+    /// Digests of the sources that led to no video, left out of the next
+    /// pick ([`mq_streams::key_digest`]: a key can hold an account's key).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<String>,
 }
 
 /// A source as it was ranked, kept so a queued or resumed job, and a play
@@ -2144,7 +2148,7 @@ impl Downloads {
                         &row.added_by,
                         &row.kind,
                         &row.item_id,
-                        vec![video],
+                        vec![*video],
                         request,
                         None,
                     )
@@ -2477,6 +2481,36 @@ async fn run_queue(me: std::sync::Weak<Downloads>) {
     }
 }
 
+/// The other versions one run takes by itself after "not a video".
+const MORE_VERSIONS: u8 = 2;
+
+/// Adds `sources` to the ones `row` refused.
+fn refuse(row: &mut DownloadRecord, sources: &[StoredStream]) {
+    let mut facts: Facts = serde_json::from_str(&row.facts).unwrap_or_default();
+    for source in sources {
+        let digest = mq_streams::key_digest(&source.stream.key);
+        if !facts.refused.contains(&digest) {
+            facts.refused.push(digest);
+        }
+    }
+    if let Ok(facts) = serde_json::to_string(&facts) {
+        row.facts = facts;
+    }
+}
+
+/// Forgets what `row` refused; false when that was nothing.
+fn forget_refused(row: &mut DownloadRecord) -> bool {
+    let mut facts: Facts = serde_json::from_str(&row.facts).unwrap_or_default();
+    if facts.refused.is_empty() {
+        return false;
+    }
+    facts.refused.clear();
+    if let Ok(facts) = serde_json::to_string(&facts) {
+        row.facts = facts;
+    }
+    true
+}
+
 /// One run of a job: picks its version when it has none, then fetches
 /// from where it stopped.
 async fn run_job(me: std::sync::Weak<Downloads>, core: Core, mut row: DownloadRecord) -> Outcome {
@@ -2485,23 +2519,34 @@ async fn run_job(me: std::sync::Weak<Downloads>, core: Core, mut row: DownloadRe
     if row.request.contains("\"testPanic\":true") {
         panic!("a test asked this job to panic");
     }
-    if row.version.is_none() {
-        match pick_version(&core, &row).await {
-            Some(chain) => {
-                row.version = serde_json::to_string(&Version {
-                    key: chain[0].key.clone(),
-                    chain: chain.iter().map(StoredStream::of).collect(),
-                    ext: None,
-                    torrent: None,
-                    validator: None,
-                })
-                .ok();
-                save_run(&core, &row);
-            }
-            None => return Outcome::Fail(DownloadReason::NoVersion),
-        }
-    }
+    let mut more = MORE_VERSIONS;
+    // How the version this run left failed, while it picks another.
+    let mut left = None;
     loop {
+        if row.version.is_none() {
+            let Some(chain) = pick_version(&core, &row).await else {
+                // Nothing else is left: a later try starts fresh (a sign-in
+                // page makes every link no video for a while).
+                if !forget_refused(&mut row) {
+                    return Outcome::Fail(left.unwrap_or(DownloadReason::NoVersion));
+                }
+                save_run(&core, &row);
+                match left {
+                    Some(why) => return Outcome::Fail(why),
+                    None => continue,
+                }
+            };
+            left = None;
+            row.version = serde_json::to_string(&Version {
+                key: chain[0].key.clone(),
+                chain: chain.iter().map(StoredStream::of).collect(),
+                ext: None,
+                torrent: None,
+                validator: None,
+            })
+            .ok();
+            save_run(&core, &row);
+        }
         let Some(version) = row
             .version
             .as_deref()
@@ -2509,10 +2554,8 @@ async fn run_job(me: std::sync::Weak<Downloads>, core: Core, mut row: DownloadRe
         else {
             return Outcome::Fail(DownloadReason::NoVersion);
         };
-        let Some(source) = usize::try_from(row.moves)
-            .ok()
-            .and_then(|at| version.chain.get(at))
-        else {
+        let at = usize::try_from(row.moves).unwrap_or(usize::MAX);
+        let Some(source) = version.chain.get(at) else {
             return Outcome::Fail(DownloadReason::Retries);
         };
         let Some(d) = me.upgrade() else {
@@ -2541,12 +2584,39 @@ async fn run_job(me: std::sync::Weak<Downloads>, core: Core, mut row: DownloadRe
                 // A hand-picked version never moves; a pick moves twice at
                 // most, and fails with its source's reason when no other
                 // source is left.
-                let next = usize::try_from(row.moves + 1).unwrap_or(usize::MAX);
-                if row.hand_picked || next >= version.chain.len() {
-                    return Outcome::Fail(reason);
-                }
-                if row.moves + 1 > MAX_MOVES {
-                    return Outcome::Fail(DownloadReason::Retries);
+                let last = at.saturating_add(1) >= version.chain.len();
+                let why = if row.hand_picked || last {
+                    Some(reason)
+                } else {
+                    (row.moves + 1 > MAX_MOVES).then_some(DownloadReason::Retries)
+                };
+                if let Some(why) = why {
+                    if row.hand_picked || reason != DownloadReason::NotVideo {
+                        return Outcome::Fail(why);
+                    }
+                    // The next best version, without the sources tried here.
+                    refuse(&mut row, &version.chain[..=at]);
+                    if more == 0 {
+                        save_run(&core, &row);
+                        return Outcome::Fail(why);
+                    }
+                    more -= 1;
+                    left = Some(why);
+                    // Nothing of the version left behind stays: a pause or a
+                    // relaunch while the next one is picked never asks it.
+                    row.version = None;
+                    row.moves = 0;
+                    row.bytes_done = 0;
+                    row.bytes_total = None;
+                    save_run(&core, &row);
+                    if let Some(d) = me.upgrade() {
+                        d.forget_video(&row.id, false);
+                        if let Some(run) = lock(&d.running).get_mut(&row.id) {
+                            run.held.send_replace(0);
+                            run.total = None;
+                        }
+                    }
+                    continue;
                 }
                 // The next source of the pick, from its start: what the last
                 // one's answers named (its extension, validator, torrent
@@ -2580,6 +2650,7 @@ async fn run_job(me: std::sync::Weak<Downloads>, core: Core, mut row: DownloadRe
 /// M5).
 pub(super) fn save_run(core: &Core, row: &DownloadRecord) {
     let _ = core.device_library().update_download(&row.id, |r| {
+        r.facts = row.facts.clone();
         r.version = row.version.clone();
         r.bytes_done = row.bytes_done;
         r.bytes_total = row.bytes_total;
@@ -2657,8 +2728,12 @@ async fn pick_version(core: &Core, row: &DownloadRecord) -> Option<Vec<ParsedStr
     let core = core.for_profile(&row.added_by);
     let params =
         crate::views::versions::VersionsParams::from_json(&params, core.prefs().streams).ok()?;
-    let view =
-        crate::views::versions::VersionsView::open_to_download(&core, params, Some(&row.item_id));
+    let view = crate::views::versions::VersionsView::open_to_download(
+        &core,
+        params,
+        Some(&row.item_id),
+        facts.refused.clone(),
+    );
     let (_, mut updates) = view.subscribe();
     let settle = mq_rt::sleep(Duration::from_secs(60));
     tokio::pin!(settle);
@@ -2906,7 +2981,7 @@ enum Next {
     None,
     /// The next episode already has this download: wait for it.
     Has(String),
-    Add(AddVideo),
+    Add(Box<AddVideo>),
 }
 
 /// The aired episode after `row`'s, as a download wants it.
@@ -2938,7 +3013,7 @@ async fn smart_next(core: &Core, row: &DownloadRecord) -> Next {
     expand(&meta, &req, now)
         .into_iter()
         .next()
-        .map_or(Next::None, Next::Add)
+        .map_or(Next::None, |v| Next::Add(Box::new(v)))
 }
 
 /// Another profile on the device has `row`'s video started and not

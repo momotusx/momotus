@@ -3349,7 +3349,8 @@ impl Session {
                 let item = params.get("itemId").and_then(Value::as_str);
                 let versions = if params.get("purpose").and_then(Value::as_str) == Some("download")
                 {
-                    VersionsView::open_to_download(&core, parsed, item)
+                    // The user picks here: every version is listed.
+                    VersionsView::open_to_download(&core, parsed, item, Vec::new())
                 } else {
                     VersionsView::open_checked(&core, parsed, item)
                 };
