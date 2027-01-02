@@ -84,6 +84,9 @@ export interface Engine {
   setAudioLanguages(languages: string[]): void;
   /** One of the engine's own tracks (`tracks`). */
   selectTrack(kind: Track["kind"], id: string): void;
+  /** A saved place this source could not be sent to, in seconds, until playing reaches it: the position before it is
+   * not progress, and the next source starts from it. 0: none. */
+  unreached(): number;
   /** Leaving the player: stop and let go of the source. */
   stop(): void;
 }

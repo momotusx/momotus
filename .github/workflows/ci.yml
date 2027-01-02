@@ -249,6 +249,8 @@ jobs:
         working-directory: apps/web
       - run: bunx playwright install --with-deps chromium firefox
         working-directory: apps/web
+      # The walk makes its longer films itself.
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: bun run e2e:page
         working-directory: apps/web
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
