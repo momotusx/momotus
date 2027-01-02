@@ -18,7 +18,8 @@ const FILES: Record<string, string> = {
   // A sign its file placed at the top: on the second line it joins the line (plans/dual-subtitles.md 2.7).
   // Its line changes at 5:00, so a seek while paused shows the new time's line.
   eng: `WEBVTT\n\n00:00:00.000 --> 00:05:00.000\nEnglish line\n\n00:00:00.000 --> 00:10:00.000 line:10%\nENGLISH SIGN\n\n00:05:00.000 --> 00:10:00.000\nEnglish later\n`,
-  ger: vtt("German line"),
+  // Speaks late, so picking it early in the film finds no line of its own.
+  ger: "WEBVTT\n\n00:09:00.000 --> 00:10:00.000\nGerman line\n",
 };
 
 let core: { proc: ChildProcess; data: string } | null = null;
@@ -366,5 +367,19 @@ test("TV: the Second line tab with no second line never opens the first line's l
   // The right column shows a language that can be picked here, never Turkish (the first line's).
   await expect(page.locator(".subp-opts h2")).toBeVisible();
   await expect(page.locator(".subp-opts h2")).toHaveText(/English/);
+  await context.close();
+});
+
+test("picking another subtitle takes the old one's line off, also where the new file is silent", async ({ browser }) => {
+  await setPrefs({ secondSubtitle: "en" });
+  const { context, page } = await open(browser);
+  await expect.poll(() => texts(page), { timeout: 30_000 }).toContain("Turkish line");
+  await openSubtitlePicker(page);
+  await page.locator('[data-f="sublang:de"]').click();
+  await expect.poll(() => texts(page)).toEqual(["ENGLISH SIGN", "English line"]);
+  // Turkish again, so the title's memory is not German for the next tests.
+  await openSubtitlePicker(page);
+  await page.locator('[data-f="sublang:tr"]').click();
+  await expect.poll(() => texts(page)).toContain("Turkish line");
   await context.close();
 });

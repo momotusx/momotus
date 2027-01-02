@@ -542,3 +542,56 @@ test("a title that cannot be opened: the player and Versions say so, with Try ag
   await expect(p.locator(".vrow").first()).toBeVisible({ timeout: 30_000 });
   await context.close();
 });
+
+const paused = (p: import("@playwright/test").Page) => p.evaluate(() => document.querySelector("video")?.paused);
+// A source that fails under the viewer: `code` 2 is a dropped connection.
+const fail = (p: import("@playwright/test").Page, code = 0) =>
+  p.evaluate((code) => {
+    const v = document.querySelector("video");
+    if (!v) return;
+    if (code) Object.defineProperty(v, "error", { configurable: true, get: () => ({ code, message: "" }) });
+    v.dispatchEvent(new Event("error"));
+  }, code);
+
+test("a paused film whose source the core opens again stays paused, at the chosen speed", async ({ browser }) => {
+  const { context, page: p } = await page(browser);
+  await p.goto(`/play/movie/${BBB_ID}/${BBB_ID}?form=desktop`);
+  await expect.poll(() => p.evaluate(() => !!document.querySelector("video")), { timeout: 30_000 }).toBe(true);
+  await mute(p);
+  await expect.poll(() => playing(p), { timeout: 60_000 }).toBeGreaterThan(1);
+  const rate = () => p.evaluate(() => document.querySelector("video")?.playbackRate);
+  await p.locator('[data-f="player:speed"]').dispatchEvent("click");
+  await expect.poll(rate).toBe(1.25);
+  // Half a minute on, the core takes it as a play past its start, and opens a dropped source again.
+  const at = await playing(p);
+  await expect.poll(() => playing(p), { timeout: 60_000 }).toBeGreaterThan(at + 36);
+  await p.evaluate(() => {
+    const v = document.querySelector("video");
+    v?.pause();
+    v?.addEventListener("loadeddata", () => (v.dataset.again = "yes"), { once: true });
+  });
+  await fail(p, 2);
+  await expect(p.locator("video[data-again]")).toHaveCount(1, { timeout: 30_000 });
+  await p.waitForTimeout(1000);
+  expect(await paused(p)).toBe(true);
+  // The speed goes on with the source, as its pill says.
+  expect(await rate()).toBe(1.25);
+  await context.close();
+});
+
+test("Try again on a film that failed while paused plays it", async ({ browser }) => {
+  const { context, page: p } = await page(browser);
+  await p.goto(`/title/movie/${BBB_ID}/versions/${BBB_ID}?form=desktop`);
+  const rows = REAL.map((f) => p.locator(`[data-f="v:${keyOf(f)}"]`));
+  await expect.poll(async () => (await Promise.all(rows.map((r) => r.count()))).some((n) => n > 0), { timeout: 60_000 }).toBe(true);
+  await rows[(await rows[0]?.count()) ? 0 : 1]?.dispatchEvent("click");
+  await expect.poll(() => p.evaluate(() => !!document.querySelector("video")), { timeout: 30_000 }).toBe(true);
+  await mute(p);
+  await expect.poll(() => playing(p), { timeout: 60_000 }).toBeGreaterThan(1);
+  await p.evaluate(() => document.querySelector("video")?.pause());
+  await fail(p);
+  await p.locator('.endcard [data-f="player:retry"]').click({ timeout: 30_000 });
+  await expect(p.locator(".endcard")).toHaveCount(0, { timeout: 30_000 });
+  await expect.poll(() => paused(p), { timeout: 30_000 }).toBe(false);
+  await context.close();
+});

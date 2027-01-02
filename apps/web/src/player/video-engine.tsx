@@ -147,10 +147,12 @@ export function createVideoEngine(events: EngineEvents): Engine {
   };
   // Not paused from the press on (the play event comes a task later), and
   // paused again when the browser refuses (it sends no event then).
+  // An AbortError is no refusal: a new load took the play's place (the element then says paused), and a pause
+  // says so by its own event.
   const play = () => {
     if (!video) return;
     setPaused(false);
-    void video.play().catch(() => setPaused(video.paused));
+    void video.play().catch((e: unknown) => (e as Error).name !== "AbortError" && setPaused(video.paused));
   };
 
   const view = (
@@ -311,6 +313,8 @@ export function createVideoEngine(events: EngineEvents): Engine {
     },
     seek,
     setRate(r) {
+      // A new source takes the element's default rate: both, so the choice goes on with it.
+      video.defaultPlaybackRate = r;
       video.playbackRate = r;
       setRate(r);
     },
