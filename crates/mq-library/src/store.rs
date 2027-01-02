@@ -941,10 +941,12 @@ impl Library {
         // rewatch in progress: unfinished again until it is marked again.
         let partial =
             "p.position_ms > 0 AND (p.duration_ms = 0 OR p.position_ms < p.duration_ms * ?2)";
+        let unmarked = unmarked_after_end();
         let condition = if finished {
             format!(
                 "COALESCE(i.kind, 'movie') IN ('series', 'anime')
-                   AND ((p.duration_ms > 0 AND p.position_ms >= p.duration_ms * ?2)
+                   AND ((p.duration_ms > 0 AND p.position_ms >= p.duration_ms * ?2
+                         AND NOT {unmarked})
                         OR (COALESCE(w.watched, 0) = 1 AND NOT (p.hlc > w.hlc AND {partial})))"
             )
         } else {
@@ -1091,9 +1093,12 @@ pub(crate) fn entries(
     items: &str,
     args: impl rusqlite::Params,
 ) -> rusqlite::Result<Vec<LibraryEntry>> {
+    let unmarked = unmarked_after_end();
     let mut stmt = c.prepare(&format!(
         "SELECT i.item_id, i.kind, i.name, i.poster, i.poster_shape, i.added_ms,
-                p.updated_ms, COALESCE(p.position_ms, 0), COALESCE(p.duration_ms, 0),
+                p.updated_ms,
+                CASE WHEN {unmarked} THEN 0 ELSE COALESCE(p.position_ms, 0) END,
+                COALESCE(p.duration_ms, 0),
                 p.video_id,
                 COALESCE(w.watched, 0) = 1 AND (p.hlc IS NULL OR NOT p.hlc > w.hlc)
          FROM ({items}) i
@@ -1429,23 +1434,28 @@ impl Library {
 
     /// The most recently updated progress row for a title:
     /// (video id, position ms, duration ms). The position is 0 when the
-    /// video was marked watched after it, so there is nothing to resume (the
-    /// rewatch rule of Continue Watching).
+    /// video was marked watched after it (the rewatch rule of Continue
+    /// Watching), or marked unwatched after it was played to its end: there
+    /// is nothing to resume.
     pub fn latest_progress(
         &self,
         profile: &str,
         item_id: &str,
     ) -> Result<Option<(String, i64, i64)>, LibraryError> {
+        let unmarked = unmarked_after_end();
         self.read(|c| {
             c.query_row(
-                "SELECT p.video_id,
-                        CASE WHEN COALESCE(w.watched, 0) = 1 AND NOT p.hlc > w.hlc
+                &format!(
+                    "SELECT p.video_id,
+                        CASE WHEN (COALESCE(w.watched, 0) = 1 AND NOT p.hlc > w.hlc)
+                                  OR {unmarked}
                              THEN 0 ELSE p.position_ms END,
                         p.duration_ms
                  FROM progress p
                  LEFT JOIN watched w ON w.profile_id = p.profile_id AND w.video_id = p.video_id
                  WHERE p.profile_id = ?1 AND p.item_id = ?2
-                 ORDER BY p.updated_ms DESC, p.video_id DESC LIMIT 1",
+                 ORDER BY p.updated_ms DESC, p.video_id DESC LIMIT 1"
+                ),
                 params![profile, item_id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
@@ -1775,6 +1785,16 @@ fn continue_sql(condition: &str, one_title: bool) -> String {
                              ORDER BY q.updated_ms DESC, q.video_id DESC LIMIT 1)
          ORDER BY p.updated_ms DESC
          LIMIT ?3"
+    )
+}
+
+/// SQL over `progress p` and `watched w`: the video was played to its end and
+/// marked unwatched after that, which takes the finish back. A video stopped
+/// part way keeps its place.
+fn unmarked_after_end() -> String {
+    format!(
+        "COALESCE(w.watched = 0 AND w.hlc > p.hlc AND p.duration_ms > 0
+                  AND p.position_ms >= p.duration_ms * {FINISHED_RATIO}, 0)"
     )
 }
 
