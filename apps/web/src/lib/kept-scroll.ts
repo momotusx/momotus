@@ -49,5 +49,7 @@ export function keptScroll() {
       for (const type of INPUTS) window.removeEventListener(type, stop, { capture: true });
     });
   };
-  return { attach, reset: () => void (top = 0) };
+  /** Whether the page is scrolled down, or about to be put back there. */
+  const down = () => top > 0;
+  return { attach, reset: () => void (top = 0), down };
 }

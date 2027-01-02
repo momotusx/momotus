@@ -730,6 +730,39 @@ test("a library filtered to a type with nothing says so and offers Show all", as
   await context.close();
 });
 
+test("a long library opens on its first tiles, gets all of them, and Back lands where it was", async ({ browser }) => {
+  const { context, page: p, view } = await page(browser);
+  await p.goto("/library?form=desktop");
+  await expect.poll(() => view("library").latest, { timeout: 30_000 }).toBeTruthy();
+  const items = Array.from({ length: 400 }, (_, i) => ({ id: `mqlong${i}`, kind: "movie", name: `Long ${i}` }));
+  // The first count of tiles the page shows, before any other joins.
+  await p.evaluate(() => {
+    const w = window as unknown as { first?: number };
+    new MutationObserver(() => (w.first ??= document.querySelectorAll('[data-f^="g:library:mqlong"]').length || undefined)).observe(document.body, { childList: true, subtree: true });
+  });
+  const long = { ...(view("library").latest as object), kind: null, kinds: [{ kind: "movie", label: "Movies", count: 400 }], items };
+  view("library").push(long);
+  await expect(p.locator(".grid .tile")).toHaveCount(400);
+  const first = () => p.evaluate(() => (window as unknown as { first?: number }).first);
+  expect(await first()).toBe(60);
+  const last = p.locator('[data-f="g:library:mqlong399"]');
+  await last.scrollIntoViewIfNeeded();
+  const scroll = () => p.evaluate(() => document.querySelector("main[data-vscroll]")?.scrollTop ?? 0);
+  await expect.poll(scroll).toBeGreaterThan(5000);
+  await p.waitForTimeout(300);
+  const before = await scroll();
+  await last.click();
+  await expect(p).toHaveURL(/\/title\//);
+  await p.evaluate(() => delete (window as unknown as { first?: number }).first);
+  await p.goBack();
+  await expect(p).toHaveURL(/\/library/);
+  view("library").push(long);
+  // Scrolled down, the whole list is there at once.
+  await expect.poll(first).toBe(400);
+  await expect.poll(async () => Math.abs((await scroll()) - before)).toBeLessThan(2);
+  await context.close();
+});
+
 test("a lost core and a profile list that did not come each show a focused Reload that starts the app anew", async ({ browser }) => {
   for (const mode of ["lost", "profiles"] as const) {
     let broken = true;

@@ -116,7 +116,8 @@ function LibraryPage(props: { retry: () => void }) {
                   </button>
                 </section>
               }>
-                <Grid items={s().items} scope="library" />
+                {/* Scrolled down, the whole list is there at once, so Back lands where it was. */}
+                <Grid items={s().items} scope="library" inSteps={!pageScroll.down()} />
               </Show>
             </>
           )}

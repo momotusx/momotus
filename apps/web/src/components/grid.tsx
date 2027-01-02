@@ -4,11 +4,16 @@
 
 import Check from "lucide-solid/icons/check";
 import ChevronDown from "lucide-solid/icons/chevron-down";
-import { createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { Tile } from "../core/generated/Tile";
 import { focusEl, isBackKey, remember } from "../focus/dom";
 import { form } from "../form";
 import { metrics, TileCard } from "./row";
+
+// More than a screen and a half of any form: nobody reaches the end of it before the next step joins.
+const FIRST = 60;
+// Each step lays the whole grid out again, so many small ones cost more than they spare.
+const STEP = 240;
 
 export function Grid(props: {
   items: Tile[];
@@ -21,10 +26,24 @@ export function Grid(props: {
   corner?: (t: Tile) => JSX.Element | null;
   /** The line under a tile's name in place of the year (undefined keeps the year). */
   sub?: (t: Tile) => string | null | undefined;
+  /** A long list shows its first tiles at once and the rest in a few steps: 1500 at once held the page for a second and more. */
+  inSteps?: boolean;
 }) {
   let sentinel!: HTMLDivElement;
   let grid!: HTMLDivElement;
   const size = () => metrics().poster;
+  const [shown, setShown] = createSignal(untrack(() => props.inSteps) ? FIRST : Infinity);
+  const items = createMemo(() => (shown() < props.items.length ? props.items.slice(0, shown()) : props.items));
+  createEffect(() => {
+    if (shown() >= props.items.length) return;
+    let timer: ReturnType<typeof setTimeout>;
+    // A timer from inside a frame runs after that frame is painted.
+    const frame = requestAnimationFrame(() => (timer = setTimeout(() => setShown((n) => n + STEP))));
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    });
+  });
   // Native lazy loading ignores posters clipped by the page scroller until
   // they show; start them a screen ahead instead.
   onMount(() => {
@@ -40,7 +59,7 @@ export function Grid(props: {
       { root, rootMargin: "100% 0px" },
     );
     createEffect(() => {
-      void props.items.length;
+      void items().length;
       queueMicrotask(() => grid.querySelectorAll<HTMLImageElement>('img[loading="lazy"]').forEach((img) => io.observe(img)));
     });
     onCleanup(() => io.disconnect());
@@ -65,7 +84,7 @@ export function Grid(props: {
           if (props.onNearEnd && i >= props.items.length - 12) props.onNearEnd();
         }}
       >
-        <For each={props.items}>
+        <For each={items()}>
           {(t, i) => (
             <TileCard
               tile={t}
