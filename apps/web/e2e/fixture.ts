@@ -4,6 +4,7 @@
 
 import { test as base, expect } from "@playwright/test";
 import { Client } from "./core";
+import { pageTest } from "./page-fixture";
 
 export * from "@playwright/test";
 
@@ -19,7 +20,7 @@ async function liveScopes(): Promise<number> {
   }
 }
 
-export const test = base.extend<{ noLiveIncognito: void }>({
+const bridgeTest = base.extend<{ noLiveIncognito: void }>({
   noLiveIncognito: [
     async ({}, use, info) => {
       const until = Date.now() + 2000;
@@ -35,3 +36,6 @@ export const test = base.extend<{ noLiveIncognito: void }>({
     { auto: true },
   ],
 });
+
+/** On the page build (playwright.page-suite.config.ts) each test has a core of its own, so nothing can leak over. */
+export const test = process.env.MQ_E2E_PAGE ? (pageTest as unknown as typeof bridgeTest) : bridgeTest;

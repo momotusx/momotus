@@ -104,6 +104,8 @@ test("phone: the browser's Back closes the synopsis and the trailer and keeps th
     await page.goBack();
     await expect(page.locator(layer)).toHaveCount(0);
     expect(path(page)).toBe(`/title/movie/${BBB_ID}`);
+    // The app takes a second tap at the same place within 300 ms of a Back for a ghost (focus/ghost-tap.ts).
+    await page.waitForTimeout(400);
     // Closed by its own button: its entry goes with it, so the next Back is the page's.
     await page.locator(`[data-f="${opener}"]`).tap();
     await expect(page.locator(layer)).toBeVisible();

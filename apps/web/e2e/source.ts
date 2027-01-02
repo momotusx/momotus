@@ -103,13 +103,13 @@ export function startSource(port: number): Promise<Server> {
         streams: files.map((file) => ({
           name: "Sample Source\n240p",
           title: file,
-          url: `http://127.0.0.1:${port}/media/${file}`,
+          url: `http://${req.headers.host}/media/${file}`,
           behaviorHints: { filename: file, videoSize: size },
         })),
       });
     }
     if (path === `/stream/series/${DASH_EPISODE}.json`) {
-      const url = `http://127.0.0.1:${port}/dash/film.mpd`;
+      const url = `http://${req.headers.host}/dash/film.mpd`;
       return json(200, { streams: [{ name: "Sample Source\n240p", title: DASH_NAME, url, behaviorHints: { filename: DASH_NAME } }] });
     }
     const dash = /^\/dash\/([\w.-]+\.(?:mpd|m4s))$/.exec(asked.pathname);
