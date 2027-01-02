@@ -4,7 +4,10 @@ import type { BrowserContext, Page, Route } from "@playwright/test";
 
 export const FILM = { id: "tt0063350", name: "Night of the Living Dead" };
 
-const meta = { id: FILM.id, type: "movie", name: FILM.name, releaseInfo: "1968", description: "A house, a night, the dead outside.", genres: ["Horror"] };
+/** The film's poster as its addon gives it, no scores drawn in. */
+export const PLAIN_POSTER = "https://images.example.net/night.jpg";
+
+const meta = { id: FILM.id, type: "movie", name: FILM.name, poster: PLAIN_POSTER, releaseInfo: "1968", description: "A house, a night, the dead outside.", genres: ["Horror"] };
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGOwAgAAPAA7Rl0XFwAAAABJRU5ErkJggg==", "base64");
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify(body) });
