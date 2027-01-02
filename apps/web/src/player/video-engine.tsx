@@ -132,6 +132,9 @@ export function createVideoEngine(events: EngineEvents): Engine {
   );
 
   const start = pendingStart();
+  // The page plays the host's own link, and a host without ranges cannot be seeked: a saved place it does not
+  // reach stays the saved place until the film gets there.
+  let unreached = 0;
   // The listener that applies the loading source's start; a source that
   // fails before its metadata must not leave it to seek the next one.
   let onMetadata: (() => void) | null = null;
@@ -172,6 +175,7 @@ export function createVideoEngine(events: EngineEvents): Engine {
       }}
       onTimeUpdate={() => {
         setTime(video.currentTime);
+        if (video.currentTime >= unreached) unreached = 0;
         // A second in, sound that decodes has been counted.
         const { played } = video;
         if (!soundDue || !Array.from({ length: played.length }, (_, i) => played.end(i) - played.start(i)).some((s) => s >= 1)) return;
@@ -229,6 +233,7 @@ export function createVideoEngine(events: EngineEvents): Engine {
       if (onMetadata) video.removeEventListener("loadedmetadata", onMetadata);
       picked = false;
       soundDue = coreInPage() && !!from?.audio.length;
+      unreached = 0;
       start.set(startSec);
       const load = ++loads;
       dropHls();
@@ -265,7 +270,11 @@ export function createVideoEngine(events: EngineEvents): Engine {
       const applyStart = () => {
         onMetadata = null;
         const at = start.take();
-        if (at != null && at > 0) video.currentTime = at;
+        if (at != null && at > 0) {
+          const s = video.seekable;
+          if (coreInPage() && at < video.duration && !(s.length && s.end(s.length - 1) >= at)) unreached = at;
+          video.currentTime = at;
+        }
         applyStartAudio();
         readTracks();
         events.onLoaded();
@@ -328,9 +337,17 @@ export function createVideoEngine(events: EngineEvents): Engine {
       for (const t of Array.from(list)) t.enabled = t.id === id;
       readTracks();
     },
+    unreached: () => unreached,
     stop() {
       // The element leaves with the page and takes its source along; pausing
-      // here would report to a view that is already closing.
+      // here would report to a view that is already closing. In the page the
+      // source is the host's own, read until the element is collected: let go now.
+      if (!coreInPage()) return;
+      // hls.js still on its way finds its load over.
+      loads++;
+      dropHls();
+      video.removeAttribute("src");
+      video.load();
     },
   };
 }

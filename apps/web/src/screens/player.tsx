@@ -64,6 +64,7 @@ import { audioTrackName, choiceWords, emptyWords, languageName, nextVersion, qua
 import { VersionsPage } from "./versions";
 import "../player/cues.css";
 import "./player.css";
+import { coreInPage } from "../lib/page";
 import { isWebOS, mediaKey } from "../lib/webos";
 import { setTitle } from "../incognito";
 import { RouteA } from "../components/route-link";
@@ -73,6 +74,8 @@ const HIDE_MS = 4000;
 // The quick swap's toast (plans/subtitle-strip.md 2): it only names the change, so it may go by itself.
 const SWAP_MS = 3000;
 const PROGRESS_MS = 5000;
+/** Past the core's own five seconds between saves. */
+const SAVED_BY_MS = 5500;
 // Up Next appears this many seconds before the end.
 const NEXT_AT = 20;
 // A wait for data this long after the first frame is a stall (a seek's short wait is not).
@@ -904,7 +907,7 @@ function PlayerPage(props: {
 
   const report = () => {
     const p = playback();
-    if (!p || duration() <= 0) return;
+    if (!p || duration() <= 0 || engine.unreached()) return;
     void p.command({ type: "progress", positionMs: Math.round(engine.position() * 1000), durationMs: Math.round(duration() * 1000), paused: paused(), rate: rate() });
   };
 
@@ -918,11 +921,21 @@ function PlayerPage(props: {
       const audio = engine.tracks().find((t) => t.kind === "audio" && t.selected)?.id ?? "default";
       speech.set({ listen: snap()?.listen === true, track: u ? `${u}#${audio}` : null });
     });
-    const now = () => report();
-    for (const type of ["seeked", "play", "ratechange"]) video.addEventListener(type, now);
+    // The core saves at most every few seconds. Nothing saves a paused film's last place later, and the page's core
+    // dies with its tab, so the page reports once more when that time is over.
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const now = () => {
+      report();
+      if (!coreInPage()) return;
+      clearTimeout(later);
+      later = setTimeout(report, SAVED_BY_MS);
+    };
+    const moves = ["seeked", "play", "ratechange", ...(coreInPage() ? ["pause"] : [])];
+    for (const type of moves) video.addEventListener(type, now);
     onCleanup(() => {
       speech.stop();
-      for (const type of ["seeked", "play", "ratechange"]) video.removeEventListener(type, now);
+      clearTimeout(later);
+      for (const type of moves) video.removeEventListener(type, now);
     });
   });
 
@@ -936,6 +949,15 @@ function PlayerPage(props: {
   onMount(() => {
     wake();
     const timer = setInterval(() => !paused() && report(), PROGRESS_MS);
+    // A tab closed or reloaded: closing the view saves the last report, if the Worker lives to read it. Firefox
+    // stops it before it reads what `pagehide` sends, so `beforeunload` sends it; nothing in the player asks the
+    // viewer to stay, so the page does go.
+    const leaving = () => {
+      report();
+      void playback()?.close();
+    };
+    if (coreInPage()) window.addEventListener("beforeunload", leaving);
+    onCleanup(() => window.removeEventListener("beforeunload", leaving));
     // While the controls are hidden, the first press only shows them.
     // A held Back already took a step in the player (see onKey).
     let backStepped = false;
@@ -1079,15 +1101,16 @@ function PlayerPage(props: {
 
   // A new source (first start or failover) keeps the position.
   const start = sourceStart();
+  const place = () => engine.unreached() || engine.position();
   createEffect(
     on(url, (u, prev) => {
       if (!u) {
-        if (prev) start.stop(engine.position());
+        if (prev) start.stop(place());
         return;
       }
       loaded.load();
       // Ready under Versions: it loads held there, so nothing plays or sounds until the viewer plays it.
-      engine.load(u, prev ? engine.position() : start.next(props.startOver ? 0 : (snap()?.resumeMs ?? 0) / 1000), untrack(layer), untrack(snap) ?? undefined);
+      engine.load(u, prev ? place() : start.next(props.startOver ? 0 : (snap()?.resumeMs ?? 0) / 1000), untrack(layer), untrack(snap) ?? undefined);
     }),
   );
   // The core takes the saved position away once this file's length shows another title (far off the
