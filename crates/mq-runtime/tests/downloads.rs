@@ -802,6 +802,65 @@ async fn a_run_gives_up_after_three_versions() {
     assert_eq!(seen.answers.load(Ordering::SeqCst), 4);
 }
 
+/// Links that are gone fail the download after its pick: only "not a video"
+/// goes on to further versions.
+#[tokio::test]
+async fn dead_links_do_not_take_further_versions() {
+    let mut urls = Vec::new();
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        let how = How {
+            status: Some(404),
+            ..How::default()
+        };
+        let (url, asked) = origin(video(1 << 20), how).await;
+        urls.push(url);
+        seen.push(asked);
+    }
+    let core = core_with(addon_of_versions(&urls).await).await;
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    until(&core, &ids[0], "failed", |r| {
+        r.state == DownloadState::Failed
+    })
+    .await;
+    assert_eq!(seen[1].answers.load(Ordering::SeqCst), 0);
+}
+
+/// A version with three sources that are no video is left as a whole: the
+/// next version starts at its own first source.
+#[tokio::test]
+async fn the_version_after_three_sources_is_downloaded() {
+    let data = video(1 << 20);
+    let mut urls = Vec::new();
+    for _ in 0..3 {
+        urls.push(origin(zip(), How::default()).await.0);
+    }
+    let good = origin(data.clone(), How::default()).await.0;
+    let file = "Sintel.2010.1080p.BluRay.x264-AAA.mp4";
+    let mut streams: Vec<serde_json::Value> = urls
+        .iter()
+        .map(|url| {
+            serde_json::json!({
+                "name": "Direct\n1080p",
+                "title": file,
+                "url": url,
+                "behaviorHints": { "filename": file }
+            })
+        })
+        .collect();
+    let next = "Sintel.2010.720p.WEB-DL.x264-BBB.mp4";
+    streams.push(serde_json::json!({
+        "name": "Direct\n720p",
+        "title": next,
+        "url": good,
+        "behaviorHints": { "filename": next }
+    }));
+    let core = core_with(addon_listing(streams.into(), Duration::ZERO).await).await;
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    until(&core, &ids[0], "done", |r| r.state == DownloadState::Done).await;
+    assert_eq!(file_of(&core, &ids[0]), *data);
+}
+
 /// The queue's holds: no network, a metered network with Wi-Fi only (and
 /// the user's release onto mobile data), a stream playing, too little space.
 #[tokio::test]

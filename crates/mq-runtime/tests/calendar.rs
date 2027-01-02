@@ -332,6 +332,24 @@ async fn a_show_kept_under_two_ids_lists_each_episode_once() {
     assert_eq!(s.days[0].items[0].name, "Twin");
 }
 
+/// Kept twice under one name, the row opens the same one of the two on
+/// every render.
+#[tokio::test]
+async fn a_show_kept_twice_under_one_name_keeps_one_id() {
+    let core = setup(Duration::ZERO, &[("tt6b", "Twin"), ("tt6", "Twin")]).await;
+    for _ in 0..20 {
+        let view = CalendarView::open(&core, parse_day("2026-10-17").unwrap());
+        let s = settled(&view, |s| s.days.len() == 2).await;
+        assert!(
+            s.days
+                .iter()
+                .flat_map(|d| &d.items)
+                .all(|i| i.item_id == "tt6"),
+            "{s:?}"
+        );
+    }
+}
+
 /// Kitsu's answer for an anime: a series meta with season 1 episodes, one
 /// out today and one next week.
 const ANIME: &str = r#"{"meta":{"id":"kitsu:9","type":"series","name":"Frieren","videos":[

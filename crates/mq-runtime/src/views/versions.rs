@@ -4284,6 +4284,28 @@ mod tests {
         assert_eq!(s.archive_ranked.rows.len(), 1);
     }
 
+    /// A source a download refused is no pick from a plugin either, when no
+    /// addon lists a version.
+    #[tokio::test]
+    async fn a_refused_plugin_source_is_not_picked_again() {
+        let core = Core::temporary("p").unwrap();
+        let view = capped_view(&core, Vec::new());
+        let bad = sized('a', 400, "Movie.2020.1080p.BluRay.x264-BAD", 3.0);
+        let good = sized('b', 90, "Movie.2020.720p.WEBRip.x264-GOOD", 1.0);
+        let mut s = lock(&view.state);
+        s.plugins = vec![bad.clone(), good.clone()];
+        let ranking = Arc::new(Ranking {
+            refused: vec![mq_streams::key_digest(&bad.key)],
+            cap: None,
+            params: film_params(),
+            kids: None,
+            item_id: "tt1".into(),
+            remembered: None,
+        });
+        rerank(&mut s, &ranking);
+        assert_eq!(s.recommended.as_ref().unwrap().stream.key, good.key);
+    }
+
     /// 2.4.3: a plugin row, which can be the pick, puts the cap back on.
     #[tokio::test]
     async fn a_plugin_row_puts_the_cap_back_on() {
