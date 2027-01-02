@@ -470,6 +470,29 @@ async fn auth_error_on_refresh_moves_to_reconnect() {
     assert_eq!(server.count("POST", "/oauth/v2/token"), 1, "no retry loop");
 }
 
+#[tokio::test]
+async fn a_service_outage_on_refresh_is_tried_again() {
+    let server = Server::start(vec![route(
+        "POST",
+        "/oauth/v2/token",
+        503,
+        r#"{"error":"service_unavailable","error_code":25}"#,
+    )])
+    .await;
+    let core = Core::temporary("owner").unwrap();
+    core.set_debrid_origin(&server.base);
+    core.restore_debrid(vec![rd_record(G1, "OLD", now_ms() + HOUR_MS)], vec![])
+        .unwrap();
+    until("a settled refresh", || {
+        snapshot(&core)
+            .accounts
+            .first()
+            .is_some_and(|a| matches!(a.state, AccountState::Failing | AccountState::Reconnect))
+    })
+    .await;
+    assert_eq!(snapshot(&core).accounts[0].state, AccountState::Failing);
+}
+
 const RD_READY: &str = r#"{"id":"RD1","filename":"Movie","hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","progress":100,"status":"downloaded","files":[{"id":1,"path":"/Movie.mkv","bytes":1000,"selected":1}],"links":["https://real-debrid.com/d/AAA"]}"#;
 
 #[tokio::test]
@@ -857,4 +880,50 @@ async fn a_services_refusal_reads_without_its_code() {
     let line = &s.attempts[0].error;
     assert_eq!(line, "The streaming service had an error");
     assert!(!line.contains(char::is_numeric), "{line}");
+}
+
+/// A season pack that lacks the episode has videos, just not this one.
+#[cfg(not(feature = "torrent"))]
+#[tokio::test]
+async fn a_pack_without_the_episode_says_so() {
+    use mq_runtime::{PlayTarget, PlaybackPhase, PlaybackView};
+    let rd = Server::start(vec![
+        route("POST", "/rest/1.0/torrents/addMagnet", 201, r#"{"id":"RD1"}"#),
+        route(
+            "GET",
+            "/rest/1.0/torrents/info/RD1",
+            200,
+            r#"{"id":"RD1","filename":"Show","hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","status":"waiting_files_selection","files":[{"id":1,"path":"/Show.S01E01.mkv","bytes":1000,"selected":0}],"links":[]}"#,
+        ),
+    ])
+    .await;
+    let core = Core::temporary("owner").unwrap();
+    core.set_debrid_origin(&rd.base);
+    core.restore_debrid(vec![rd_record(G1, "TOKEN", now_ms())], vec![])
+        .unwrap();
+    let streams =
+        br#"{"streams":[{"name":"RD","infoHash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"}]}"#;
+    let candidates: Vec<_> = mq_protocol::decode_streams(streams)
+        .unwrap()
+        .streams
+        .iter()
+        .map(|w| mq_streams::normalize(w, "local", "Local", 0, 0))
+        .collect();
+    let target = PlayTarget {
+        kind: "series".into(),
+        item_id: "tt1727587".into(),
+        video_id: "tt1727587:1:2".into(),
+        season: Some(1),
+        episode: Some(2),
+        ..PlayTarget::default()
+    };
+    let view = PlaybackView::open(&core, candidates, target);
+    until("playback settles", || {
+        view.snapshot().phase != PlaybackPhase::Resolving
+    })
+    .await;
+    let s = view.snapshot();
+    assert_eq!(s.phase, PlaybackPhase::Failed, "{s:?}");
+    let line = &s.attempts[0].error;
+    assert_eq!(line, "The torrent does not have this video");
 }

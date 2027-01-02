@@ -324,7 +324,7 @@ pub(crate) fn link_words(e: &DebridError) -> &'static str {
         DebridError::Provider { .. } => "The streaming service had an error",
         DebridError::Http(_) => "The streaming service could not be reached",
         DebridError::Timeout => "The streaming service did not answer in time",
-        DebridError::NoPlayableFile => "The torrent has no video to play",
+        DebridError::NoPlayableFile => "The torrent does not have this video",
     }
 }
 

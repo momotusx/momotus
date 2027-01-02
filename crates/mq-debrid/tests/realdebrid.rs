@@ -150,7 +150,7 @@ async fn link_for_a_file_without_a_link_is_an_error() {
 
 #[tokio::test]
 async fn maps_provider_errors() {
-    let cases: [(u16, &str, ErrorCheck); 5] = [
+    let cases: [(u16, &str, ErrorCheck); 6] = [
         (401, r#"{"error":"bad_token","error_code":8}"#, |e| {
             matches!(e, DebridError::Auth)
         }),
@@ -173,6 +173,11 @@ async fn maps_provider_errors() {
             503,
             r#"{"error":"torrent_too_big","error_code":29}"#,
             |e| matches!(e, DebridError::Provider { code, message } if code == "29" && message == "torrent_too_big"),
+        ),
+        (
+            503,
+            r#"{"error":"service_unavailable","error_code":25}"#,
+            |e| matches!(e, DebridError::Provider { code, .. } if code == "503"),
         ),
     ];
     for (status, body, check) in cases {
