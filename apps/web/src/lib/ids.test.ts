@@ -3,7 +3,7 @@ import { createStore, reconcile } from "solid-js/store";
 import type { CalendarSnapshot } from "../core/generated/CalendarSnapshot";
 import { calendarIds } from "./ids";
 
-const item = (videoId: string, date: string) => ({ itemId: "tt1", videoId, name: "Show", season: 1, episode: 1, title: videoId, date, poster: null, still: null, watched: false });
+const item = (videoId: string, date: string) => ({ itemId: "tt1", kind: "series", videoId, name: "Show", season: 1, episode: 1, title: videoId, date, poster: null, still: null, watched: false });
 const snap = (days: [string, string[]][]): CalendarSnapshot => ({
   today: "2026-10-20",
   days: days.map(([date, ids]) => ({ date, items: ids.map((v) => item(v, date)) })),

@@ -57,6 +57,7 @@ class CalendarCopyTest {
         episode: Int?,
     ) = CalendarItem(
         itemId = "tt1",
+        kind = "series",
         videoId = "tt1:1:3",
         name = "Andor",
         season = season,
