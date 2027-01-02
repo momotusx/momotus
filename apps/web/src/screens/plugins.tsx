@@ -5,6 +5,7 @@
 import Link2 from "lucide-solid/icons/link-2";
 import Plus from "lucide-solid/icons/plus";
 import Power from "lucide-solid/icons/power";
+import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Trash2 from "lucide-solid/icons/trash";
 import { createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { InstallSheet } from "../components/install-sheet";
@@ -214,9 +215,12 @@ export default function Plugins() {
       <p class="lede">{w.lede}</p>
       <Switch>
         <Match when={answer.error}>
-          <section class="problem">
-            <h2>{w.loading}</h2>
+          <section class="problem" role="alert">
             <p>{reasonOf(answer.error)}</p>
+            <button class="btn primary" data-f="plugins:retry" data-autofocus aria-busy={answer.loading || undefined} onClick={() => void refetch()}>
+              <RefreshCw aria-hidden />
+              Try again
+            </button>
           </section>
         </Match>
         <Match when={answer.loading && !answer()}>
