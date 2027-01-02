@@ -1788,6 +1788,21 @@ mod tests {
         assert_eq!(next.video_id, "tt9:1:4");
     }
 
+    /// After a special only a later special follows, never S1 again.
+    #[test]
+    fn only_a_special_follows_a_special() {
+        let mut meta = show(None);
+        assert_eq!(crate::views::playback::next_after(&meta, "tt9:0:1"), None);
+        meta.videos.push(
+            serde_json::from_value(serde_json::json!(
+                {"id": "tt9:0:2", "title": "S", "season": 0, "episode": 2}
+            ))
+            .unwrap(),
+        );
+        let next = crate::views::playback::next_after(&meta, "tt9:0:1").unwrap();
+        assert_eq!(next.video_id, "tt9:0:2");
+    }
+
     /// A render that read the board before a newer push never sets its
     /// header after the render that push started (CI run 47079328942, a series'
     /// Download left on "Downloading" with every episode done).
