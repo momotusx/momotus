@@ -333,6 +333,23 @@ test.describe("desktop", () => {
     }
   });
 
+  test("the browser's Ctrl and Cmd chords never pause or go full screen", async ({ browser }) => {
+    const { page, close } = await open(browser, FILM, "desktop", { viewport: { width: 1440, height: 900 } }, undefined, true);
+    try {
+      const toggle = page.locator('[data-f="player:toggle"]');
+      await expect(toggle).toHaveAttribute("aria-label", "Pause");
+      // One at a time: two toggles in a row would cancel each other out.
+      for (const chord of ["Control+k", "Meta+k", "Alt+k", "Control+f", "Meta+f", "Alt+f"]) {
+        await page.keyboard.press(chord);
+        await page.waitForTimeout(500);
+        await expect(toggle, chord).toHaveAttribute("aria-label", "Pause");
+        expect(await page.evaluate(() => !!document.fullscreenElement), chord).toBe(false);
+      }
+    } finally {
+      await close();
+    }
+  });
+
   test("the menu opens over Subtitles by click and Enter, the bar in sight; every language; Back closes Style, the language, then the menu", async ({ browser }) => {
     const { page, close } = await open(browser, S1E1, "desktop", { viewport: { width: 1440, height: 900 } });
     try {

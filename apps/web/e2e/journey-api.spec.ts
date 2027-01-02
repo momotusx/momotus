@@ -1683,6 +1683,13 @@ test("Up Next: Cancel keeps this episode from going on by itself, Play now still
   await nearEnd(0.5);
   await expect(p.locator(".endcard")).toBeVisible({ timeout: 30_000 });
   await expect(p.locator(".endcard .kicker")).toHaveCount(0);
+  // The remote's play and seek keys leave the film behind the card alone.
+  const behind = () => p.evaluate(() => [document.querySelector("video")?.paused, document.querySelector("video")?.currentTime]);
+  const still = await behind();
+  await p.keyboard.press("MediaPlayPause");
+  await p.evaluate(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "MediaRewind" })));
+  await p.waitForTimeout(500);
+  expect(await behind()).toEqual(still);
   await p.waitForTimeout(1500);
   await expect(p).toHaveURL(/mqj2:1:1/);
   // Play again is a new start of this play: the countdown comes back.
