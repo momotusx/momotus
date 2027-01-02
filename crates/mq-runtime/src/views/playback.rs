@@ -8369,7 +8369,8 @@ pub(crate) fn following<'a>(
     meta.videos
         .iter()
         .filter_map(|v| Some((v, v.series_info.as_ref()?)))
-        .filter(|(_, s)| s.season > 0 || current.season == 0)
+        // After a special only specials: S1 is likely seen already.
+        .filter(|(_, s)| (s.season > 0) == (current.season > 0))
         .filter(|(_, s)| (s.season, s.episode) > (current.season, current.episode))
         .min_by_key(|(_, s)| (s.season, s.episode))
 }
