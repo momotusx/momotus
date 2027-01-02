@@ -17,13 +17,15 @@ import { coreInPage, noReferrer, silent, videoCrossOrigin } from "../lib/page";
 import { isWebOS } from "../lib/webos";
 import { startAudio } from "../lib/words";
 import type { Engine, EngineEvents, Track } from "./engine";
-import { isHls, mediaSource, needsHlsJs } from "./hls";
+import { isHls, mediaSource, nativeHls, needsHlsJs } from "./hls";
 
 export function createVideoEngine(events: EngineEvents): Engine {
   const webos = isWebOS();
   if (coreInPage()) onCleanup(noReferrer());
   // The loaded source says it has sound, and the element has not shown yet that it decodes it (page build).
   let soundDue = false;
+  let soundListed = false;
+  let pictureDue = false;
   let video!: HTMLVideoElement;
   // The loaded source plays through hls.js: its errors are hls.js's to
   // report, never the element's (a `blob:` source says nothing true).
@@ -178,11 +180,13 @@ export function createVideoEngine(events: EngineEvents): Engine {
         if (video.currentTime >= unreached) unreached = 0;
         // A second in, sound that decodes has been counted.
         const { played } = video;
-        if (!soundDue || !Array.from({ length: played.length }, (_, i) => played.end(i) - played.start(i)).some((s) => s >= 1)) return;
-        soundDue = false;
-        if (!silent(video)) return;
+        if (!(soundDue || pictureDue) || !Array.from({ length: played.length }, (_, i) => played.end(i) - played.start(i)).some((s) => s >= 1)) return;
+        // A format with sound the browser knows and a picture it does not plays on with no picture at all.
+        const missing = pictureDue && !video.videoWidth ? "picture" : soundDue && silent(video) ? "sound" : null;
+        soundDue = pictureDue = false;
+        if (!missing) return;
         // Reported before the pause, whose progress report would read as a source that had played.
-        events.onError({ kind: "decode", error: "no sound decoded" });
+        events.onError({ kind: "decode", error: `no ${missing} decoded` });
         video.pause();
       }}
       onDurationChange={() => {
@@ -232,19 +236,21 @@ export function createVideoEngine(events: EngineEvents): Engine {
     load(url, startSec, hold = false, from) {
       if (onMetadata) video.removeEventListener("loadedmetadata", onMetadata);
       picked = false;
-      soundDue = coreInPage() && (!!from?.audio.length || !!from?.fileSound);
+      soundListed = coreInPage() && (!!from?.audio.length || !!from?.fileSound);
+      soundDue = soundListed;
+      pictureDue = coreInPage() && !!from?.picture && !/\.(mp3|m4a|m4b|aac|ogg|opus|flac|wav)$/i.test(new URL(url, location.href).pathname);
       unreached = 0;
       start.set(startSec);
       const load = ++loads;
       dropHls();
       // The webOS build has no hls.js at all: its engine plays HLS itself (`import.meta.env.MODE` is fixed at build).
       // The page build gets the source's own address, which need not end in `.m3u8`, so the core's word counts too.
-      // hls.js reads it even where Chromium has HLS of its own, which refuses another origin's playlist without
-      // `crossorigin`, permission or not. Safari's (the one with AirPlay) does not, and plays one no page may read.
+      // hls.js reads it first: Chromium's own HLS plays only some of another origin's playlists, and is tried when
+      // hls.js may not read one. Safari's (the one with AirPlay) plays them without hls.js.
       const playlist = coreInPage() && (from?.container === "m3u8" || isHls(url));
       viaHls = import.meta.env.MODE !== "webos" && (playlist ? mediaSource() && !("webkitShowPlaybackTargetPicker" in video) : needsHlsJs(url));
       // hls.js reports a codec it cannot play itself.
-      if (viaHls) soundDue = false;
+      if (viaHls) soundDue = pictureDue = false;
       if (import.meta.env.MODE !== "webos" && viaHls) {
         video.removeAttribute("src");
         void import("hls.js").then(({ default: Hls }) => {
@@ -253,7 +259,19 @@ export function createVideoEngine(events: EngineEvents): Engine {
           hls = h;
           h.on(Hls.Events.ERROR, (_, data) => {
             if (!data.fatal || hls !== h) return;
+            const go = !paused();
             dropHls();
+            // hls.js needs the host's permission to read; a browser's own HLS can play a playlist without it. An
+            // answer or a silence is the host's own.
+            const refused = data.type === Hls.ErrorTypes.NETWORK_ERROR && !data.response?.code && !/timeout/i.test(data.details);
+            if (coreInPage() && refused && !video.readyState && nativeHls()) {
+              viaHls = false;
+              soundDue = soundListed;
+              pictureDue = !!from?.picture;
+              video.src = url;
+              if (go) play();
+              return;
+            }
             events.onError(hlsFailure(data));
           });
           h.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
@@ -339,7 +357,8 @@ export function createVideoEngine(events: EngineEvents): Engine {
     },
     unreached: () => unreached,
     expectSound() {
-      if (coreInPage() && !viaHls) soundDue = true;
+      soundListed = coreInPage();
+      if (soundListed && !viaHls) soundDue = true;
     },
     stop() {
       // The element leaves with the page and takes its source along; pausing

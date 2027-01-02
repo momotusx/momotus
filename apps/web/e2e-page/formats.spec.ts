@@ -14,6 +14,7 @@ const FILES: Record<string, [string, Buffer]> = {
   "/film.mkv": ["video/x-matroska", file("film.mkv")],
   "/mute.mp4": ["video/mp4", file("mute.mp4")],
   "/ac3.mp4": ["video/mp4", file("ac3.mp4")],
+  "/hevc.mp4": ["video/mp4", file("hevc.mp4")],
   "/playlist": ["application/vnd.apple.mpegurl", file("hls.m3u8")],
   "/blocked.m3u8": ["application/vnd.apple.mpegurl", file("hls.m3u8")],
   "/hls.m4s": ["video/mp4", file("hls.m4s")],
@@ -101,7 +102,7 @@ test("a playlist is known by what it holds, not by its address", async ({ page }
   await played(page).toMatch(/^blob:/);
 });
 
-// Neither Chromium's own HLS nor hls.js reads another origin's playlist without permission (Safari's does).
+// hls.js needs permission to read a playlist, and Chromium's own HLS does not play this one without it.
 test("a playlist nobody here may read moves on to the next version", async ({ page }) => {
   await watch(page, [release("/blocked.m3u8", FIRST), release("/film.webm", SECOND)]);
   await played(page).toBe(`${host}/film.webm`);
@@ -112,6 +113,13 @@ test("sound the browser cannot decode is not played silent", async ({ page }) =>
   await watch(page, [release("/ac3.mp4", "720p WEB-DL AAC x264-AAA"), release("/film.webm", SECOND)]);
   await played(page).toBe(`${host}/film.webm`);
   expect(asked.map((a) => a.path)).toContain("/ac3.mp4");
+});
+
+test("a picture the browser cannot decode is not played as sound alone", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", "Firefox decodes HEVC where the system has a decoder");
+  await watch(page, [release("/hevc.mp4", FIRST), release("/film.webm", SECOND)]);
+  await played(page).toBe(`${host}/film.webm`);
+  expect(asked.map((a) => a.path)).toContain("/hevc.mp4");
 });
 
 test("a film with no sound plays, and its host is told no referrer", async ({ page }) => {

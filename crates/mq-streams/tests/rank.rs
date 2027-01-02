@@ -3205,6 +3205,26 @@ fn a_direct_only_player_hides_streams_that_need_headers_or_a_login() {
     assert_eq!(hidden(&ranked, HideReason::Unplayable), 2);
 }
 
+/// A browser's `User-Agent`, `Accept` and `Accept-Language` are headers it
+/// sends by itself, so they do not hide a stream from a direct-only player.
+/// Another player's `User-Agent` does.
+#[test]
+fn a_direct_only_player_keeps_streams_that_need_only_a_browsers_headers() {
+    let mut case = Case::stick();
+    case.caps.direct_only = true;
+    let of = |agent: &str| {
+        json!({
+            "name": "Debrid", "title": "Movie.2020.1080p.WEB-DL.x264-AGENT",
+            "url": "https://cdn.example/a.mkv",
+            "behaviorHints": { "cached": true, "videoSize": (4.0 * GIB) as u64,
+                               "proxyHeaders": { "request": {
+                                   "user-agent": agent, "Accept": "*/*", "Accept-Language": "en" } } }
+        })
+    };
+    assert_eq!(case.rank(vec![of("Mozilla/5.0 (X11)")]).rows.len(), 1);
+    assert_eq!(case.rank(vec![of("VLC/3.0.20")]).rows.len(), 0);
+}
+
 // The size filter's cap (plans/2026-12-18-subtitle-menu-versions-panel.md 2.4.3).
 
 const CAP: u64 = 10 << 30;
