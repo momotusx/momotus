@@ -367,6 +367,22 @@ for (const phase of ["failed", "expired"] as const) {
   });
 }
 
+test("back from Best quality to the fast choice writes the fast one over it", async ({ browser }) => {
+  const d = await device(browser, "phone", { world: { profileStepDone: true, importPhase: { phase: "waitingForLink", code: "AB12", linkUrl: "https://link.example.org" } } });
+  await open(d, "phone", "/welcome?step=setup");
+  await d.page.locator('[data-f="setup:bring"]').click();
+  await d.page.locator('[data-f="setup:best"]').click();
+  await d.page.locator('[data-f="setup:start"]').click();
+  await expect.poll(() => screen(d.page)).toBe("import");
+  await d.page.goBack();
+  await expect.poll(() => screen(d.page)).toBe("setup");
+  await d.page.locator('[data-f="setup:fast"]').click();
+  await d.page.locator('[data-f="setup:start"]').click();
+  await expect.poll(() => screen(d.page)).toBe("import");
+  expect(d.sent("setPrefs").map((p) => (p.args.patch as { streams?: unknown }).streams)).toEqual([streamWords.question.best.patch, streamWords.question.fast.patch]);
+  await d.context.close();
+});
+
 test("Get started never writes a profile: nothing but the wall before Login", async ({ browser }) => {
   const d = await device(browser, "phone");
   await open(d, "phone");
