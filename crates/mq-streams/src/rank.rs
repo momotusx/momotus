@@ -497,12 +497,14 @@ fn wrong_episode(s: &ParsedStream, target: &Target) -> bool {
 }
 
 /// Only rejects when the parsed title is clearly another work; short or
-/// missing titles never hide a stream.
-/// Only rejects when the parsed title is clearly another work; short or
 /// missing titles never hide a stream. A release may name the work in
 /// several languages, split by " / " in its title line ("Игра престолов /
 /// Game of Thrones / Сезон: 1") while its file name carries one: any name
 /// matching is enough.
+///
+/// A release name starts with its work's name, so a stream whose only words
+/// start with a resolution ("480p Internet Archive") names no work, unless a
+/// year or an episode says it is a release's.
 fn wrong_title(s: &ParsedStream, target: &Target, c: &Conditions) -> bool {
     // A release named only in the original language ("Kis Uykusu (2014)"
     // for Winter Sleep) that names the title's own year is kept (code
@@ -522,6 +524,12 @@ fn wrong_title(s: &ParsedStream, target: &Target, c: &Conditions) -> bool {
         return false;
     }
     let line = s.raw_description.lines().next().unwrap_or_default();
+    let r = &s.release;
+    let bare = r.year.is_none() && r.seasons.is_empty() && r.episodes.is_empty();
+    let file = s.filename.as_deref().filter(|f| !f.is_empty());
+    if bare && starts_with_resolution(line) && file.is_none_or(starts_with_resolution) {
+        return false;
+    }
     let others = line.contains(" / ").then(|| line.split(" / "));
     // A pack's file is often named for its episode alone ("S01E01- Winter
     // Is Coming.mkv") or a hash, while the torrent's own name, the title
@@ -532,6 +540,15 @@ fn wrong_title(s: &ParsedStream, target: &Target, c: &Conditions) -> bool {
         .chain(torrent)
         .filter(|n| n.len() >= 3)
         .all(|n| title_similarity(&n, &wanted) < 0.5)
+}
+
+/// Whether the first word of `text` is a resolution ("480p", "4K").
+fn starts_with_resolution(text: &str) -> bool {
+    tokens(text).next().is_some_and(|t| {
+        t == "4k"
+            || t.strip_suffix('p')
+                .is_some_and(|n| n.len() >= 3 && n.bytes().all(|b| b.is_ascii_digit()))
+    })
 }
 
 fn normalize_title(t: &str) -> String {
