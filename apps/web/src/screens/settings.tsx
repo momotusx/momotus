@@ -52,6 +52,7 @@ import { headerOnTvNow, previewsOn, setPreviewsOn } from "../lib/trailers";
 import { defaultsWords } from "../lib/defaults";
 import { audioTrackList, isWebOS, wasmCore } from "../lib/webos";
 import { coreInPage } from "../lib/page";
+import { posterScores, setPosterScores } from "../lib/posters";
 import reportWords from "../../../shared/report-words.json";
 import { UpdateRow } from "../components/update-row";
 import { addonsSummary, choiceSummary, choiceWords, findAddons, languageName, syncSummary, syncWords, deckCredit, tmdbCredit } from "../lib/words";
@@ -771,6 +772,19 @@ export default function SettingsScreen() {
                             setPreviewsOn(v);
                             setPreviews(v);
                           }}
+                        />
+                      </Show>
+                      {/* This device only: the page build starts with plain posters, which load faster (lib/posters.ts). */}
+                      <Show when={coreInPage()}>
+                        <Choice<boolean>
+                          label="Scores on posters"
+                          group="pref-poster-scores"
+                          items={[
+                            { value: true, label: "On" },
+                            { value: false, label: "Off" },
+                          ]}
+                          isOn={(v) => posterScores() === v}
+                          onPick={setPosterScores}
                         />
                       </Show>
                     </div>

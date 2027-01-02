@@ -21,6 +21,7 @@ import { form, scale, viewport } from "../form";
 import { pct, playVerb, posterLabel, tilePath, titlePath } from "../lib/format";
 import { caption } from "../lib/words";
 import { wordFit } from "../lib/word-fit";
+import { posterOf, posterScores } from "../lib/posters";
 import { visibleRange } from "../lib/range";
 import { reachable } from "../focus/dom";
 import { isWebOS } from "../lib/webos";
@@ -181,7 +182,7 @@ export function TileCard(props: {
       <div class="pic" classList={{ ranked: !!props.tile.rank }} style={{ height: `${props.h}px` }}>
         <Show
           when={props.wide}
-          fallback={<Poster src={props.tile.poster} fallback={props.tile.posterFallback} name={props.tile.name} w={props.w} h={props.h} eager={props.eager} />}
+          fallback={<Poster src={posterOf(props.tile).src} fallback={posterOf(props.tile).fallback} name={props.tile.name} w={props.w} h={props.h} eager={props.eager} />}
         >
           <Poster
             src={props.tile.background ?? plain()}
@@ -204,7 +205,7 @@ export function TileCard(props: {
         </Show>
         <Show when={props.corner}>
           {/* Above the cover's ratings band when it has one (RPDB's covers carry their addon poster as fallback). */}
-          <span class="corner" classList={{ banded: !!props.tile.posterFallback }}>
+          <span class="corner" classList={{ banded: posterScores() && !!props.tile.posterFallback }}>
             {props.corner}
           </span>
         </Show>
