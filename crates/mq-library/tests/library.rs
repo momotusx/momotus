@@ -146,6 +146,43 @@ fn rewatch_shows_in_continue_watching() {
     assert_eq!(done(&lib), ["tt1:1:1"]);
 }
 
+/// "Mark as unwatched" on a video played to its end takes the finish back:
+/// no resume point, no Next Up, until it is played again. A video stopped
+/// part way keeps its place.
+#[test]
+fn an_unwatched_mark_cancels_a_finish() {
+    let lib = Library::temporary().unwrap();
+    lib.upsert_item("p", &item("tt1", "Show One"), true, "0001")
+        .unwrap();
+    lib.set_progress("p", progress("tt1:1:1", "tt1", 960, 1000, 10), "0002")
+        .unwrap();
+    lib.set_watched("p", "tt1", "tt1:1:1", false, "0003")
+        .unwrap();
+    let state = |lib: &Library| {
+        let entry = lib.library("p").unwrap().remove(0);
+        (
+            lib.continue_watching("p", 10).unwrap().len(),
+            lib.finished_series("p", 10).unwrap().len(),
+            lib.latest_progress("p", "tt1").unwrap().unwrap().1,
+            entry.position_ms,
+            entry.watched,
+        )
+    };
+    assert_eq!(state(&lib), (0, 0, 0, 0, false));
+
+    // Played to the end again: finished.
+    lib.set_progress("p", progress("tt1:1:1", "tt1", 960, 1000, 20), "0004")
+        .unwrap();
+    assert_eq!(state(&lib), (0, 1, 960, 960, false));
+
+    // Part way: the mark leaves the place alone.
+    lib.set_progress("p", progress("tt1:1:1", "tt1", 300, 1000, 30), "0005")
+        .unwrap();
+    lib.set_watched("p", "tt1", "tt1:1:1", false, "0006")
+        .unwrap();
+    assert_eq!(state(&lib), (1, 0, 300, 300, false));
+}
+
 /// Journey reviews 2026-10-20 (web P2-10, Apple P2-3, Android P2-1): a
 /// title taken off Continue Watching or Next Up stays off until it is
 /// played again; an older progress register arriving late does not bring
