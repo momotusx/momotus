@@ -96,14 +96,21 @@ async fn tiles_say_where_the_user_is() {
     add(&core, "tt3", "Partial series", "series", 3);
     add(&core, "tt4", "Finished episode", "series", 4);
     add(&core, "tt5", "Never played", "movie", 5);
+    add(&core, "tt6", "Taken back", "movie", 6);
     play(&core, "tt1", "tt1", 600_000, 6_000_000);
     core.library()
         .set_watched(core.profile(), "tt2", "tt2", true, &core.hlc())
         .unwrap();
     play(&core, "tt3", "tt3:2:3", 120_000, 2_400_000);
     play(&core, "tt4", "tt4:1:8", 2_390_000, 2_400_000);
+    play(&core, "tt6", "tt6", 2_390_000, 2_400_000);
+    core.library()
+        .set_watched(core.profile(), "tt6", "tt6", false, &core.hlc())
+        .unwrap();
     let view = LibraryView::open(&core);
     view.set_sort(LibrarySort::Name);
+    // A finish taken back leaves no bar, not an empty one.
+    assert_eq!(view.snapshot().items[4].progress, None);
     let captions: Vec<_> = view
         .snapshot()
         .items
@@ -118,9 +125,32 @@ async fn tiles_say_where_the_user_is() {
             expect("Never played", None),
             expect("Partial movie", Some("90 min left")),
             expect("Partial series", Some("S2:E3 \u{b7} 38 min left")),
+            expect("Taken back", None),
             expect("Watched movie", Some("Watched")),
         ]
     );
+}
+
+/// A mark set elsewhere (a title page, another device) reaches an open
+/// Library.
+#[tokio::test]
+async fn a_live_library_follows_a_watched_mark() {
+    let core = Core::temporary("p").unwrap();
+    add(&core, "tt1", "Movie", "movie", 1);
+    let view = LibraryView::open(&core);
+    // The view's task subscribes before the mark, and reads nothing yet.
+    assert_eq!(view.snapshot().items[0].release_info, None);
+    core.library()
+        .set_watched(core.profile(), "tt1", "tt1", true, &core.hlc())
+        .unwrap();
+    let caption = || view.snapshot().items[0].release_info.clone();
+    for _ in 0..300 {
+        if caption().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(caption().as_deref(), Some("Watched"));
 }
 
 /// Types Marquee does not know never show as is: they share one "Other"

@@ -159,7 +159,11 @@ async fn watch(
             .any(|t| {
                 matches!(
                     t,
-                    Table::LibraryItems | Table::Progress | Table::Access | Table::Addons
+                    Table::LibraryItems
+                        | Table::Progress
+                        | Table::Watched
+                        | Table::Access
+                        | Table::Addons
                 )
             })
         {
@@ -234,7 +238,7 @@ fn tile(e: &LibraryEntry, covers: &crate::covers::Covers) -> Tile {
             .clone()
             .unwrap_or_else(|| "poster".into()),
         release_info: library_caption(e),
-        progress: (e.duration_ms > 0)
+        progress: (e.duration_ms > 0 && e.position_ms > 0)
             .then(|| (e.position_ms as f32 / e.duration_ms as f32).clamp(0.0, 1.0)),
         video_id: None,
         rating: None,
