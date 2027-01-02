@@ -427,7 +427,9 @@ function SetupStep() {
     setBusy(true);
     setFailed(null);
     try {
-      const patch = setupPatch(c, setup.best ? q.best.patch : null);
+      // Fast writes nothing, unless this first run wrote Best last: Back and a change of mind must undo it.
+      const wrote = written.startsWith(`${active}|`) && written.includes(JSON.stringify(q.best.patch));
+      const patch = setupPatch(c, setup.best ? q.best.patch : wrote ? q.fast.patch : null);
       const key = `${active}|${JSON.stringify(patch)}`;
       if (written !== key) {
         try {
