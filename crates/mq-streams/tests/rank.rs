@@ -3328,3 +3328,37 @@ fn a_pinned_version_and_the_binge_group_stay_over_the_cap() {
     let binge = capped(vec![binged, big(4), fit], &[], Some("grp-4k"));
     assert_eq!(over_cap(&binge), 0, "the binge release's other source");
 }
+
+/// A title line that is a quality and a source's name ("480p Internet
+/// Archive") names no film, so it hides nothing; a release that starts
+/// with another film's name still hides.
+#[test]
+fn a_title_line_that_starts_with_its_quality_claims_no_film() {
+    let line =
+        |i: u8, text: &str| json!({ "title": text, "url": format!("https://example.org/{i}.mp4") });
+    let case = Case {
+        target: movie_target(),
+        ..Case::stick()
+    };
+    let ranked = case.rank(vec![
+        line(1, "480p Internet Archive"),
+        line(2, "Big Buck Bunny 480p"),
+        line(3, "480p Big Buck Bunny 2008"),
+        json!({ "title": "480p Internet Archive", "url": "https://example.org/4.mp4",
+                "behaviorHints": { "filename": "Big.Buck.Bunny.480p.mp4" } }),
+        // The line names the film where the file does not.
+        json!({ "title": "1080p Sintel", "url": "https://example.org/5.mkv",
+                "behaviorHints": { "filename": "9f3ac1d27be04a55.mkv" } }),
+        json!({ "title": "Some Uploader", "url": "https://example.org/6.mkv",
+                "behaviorHints": { "filename": "1080p.mkv" } }),
+    ]);
+    let mut names = kept(&ranked);
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        ["1080p Sintel", "480p Internet Archive", "Some Uploader"],
+        "{:?}",
+        ranked.hidden
+    );
+    assert_eq!(hidden(&ranked, HideReason::WrongTitle), 3);
+}
