@@ -35,6 +35,8 @@ const REFRESH_AFTER: Duration = Duration::from_secs(6 * 3600);
 #[serde(rename_all = "camelCase")]
 pub struct CalendarItem {
     pub item_id: String,
+    /// The library row's kind: the title page's path.
+    pub kind: String,
     /// The meta's own video id: the item's stable key.
     pub video_id: String,
     pub name: String,
@@ -460,6 +462,7 @@ fn render(core: &Core, today: NaiveDate, series: &HashMap<String, Series>) -> Ca
         .into_iter()
         .map(|(item_id, s, c)| CalendarItem {
             item_id: item_id.clone(),
+            kind: s.kind.clone(),
             video_id: c.video_id.clone(),
             name: s.name.clone(),
             season: c.season,
