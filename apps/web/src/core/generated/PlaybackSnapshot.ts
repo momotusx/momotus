@@ -214,6 +214,11 @@ container: string | null,
  */
 audio: Array<string>, 
 /**
+ * The playing file's header lists a sound track, whatever its name says.
+ * False too until it is read, and where it cannot be.
+ */
+fileSound: boolean, 
+/**
  * The second engine this version played on here before (`playedOn`),
  * after the first refused it ("aether"): the app opens it there first.
  */

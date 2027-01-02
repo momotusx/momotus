@@ -18,7 +18,7 @@ import { downloadAdd, downloadsHere } from "../components/download";
 import { Chips } from "../components/grid";
 import { EmptyActs } from "../components/empty-acts";
 import { AppLink } from "../components/app-link";
-import { appDevice, appLine, offersApp, pageEmpty, unreleased } from "../lib/app-offer";
+import { appDevice, appLine, appReason, linksApp, offersApp, pageEmpty, unreleased } from "../lib/app-offer";
 import { coreInPage } from "../lib/page";
 import { profiles } from "../core/profiles";
 import { kidsSession } from "../lib/kids";
@@ -185,7 +185,9 @@ export function VersionsPage(props: { kind: string; id: string; videoId: string;
   const dimmed = () => !!empty()?.rows.length;
   const startable = () => empty()?.kind !== "needsAccount";
   // The page's own page of versions (not the player's layer): the app's line and button above the list.
-  const appSaid = () => (coreInPage() && !props.onBack && !keeping && !kidsSession(profiles()) && !unreleased(ctx.ref?.season != null ? ctx.episode()?.released : ctx.details()?.released) && offersApp(empty()?.kind) ? appLine(appDevice(), props.kind) : null);
+  const why = () => (empty() ? appReason(empty()!) : "none");
+  const appSaid = () => (coreInPage() && !props.onBack && !keeping && !kidsSession(profiles()) && !unreleased(ctx.ref?.season != null ? ctx.episode()?.released : ctx.details()?.released) && offersApp(empty()?.kind) ? appLine(appDevice(), props.kind, why()) : null);
+  const linked = () => !!appSaid() && linksApp(appDevice(), why());
   // A dimmed row says why in place of its own line, with a ban.
   const dimWord = () => {
     const e = empty();
@@ -494,10 +496,10 @@ export function VersionsPage(props: { kind: string; id: string; videoId: string;
                       return (
                         // The line is the header's status line; here, the state's actions (the shared table).
                         <div class="blocked acts">
-                          <Show when={!appSaid()} fallback={<AppLink at="versions:app" />}>
+                          <Show when={!appSaid()} fallback={<AppLink at="versions:app" why={why()} />}>
                             <EmptyActs empty={e()} at="versions" onVersions retry={props.retry} play={play} />
                           </Show>
-                          <button class="btn" classList={{ primary: lone() && !appSaid() }} data-f="versions:back" data-autofocus={lone() && !appSaid() ? "" : undefined} onClick={() => (props.onBack ?? goBack)()}>
+                          <button class="btn" classList={{ primary: lone() && !linked() }} data-f="versions:back" data-autofocus={lone() && !linked() ? "" : undefined} onClick={() => (props.onBack ?? goBack)()}>
                             <ArrowLeft aria-hidden />
                             {versionsWords.back}
                           </button>

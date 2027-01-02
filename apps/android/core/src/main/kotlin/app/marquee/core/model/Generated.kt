@@ -1544,6 +1544,8 @@ data class PlaybackSnapshot(
     val container: String? = null,
     /** The playing release's audio formats in the core's names ("dts_hd_ma", "true_hd", "atmos"), once `ready`; empty when unknown. */
     val audio: List<String> = emptyList(),
+    /** The playing file's header lists a sound track, whatever its name says. False too until it is read, and where it cannot be. */
+    val fileSound: Boolean = false,
     /** The second engine this version played on here before (`playedOn`), after the first refused it ("aether"): the app opens it there first. */
     val engine: String? = null,
     /** The loading deck's card on screen (plans/loading-deck-build.md): set 8 s into a start, rotated by the core, null before, once the first frame plays, in a zap, during `reopened`, for a kids profile and with `deckWhileLoading` off. Apps draw it only while a start shows. */

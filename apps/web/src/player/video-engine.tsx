@@ -232,7 +232,7 @@ export function createVideoEngine(events: EngineEvents): Engine {
     load(url, startSec, hold = false, from) {
       if (onMetadata) video.removeEventListener("loadedmetadata", onMetadata);
       picked = false;
-      soundDue = coreInPage() && !!from?.audio.length;
+      soundDue = coreInPage() && (!!from?.audio.length || !!from?.fileSound);
       unreached = 0;
       start.set(startSec);
       const load = ++loads;
@@ -338,6 +338,9 @@ export function createVideoEngine(events: EngineEvents): Engine {
       readTracks();
     },
     unreached: () => unreached,
+    expectSound() {
+      if (coreInPage() && !viaHls) soundDue = true;
+    },
     stop() {
       // The element leaves with the page and takes its source along; pausing
       // here would report to a view that is already closing. In the page the

@@ -215,6 +215,9 @@ pub struct PlaybackSnapshot {
     /// The playing release's audio formats in the core's names
     /// ("dts_hd_ma", "true_hd", "atmos"), once `ready`; empty when unknown.
     pub audio: Vec<String>,
+    /// The playing file's header lists a sound track, whatever its name says.
+    /// False too until it is read, and where it cannot be.
+    pub file_sound: bool,
     /// The second engine this version played on here before (`playedOn`),
     /// after the first refused it ("aether"): the app opens it there first.
     pub engine: Option<String>,
@@ -1037,6 +1040,7 @@ impl State {
                 auto_second_subtitle: None,
                 spoken_language: None,
                 start_subtitle_failed: false,
+                file_sound: false,
                 audio_description: false,
                 listen: false,
                 audio_languages: Vec::new(),
@@ -3311,6 +3315,7 @@ fn release_all(s: &mut State) {
     s.snapshot.spoken_language = None;
     s.snapshot.start_subtitle_failed = false;
     s.snapshot.audio_description = false;
+    s.snapshot.file_sound = false;
     // A pick was of this source's tracks: the next one's settle may turn on
     // the title's remembered choice again.
     s.subtitle_picked = false;
@@ -4500,6 +4505,11 @@ async fn resolve_next(
                             let mut s = lock(&state);
                             if found.described && current(&s, run) {
                                 s.snapshot.audio_description = true;
+                                snapshot.set(s.snapshot.clone());
+                            }
+                            let sound = found.stream.as_ref().is_some_and(|p| !p.audio.is_empty());
+                            if sound && current(&s, run) {
+                                s.snapshot.file_sound = true;
                                 snapshot.set(s.snapshot.clone());
                             }
                             // The one writer of the rate.
