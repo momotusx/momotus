@@ -923,7 +923,7 @@ private fun AppNav(
                         entry<Route.Calendar> {
                             CalendarScreen(
                                 session,
-                                onOpen = { backStack.add(Route.Title("series", it.itemId, it.season)) },
+                                onOpen = { backStack.add(Route.Title(it.kind, it.itemId, it.season)) },
                                 onDiscover = { choose(Route.Discover) },
                                 focus = app.calendarFocus,
                             )
