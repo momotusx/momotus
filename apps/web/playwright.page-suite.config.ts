@@ -31,6 +31,8 @@ const TITLES: [title: string, why: string][] = [
   ["a pasted link is read, shown in the sheet", "installs an addon on 127.0.0.1, refused by the page's core"],
   ["a directory addon's list", "installs an addon on 127.0.0.1, refused by the page's core"],
   ["Settings > Stream choice", "each starts a bridge of its own; the page's CI job builds no Rust"],
+  ["Versions: kind chips", "they start a bridge of their own; the page's CI job builds no Rust"],
+  ["a saved site zoom is seen from the first load", "opens a Chrome profile of its own, whose core has no addons"],
   ["profiles: the browser's Forward never reopens", "switches the profile from the test while the app's views are open; the page's core has one session"],
   ["profiles: the Delete key on an empty keypad", "switches the profile from the test while the app's views are open; the page's core has one session"],
   ["the leave question comes into view", "makes a profile before the page it opens exists, and each context has its own core"],

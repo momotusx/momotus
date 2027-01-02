@@ -102,17 +102,17 @@ for (const form of ["tv", "desktop", "phone"] as const) {
 }
 
 test("the backdrop is Continue Watching's, else the hero's; a kids profile takes its own Continue Watching only", async ({ browser }) => {
-  const srcOf = async (opened: Promise<{ context: import("@playwright/test").BrowserContext; page: Page }>) => {
+  const srcOf = async (opened: ReturnType<typeof open>, img = ".set-art img") => {
     const { context, page } = await opened;
-    await expect(page.locator(".set-art img")).toHaveCount(1);
-    const src = await page.locator(".set-art img").getAttribute("src");
+    await expect(page.locator(img)).toHaveCount(1);
+    const src = await page.locator(img).getAttribute("src");
     await context.close();
     return src;
   };
-  // Continue Watching's art first; without it, the hero's, another picture.
-  const cw = await srcOf(open(browser, "desktop"));
+  // Without Continue Watching's art, the hero's.
   const hero = await srcOf(open(browser, "desktop", { home: bareContinue }));
-  expect(hero).not.toBe(cw);
+  // With it, another picture: a core just opened sends that art a moment after the row, so the hero's may stand first.
+  const cw = await srcOf(open(browser, "desktop"), `.set-art img:not([src="${hero}"])`);
   // A kids profile: its Continue Watching's art; none when it has none, whatever the hero has.
   expect(await srcOf(open(browser, "desktop", { profiles: kidsProfiles }))).toBe(cw);
   const kidsBare = await open(browser, "desktop", { profiles: kidsProfiles, home: bareContinue });

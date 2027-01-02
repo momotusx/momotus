@@ -128,7 +128,8 @@ for (const form of Object.keys(FORMS) as Form[]) {
   test(`${form}: no eyebrow over a page title, and Versions' pick says what it is best for`, async ({ browser }) => {
     const { context, page } = await open(browser, form, "/discover");
     await expect(page.locator(".browse h1")).toHaveText("Discover", { timeout: 30_000 });
-    expect((await style(page, ".browse h1", "::before")).content).toBe("none");
+    // The heading is drawn anew once the catalogs are in: one on its way out has no style.
+    await expect.poll(async () => (await style(page, ".browse h1", "::before")).content).toBe("none");
     await expect(page.locator(".eyebrow, [data-eyebrow]")).toHaveCount(0);
     await page.goto(`/title/series/${GOT.id}/versions/${GOT.resume}?form=${form}`);
     // The pick once it is chosen (its waiting state says the same).
