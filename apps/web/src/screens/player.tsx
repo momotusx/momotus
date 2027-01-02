@@ -645,6 +645,8 @@ function PlayerPage(props: {
   // A pause shows or hides an Only when paused second line at once, not at its next cue; so does a change of
   // what is drawn.
   createEffect(on([paused, secondDrawn, layout, lookId], () => readCues(), { defer: true }));
+  // Another first line, or none: the old file's lines never stay over a gap in the new one's dialogue.
+  createEffect(on(track, () => (setLines([]), setPlaced([])), { defer: true }));
   const placeCues = () => {
     const video = engine.view as HTMLVideoElement;
     // The canvas is scaled on TV and desktop (.app, --k): rects in the page's own px, as the lines are placed.
@@ -981,6 +983,8 @@ function PlayerPage(props: {
       const media = mediaKey(e, webos);
       if (media === "MediaPlayPause" || media === "MediaPlay" || media === "MediaPause" || (webos && media === "MediaStop")) {
         e.preventDefault();
+        // A card owns the screen: the film behind it stays as it is.
+        if (ended() || document.querySelector(".endcard")) return;
         // The LG remote has its own Play, Pause and Stop: each does only that. Elsewhere they toggle, as before.
         if (!webos || media === "MediaPlayPause" || (media === "MediaPlay") === paused()) toggle();
         else wake();
@@ -988,6 +992,7 @@ function PlayerPage(props: {
       }
       if (media === "MediaFastForward" || media === "MediaRewind") {
         e.preventDefault();
+        if (ended() || document.querySelector(".endcard")) return;
         seek(media === "MediaRewind" ? -10 : 10);
         return;
       }
@@ -1043,15 +1048,17 @@ function PlayerPage(props: {
         }
         // Space and K play or pause from anywhere; Space on a focused control
         // with the controls up stays that control's own press.
+        // With Ctrl, Cmd or Alt a letter is the browser's own chord.
+        const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
         const onControl = (document.activeElement as Element | null)?.closest("button, a, [role=slider], input");
-        if (e.key === "k" || e.key === "K" || (e.key === " " && (!osd() || !onControl))) {
+        if ((plain && (e.key === "k" || e.key === "K")) || (e.key === " " && (!osd() || !onControl))) {
           e.preventDefault();
           e.stopImmediatePropagation();
           toggle();
           return;
         }
         // F, as on YouTube and Netflix: full screen in and out (a desktop).
-        if ((e.key === "f" || e.key === "F") && form() === "desktop") {
+        if (plain && (e.key === "f" || e.key === "F") && form() === "desktop") {
           e.preventDefault();
           e.stopImmediatePropagation();
           toggleFull();
@@ -1106,6 +1113,8 @@ function PlayerPage(props: {
   // A new source (first start or failover) keeps the position.
   const start = sourceStart();
   const place = () => engine.unreached() || engine.position();
+  // Try again asks for a play, whatever the film did when it failed.
+  let playAsked = false;
   createEffect(
     on(url, (u, prev) => {
       if (!u) {
@@ -1113,9 +1122,12 @@ function PlayerPage(props: {
         return;
       }
       loaded.load();
-      // Ready under Versions: it loads held there, so nothing plays or sounds until the viewer plays it.
+      // Ready under Versions, or in place of a film the viewer paused: it loads held, so nothing plays or sounds
+      // until the viewer plays it.
+      const hold = untrack(() => layer() || (!playAsked && started() && paused()));
+      playAsked = false;
       const from = untrack(snap);
-      engine.load(u, prev ? place() : start.next(props.startOver ? 0 : (snap()?.resumeMs ?? 0) / 1000), untrack(layer), from ? { ...from, picture: props.kind === "movie" || props.kind === "series" } : undefined);
+      engine.load(u, prev ? place() : start.next(props.startOver ? 0 : (snap()?.resumeMs ?? 0) / 1000), hold, from ? { ...from, picture: props.kind === "movie" || props.kind === "series" } : undefined);
     }),
   );
   // The file is read after it loads: a sound track its name said nothing of (page build).
@@ -1161,12 +1173,9 @@ function PlayerPage(props: {
     setSubError(null);
     setSubQuiet(null);
     const sub = t ? { url: t.url, lang: t.lang } : null;
-    setTrack(sub);
+    // The element first: what the new track sets off reads the new file's cues.
     engine.setSubtitle(sub);
-    if (!sub) {
-      setLines([]);
-      setPlaced([]);
-    }
+    setTrack(sub);
   };
   const pickSubtitle = (t: SubtitleTrack | null) => {
     setPanel(null);
@@ -2075,7 +2084,12 @@ function PlayerPage(props: {
                       classList={{ primary: !snap()?.offer && (!openError() || !!titleError()) }}
                       data-f="player:retry"
                       data-autofocus={snap()?.offer || (openError() && !titleError()) ? undefined : ""}
-                      onClick={() => (titleError() ? props.retry() : openError() ? setOpens((n) => n + 1) : void playback()?.command({ type: "retry" }))}
+                      onClick={() => {
+                        playAsked = true;
+                        if (titleError()) props.retry();
+                        else if (openError()) setOpens((n) => n + 1);
+                        else void playback()?.command({ type: "retry" });
+                      }}
                     >
                       <RefreshCw aria-hidden />
                       Try again
