@@ -27,6 +27,14 @@ export function setPosterScores(value: boolean) {
   setOn(value);
 }
 
+/** The title's plain poster where its addon's own has the scores drawn in already. */
+const plainOf = (poster: string | null): string | null => {
+  const imdb = poster?.match(/^https:\/\/api\.ratingposterdb\.com\/.*\/(tt\d+)\.jpg/)?.[1];
+  return imdb ? `https://images.metahub.space/poster/small/${imdb}/img` : null;
+};
+
 /** A tile's 2:3 poster and what stands in when it does not load. */
-export const posterOf = (t: Pick<Tile, "poster" | "posterFallback">): { src: string | null; fallback: string | null } =>
-  posterScores() || !t.posterFallback ? { src: t.poster, fallback: t.posterFallback } : { src: t.posterFallback, fallback: t.poster };
+export const posterOf = (t: Pick<Tile, "poster" | "posterFallback">): { src: string | null; fallback: string | null } => {
+  const plain = posterScores() ? null : (t.posterFallback ?? plainOf(t.poster));
+  return plain ? { src: plain, fallback: t.poster } : { src: t.poster, fallback: t.posterFallback };
+};
