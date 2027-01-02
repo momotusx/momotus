@@ -103,6 +103,7 @@ function Attempt(props: { onRetry: () => void; welcome: boolean }) {
                     {again()}
                     {skip()}
                   </div>
+                  {finFailed()}
                   <Show when={otherDevice()}>
                     <div class="qrbox">
                       <Qr text={w().linkUrl} label={`QR code that opens ${hostOf(w().linkUrl)}`} />
