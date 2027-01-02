@@ -303,6 +303,38 @@ fn map_item(
         lib.set_watched(profile_id, &item.id, id, true, &hlc)?;
     }
     report.watched_marked += marks.len();
+    // Caught up: Stremio keeps no position, and Next Up reads progress rows.
+    // Position 0 is no resume point. A series taken off Stremio's Continue
+    // Watching has no position either, but stays on its next, unwatched
+    // video; and a place kept here is never moved by this.
+    let caught_up = state.video_id.as_ref().is_none_or(|v| marks.contains(v));
+    let place_here = lib
+        .latest_progress(profile_id, &item.id)?
+        .is_some_and(|(_, position, _)| position > 0);
+    let episode = |id: &&String| {
+        let mut parts = id.rsplit(':').map(|p| p.parse::<u32>().ok());
+        let episode = parts.next().flatten();
+        (parts.next().flatten(), episode)
+    };
+    if in_library
+        && !in_progress
+        && caught_up
+        && !place_here
+        && matches!(item.r#type.as_str(), "series" | "anime")
+        && let Some(last) = marks.iter().max_by_key(episode)
+    {
+        lib.set_progress(
+            profile_id,
+            ProgressRow {
+                video_id: last,
+                item_id: &item.id,
+                position_ms: 0,
+                duration_ms: 0,
+                updated_ms: mtime_ms,
+            },
+            &hlc,
+        )?;
+    }
     Ok(())
 }
 
