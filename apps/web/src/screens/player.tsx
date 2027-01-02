@@ -414,6 +414,8 @@ function PlayerPage(props: {
   // The source the engine plays, named in failOver so the core ignores a late error.
   const loaded = loadedSource(snap);
 
+  // The next source plays, whatever the element says: Try again was pressed, or the film failed while it played.
+  let playAsked = false;
   // Whatever decodes the picture (player/engine.ts); the screen only talks to it.
   const engine = createVideoEngine({
     onPlay: () => wake(),
@@ -422,7 +424,11 @@ function PlayerPage(props: {
       report();
     },
     onEnded: () => onEnded(),
-    onError: (why) => void playback()?.command(loaded.failOver(why)),
+    onError: (why) => {
+      // The engine pauses a film it cannot play right: the next source still plays, for the viewer did not pause.
+      playAsked ||= !paused();
+      void playback()?.command(loaded.failOver(why));
+    },
     // webOS: the element reads the CDN itself and the page cannot read its answer, so the core asks the source.
     sourceGet: isWebOS()
       ? probeGet(() => {
@@ -1113,8 +1119,6 @@ function PlayerPage(props: {
   // A new source (first start or failover) keeps the position.
   const start = sourceStart();
   const place = () => engine.unreached() || engine.position();
-  // Try again asks for a play, whatever the film did when it failed.
-  let playAsked = false;
   createEffect(
     on(url, (u, prev) => {
       if (!u) {
