@@ -2200,3 +2200,46 @@ async fn an_account_stores_only_so_much_roster() {
     }
     panic!("the whole history was stored");
 }
+
+/// A full history is one account's own: another's still grows.
+#[tokio::test]
+async fn one_accounts_full_history_leaves_anothers_room() {
+    let relay = Relay::new().await;
+    // `small` rotations, then `big` ones of 46 KB each.
+    let grown = async |small: usize, big: usize| {
+        let before = relay.entries();
+        let phone = Device::first(&relay).await;
+        let me = phone.record.secret();
+        let genesis = (relay.entries().into_iter())
+            .find(|e| before.iter().all(|b| b.body != e.body))
+            .unwrap();
+        let account = genesis.parse().unwrap().account;
+        let mut roster = Roster::default();
+        roster.apply(&genesis).unwrap();
+        let (first, _) = (roster.revoke(&me, &phone.record.keys, vec![], 1)).unwrap();
+        let mut body = first.parse().unwrap();
+        let mut all = vec![genesis];
+        for nth in 0..small + big {
+            if let Kind::Revoke(r) = &mut body.kind
+                && nth >= small
+            {
+                r.prev_blob = vec![7; 46_000];
+            }
+            let entry = Entry::sign(&me, &body);
+            body.seq += 1;
+            body.prev = entry.hash();
+            if let Kind::Revoke(r) = &mut body.kind {
+                r.new_epoch += 1;
+            }
+            all.push(entry);
+        }
+        let request = ReplayRequest {
+            account,
+            entries: all,
+        };
+        let url = format!("{}/v1/roster/replay", relay.url);
+        http().post_json(&url, &request, &token("")).await
+    };
+    grown(0, 16).await.unwrap();
+    grown(16, 3).await.unwrap();
+}

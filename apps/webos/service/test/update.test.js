@@ -170,6 +170,54 @@ test('a waiting IPK is taken up again after a restart, anything else left behind
   assert.strictEqual(kept().length, 1);
 });
 
+test('a waiting IPK is only this app\'s, this user\'s and whole, and only one is kept', async () => {
+  const dir = h.tmpDir();
+  const key = keys(dir);
+  let bytes = ipk(APP);
+  let s = await site({ '/feed': sign(key, { webos: entry(bytes) }), '/ipk': bytes });
+  let downloads = 0;
+  const get = (url, limit, sink) => {
+    if (/moved$/.test(url)) downloads += 1;
+    return s.get(url, limit, sink);
+  };
+  const kept = () => fs.readdirSync(dir).filter((n) => n.indexOf('momotus-update-') === 0);
+  const start = () => updater({ dir, keyPem: key.pub, get }).u.check(false);
+  const leave = (name, data) => {
+    fs.mkdirSync(path.join(dir, name));
+    fs.writeFileSync(path.join(dir, name, 'momotus.ipk'), data);
+  };
+  await start();
+  leave('momotus-update-twin', bytes);
+  await start();
+  assert.strictEqual(downloads, 1);
+  assert.strictEqual(kept().length, 1);
+  // Same size, other bytes.
+  const file = path.join(dir, kept()[0], 'momotus.ipk');
+  const changed = Buffer.from(bytes);
+  changed[changed.length - 1] ^= 1;
+  fs.writeFileSync(file, changed);
+  await start();
+  assert.strictEqual(downloads, 2);
+  // Another user's directory.
+  const getuid = process.getuid;
+  process.getuid = () => getuid() + 1;
+  try {
+    await start();
+  } finally {
+    process.getuid = getuid;
+  }
+  assert.strictEqual(downloads, 3);
+  s.close();
+  // The feed's hash, but another app's package.
+  for (const name of kept()) fs.rmSync(path.join(dir, name), { recursive: true });
+  bytes = ipk('com.other.app');
+  s = await site({ '/feed': sign(key, { webos: entry(bytes) }), '/ipk': bytes });
+  leave('momotus-update-other', bytes);
+  const state = await start();
+  s.close();
+  assert.notStrictEqual(state.kind, 'ready');
+});
+
 test('another app, a changed IPK, a bad signature or a lower version is never staged', async () => {
   const dir = h.tmpDir();
   const key = keys(dir);
