@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.19.2](https://github.com/momotusx/momotus/compare/v0.19.1...v0.19.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **android:** keep Home open when its hero list gets shorter ([97314cc](https://github.com/momotusx/momotus/commit/97314cc51f0a9070c50815860cf917133fe5bffc))
+* **android:** open an anime from the calendar under its own kind ([58c9790](https://github.com/momotusx/momotus/commit/58c979091f4cb7d33e300023b2215985279bae2b))
+* **calendar:** list an episode once a day for a show kept twice ([34f7e88](https://github.com/momotusx/momotus/commit/34f7e8836958b184bf105dfbb936c8f0e5b5eaa3))
+* **calendar:** open an anime under its own kind ([2ab0625](https://github.com/momotusx/momotus/commit/2ab0625dfe96059ec96cd231a7d069f9d3573899))
+* **debrid:** pick the right file and retry a service fault ([c8c981d](https://github.com/momotusx/momotus/commit/c8c981ddee6fd2a18fc4ddf45b0751222a2eaa19))
+* **deck:** a film with only a release year waits for that year's end ([4a345b3](https://github.com/momotusx/momotus/commit/4a345b3645095afa8fee881e4c3e2f00cb935c7b))
+* **discover:** tell two installs of one addon apart ([dd50b2f](https://github.com/momotusx/momotus/commit/dd50b2ff3bfde7f0439352efd392775595c4d9a9))
+* **downloads:** free the old part before asking for room ([88842ff](https://github.com/momotusx/momotus/commit/88842ffac7db6e3bf3058366bec96a5f2f8bcbc1))
+* **downloads:** take the next version when a link holds no video ([e796267](https://github.com/momotusx/momotus/commit/e796267158e7c54b5f5a3dda547555c39e4acdac))
+* **import:** bring caught-up Stremio series into Next Up ([6e6c76a](https://github.com/momotusx/momotus/commit/6e6c76af07f41950d666f83d3161f89222cec983))
+* **library:** let Mark as unwatched take back a finished video ([9a85f9a](https://github.com/momotusx/momotus/commit/9a85f9a617c19076c5f47d2e0d799932bd4fd0c6))
+* **playback:** an error clip in place of the film tries the next source ([2860c74](https://github.com/momotusx/momotus/commit/2860c74a43230a61a9577f3fff0a0fa2e96b31cc))
+* **playback:** ask after a stall only where playback may go ([5ee87b0](https://github.com/momotusx/momotus/commit/5ee87b04e9ae910641a9507f38615feacb6e6f06))
+* **playback:** go on with the series after its last special ([98be7ae](https://github.com/momotusx/momotus/commit/98be7ae1109d02d9c982ae584268246cc77bb583))
+* **playback:** offer only a special after a special ([0143be2](https://github.com/momotusx/momotus/commit/0143be25a712694dbd852558cde4a8b110c9da0d))
+* **relay:** keep an account's device history to 1 MB ([2478a81](https://github.com/momotusx/momotus/commit/2478a81d1c5a987f2dee9ab84c61758bdc1dea95))
+* **search:** find titles with a capital dotted I in a kids profile ([3dcb6f1](https://github.com/momotusx/momotus/commit/3dcb6f1c29aed8989bd5961595d79d22edbcf3a8))
+* **streams:** keep an absolute episode the addon named ([39e3ba3](https://github.com/momotusx/momotus/commit/39e3ba3ec52ec522ee81ec8414576da517a44c9a))
+* **streams:** list a version whose title only names its source ([2a7b3c6](https://github.com/momotusx/momotus/commit/2a7b3c60ffab57601f25d50b145ed58de71112a8))
+* **subtitles:** skip vector drawings, know languages by name ([d5483f9](https://github.com/momotusx/momotus/commit/d5483f968af30d9c3fa4a235536c4a8dacd2161e))
+* **web:** finish a search typed with a space at its end ([0e0ee51](https://github.com/momotusx/momotus/commit/0e0ee5104f928cb1030ea3a763fbcafe30c2091f))
+* **web:** keep addon and download rows with their own entry ([b680ae5](https://github.com/momotusx/momotus/commit/b680ae5efd4ec9cf87272d9090a78c2cc6f4b516))
+* **web:** keep pause and speed over a new source ([1e53b6f](https://github.com/momotusx/momotus/commit/1e53b6ff5230d645c077d1c9357947c379cbcb43))
+* **web:** let first run go back from Best quality to the fast choice ([96ca7ec](https://github.com/momotusx/momotus/commit/96ca7ec5833d6721bf665a269f2235667fe87c0f))
+* **web:** open a title by itself once the network is back ([8033a04](https://github.com/momotusx/momotus/commit/8033a040d5013bb3a1e1b07d0b30a176b2f5d360))
+* **webos:** download a waiting update once, not at every start ([55ef709](https://github.com/momotusx/momotus/commit/55ef7095fc1f6f1476f4f678435d41ea34744ede))
+* **web:** play the next source after a film that stopped on a fault ([cd75ea8](https://github.com/momotusx/momotus/commit/cd75ea8c3f575d12e2924bbb91bbc047e65c91f1))
+* **web:** remove nothing at sign-out while still in the account ([8a8bc08](https://github.com/momotusx/momotus/commit/8a8bc084b67d0acebf2097cf5209a69e1cd2063f))
+* **web:** say why plugins did not load and why Skip import failed ([b4b1695](https://github.com/momotusx/momotus/commit/b4b16950c97ca26b5472a317f9bd8ecb969d9f87))
+
+
+### Performance Improvements
+
+* **web:** load a hero's logo only when its page is near ([95693f2](https://github.com/momotusx/momotus/commit/95693f27a5ecd269361aeab2260bb975d634bfc0))
+
 ## [0.19.1](https://github.com/momotusx/momotus/compare/v0.19.0...v0.19.1) (2026-12-29)
 
 
