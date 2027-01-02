@@ -116,6 +116,37 @@ fn cached_debrid_wins_and_duplicates_become_failover() {
 }
 
 #[test]
+fn an_absolute_number_the_addon_named_a_file_for_is_not_another_episode() {
+    let all = streams(
+        "anime",
+        0,
+        json!({ "streams": [
+            { "name": "a", "title": "[SubsPlease] The Last of Us - 30 (1080p).mkv",
+              "infoHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "fileIdx": 4 },
+            { "name": "b", "title": "The.Last.of.Us.S02E04.1080p.WEB.h264-ETHEL",
+              "infoHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "fileIdx": 0 },
+            { "name": "c", "title": "The Last of Us [HDTV 720p][Cap.205]",
+              "infoHash": "cccccccccccccccccccccccccccccccccccccccc", "fileIdx": 0 }
+        ]}),
+    );
+    let input = RankInput {
+        caps: &DeviceCaps::basic_1080p(),
+        prefs: &StreamPrefs::default(),
+        target: &target(),
+        last_binge_group: None,
+        kids: None,
+        conditions: engine(),
+        hide_over_bytes: None,
+        pins: &[],
+    };
+    let ranked = rank(all, &input);
+    let shown: Vec<_> = ranked.rows.iter().map(|r| r.stream.key.as_str()).collect();
+    assert_eq!(shown, ["bt:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:4"]);
+    let why: Vec<_> = ranked.hidden.iter().map(|h| h.reason).collect();
+    assert_eq!(why, [HideReason::WrongEpisode; 2]);
+}
+
+#[test]
 fn effective_resolution_follows_the_screen() {
     let prefs = StreamPrefs::default();
     let caps = DeviceCaps::basic_1080p();
