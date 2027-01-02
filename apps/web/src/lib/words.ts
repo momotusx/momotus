@@ -345,6 +345,7 @@ export const syncWords = {
   leaveText: "Your library stays here. Edits not sent yet go out first.",
   leaveButton: "Stop syncing",
   leaveAnyway: "Stop anyway",
+  removalWaits: "Nothing was removed: this device may still be in your account. Sign in again, tick Remove your profiles and library, then choose Stop syncing.",
   syncAgain: "Sync again",
   left: "This device no longer syncs. Your library stays here.",
   // Delete the account
