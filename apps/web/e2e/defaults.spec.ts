@@ -450,3 +450,22 @@ test("tv: removing the last addon leaves the focus on the row above, not the fir
   await expect(page.locator("li.addon")).toHaveCount(1);
   await expect.poll(active).toBe("addon:0:remove");
 });
+
+test("tv: the row that takes a removed addon's place is not armed for removal", async ({ browser }) => {
+  await client.req("installDefaults", {
+    choices: [
+      { key: "cinemeta", on: true },
+      { key: "turkcealtyazi", on: true },
+    ],
+  });
+  await client.req("setPrefs", { patch: { defaultsSeen: 1 } });
+  const page = await device(browser, "tv");
+  await page.goto("/addons?form=tv");
+  await expect(page.locator("li.addon")).toHaveCount(2);
+  await page.locator('[data-f="addon:0:remove"]').focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator('[data-f="addon:0:remove"]')).toHaveText("Press again to remove");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("li.addon")).toHaveCount(1);
+  await expect(page.locator('[data-f="addon:0:remove"]')).toHaveText("Remove", { timeout: 1000 });
+});

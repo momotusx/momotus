@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { createStore, reconcile } from "solid-js/store";
 import type { CalendarSnapshot } from "../core/generated/CalendarSnapshot";
-import { calendarIds } from "./ids";
+import type { DownloadsSnapshot } from "../core/generated/DownloadsSnapshot";
+import { calendarIds, downloadIds } from "./ids";
 
 const item = (videoId: string, date: string) => ({ itemId: "tt1", videoId, name: "Show", season: 1, episode: 1, title: videoId, date, poster: null, still: null, watched: false });
 const snap = (days: [string, string[]][]): CalendarSnapshot => ({
@@ -37,4 +38,17 @@ test("an episode inserted above keeps the cards after it", () => {
   push(snap([["2026-10-21", ["a:1:1", "a:1:2"]]]));
   expect(state.data?.days[0]?.items[1]).toBe(card);
   expect(card?.videoId).toBe("a:1:2");
+});
+
+test("a film that finishes goes on top and leaves each downloaded title its own row", () => {
+  const snapOf = (items: string[]) => ({ downloading: [], titles: items.map((itemId) => ({ itemId, name: itemId, rows: [{ id: `${itemId}:row`, itemId }] })) }) as unknown as DownloadsSnapshot;
+  const [state, setState] = createStore<{ data: DownloadsSnapshot | null }>({ data: null });
+  const push = (s: DownloadsSnapshot) => setState("data", reconcile(downloadIds(s) as never, { merge: true, key: "id" }));
+  push(snapOf(["tt1", "tt2"]));
+  const first = state.data?.titles[0];
+  const row = first?.rows[0];
+  push(snapOf(["tt3", "tt1", "tt2"]));
+  expect(state.data?.titles[1]).toBe(first);
+  expect(state.data?.titles[1]?.rows[0]).toBe(row);
+  expect(first?.itemId).toBe("tt1");
 });
