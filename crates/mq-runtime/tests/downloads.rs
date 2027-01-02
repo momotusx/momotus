@@ -629,6 +629,31 @@ async fn an_origin_ignoring_ranges_restarts_the_file() {
     assert_eq!(file_of(&core, &ids[0]), *data);
 }
 
+/// A restart from 0 gives back what the old `.part` holds before it asks for
+/// room, or it waits for space on its own bytes forever.
+#[tokio::test]
+async fn a_restart_from_zero_frees_the_old_part_before_asking_for_room() {
+    let (url, _) = origin(video(20 << 20), How::default()).await;
+    let core = core_with(addon(&url, Duration::ZERO).await).await;
+    // Room above the 1 GiB kept free, but not for the whole 20 MiB.
+    core.set_free_bytes((1 << 30) + (10 << 20));
+    core.downloads().set_link(Link {
+        offline: true,
+        ..Link::default()
+    });
+    let ids = mq_runtime::downloads::add(&core, movie()).await.unwrap();
+    let folder = core.downloads().job_folder(&ids[0]);
+    std::fs::create_dir_all(&folder).unwrap();
+    let part = folder.join("video.mp4.part");
+    std::fs::write(&part, vec![0; 12 << 20]).unwrap();
+    core.downloads().set_link(Link::default());
+    until(&core, &ids[0], "waits for space", |r| {
+        r.reason == Some(DownloadReason::Space)
+    })
+    .await;
+    assert_eq!(std::fs::metadata(&part).unwrap().len(), 0);
+}
+
 /// A page instead of a video (a dead debrid link, a captive portal) is no
 /// download.
 #[tokio::test]
