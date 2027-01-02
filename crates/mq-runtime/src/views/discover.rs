@@ -12,8 +12,8 @@ use crate::views::discover_sets::{
     DECADES, Item, Order, arrange, genre_label, genres_of, tile_in_decade, today,
 };
 use crate::views::home::{
-    OTHER_KIND, Tile, catalog_title, home_changed, kind_label, row_id, tile_from_preview,
-    type_label, without_source,
+    OTHER_KIND, Tile, catalog_title, home_changed, install_tag, kind_label, row_id,
+    tile_from_preview, type_label, without_source,
 };
 use crate::views::settings::{DiscoverPrefs, HomeRows};
 use eyeball::SharedObservable;
@@ -1340,6 +1340,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// genre lands on a catalog that offers genres of that kind.
 pub(crate) fn browsable(addons: &[InstalledAddon], rows: &HomeRows) -> Vec<Catalog> {
     let mut titles = HashSet::new();
+    let mut ids = HashSet::new();
     let mut catalogs: Vec<Catalog> = addons
         .iter()
         .flat_map(|addon| addon.manifest.catalogs.iter().map(move |c| (addon, c)))
@@ -1358,13 +1359,19 @@ pub(crate) fn browsable(addons: &[InstalledAddon], rows: &HomeRows) -> Vec<Catal
                 .iter()
                 .find(|(addon_id, id, _)| *addon_id == addon.manifest.id && *id == c.id)
                 .map(|(_, _, sort)| *sort);
+            // One addon installed under two links repeats the id: a later
+            // one is told apart by its link, as a Home row is.
+            let mut id = format!("{}|{}|{}", addon.id(), c.r#type, c.id);
+            if !ids.insert(id.clone()) {
+                id = format!("{id}#{}", install_tag(addon.transport_url.as_str()));
+            }
             Some(Catalog {
                 shelf: match service {
                     Some(s) if s.anime => "anime".to_owned(),
                     _ => shelf(&c.r#type, &name),
                 },
                 choice: CatalogChoice {
-                    id: format!("{}|{}|{}", addon.id(), c.r#type, c.id),
+                    id,
                     name,
                     source: addon.manifest.name.clone(),
                 },

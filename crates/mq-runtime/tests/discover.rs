@@ -396,6 +396,43 @@ async fn a_twin_catalog_shows_only_once_it_is_turned_on_in_customize_home() {
     assert_eq!(view.snapshot().catalog.as_deref(), Some("cat|movie|top"));
 }
 
+/// One addon installed twice under two links has one manifest id: each
+/// install's catalog still has its own choice, and picking it asks its link.
+#[tokio::test]
+async fn two_installs_of_one_addon_have_their_own_choices() {
+    let core = Core::temporary("p").unwrap();
+    let (cat, asked) = addon().await;
+    let mut other = cat.clone();
+    other.transport_url = other
+        .transport_url
+        .replace("/manifest.json", "/other/manifest.json");
+    // Titled apart, so neither catalog is a twin.
+    other.manifest_json = other
+        .manifest_json
+        .replace("\"Popular\"", "\"Trending\"")
+        .replace("\"Cat: New\"", "\"Later\"");
+    core.library()
+        .set_addons("p", &[cat, other], &core.hlc())
+        .unwrap();
+    let view = DiscoverView::open(&core);
+    settle(&view).await;
+
+    let second = view
+        .snapshot()
+        .catalogs
+        .into_iter()
+        .find(|c| c.name == "Trending")
+        .unwrap();
+    view.select(None, Some(&second.id), None);
+    settle(&view).await;
+    assert_eq!(view.snapshot().catalog, Some(second.id));
+    assert!(
+        asked.lock().unwrap().last().unwrap().starts_with("/other/"),
+        "{:?}",
+        asked.lock().unwrap()
+    );
+}
+
 /// A paging catalog whose every page fails once, then answers: the first
 /// page has tt0 to tt2, `skip=3` has tt3, `skip=4` nothing. Records paths.
 async fn flaky_addon() -> (AddonRow, Arc<Mutex<Vec<String>>>) {
