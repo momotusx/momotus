@@ -1217,7 +1217,14 @@ impl Ctx {
             .collect();
 
         let now = mq_library::hlc::now_ms() as i64;
-        let (play_target, next_airs) = play_target(&meta, &self.kind, resume, &watched, now);
+        // A series goes on after the furthest episode seen, marked or played to its end, as Next Up does.
+        let seen = crate::views::playback::seen_videos(&self.core, &self.id);
+        let done = if series_like(&self.kind, &meta) {
+            &seen
+        } else {
+            &watched
+        };
+        let (play_target, next_airs) = play_target(&meta, &self.kind, resume, done, now);
         // As Home's Continue Watching row reads it: a video in progress, or
         // a finished series with a next episode (Next Up), through the same
         // kids filter. Home shows the 20 newest of each; an older title still
@@ -1232,7 +1239,7 @@ impl Ctx {
         };
         let continuing = entry(false).is_some()
             || entry(true).is_some_and(|done| {
-                crate::views::playback::next_after(&meta, &done.video_id).is_some()
+                crate::views::playback::next_after(&meta, &done.video_id, || seen.clone()).is_some()
             });
         let downloads = self.downloads();
         let (rated_poster, credits) = {
@@ -1427,7 +1434,7 @@ pub(crate) fn play_target(
             .map(|(v, _)| v.id.clone())
     });
     let next = match &anchor {
-        Some(id) => following(meta, id).map(|(v, _)| v),
+        Some(id) => following(meta, id, HashSet::new).map(|(v, _)| v),
         None => Some(first),
     };
     match next {
@@ -1783,24 +1790,36 @@ mod tests {
             ))
             .unwrap(),
         );
-        assert_eq!(crate::views::playback::next_after(&meta, "tt9:1:4"), None);
-        let next = crate::views::playback::next_after(&meta, "tt9:1:3").unwrap();
+        assert_eq!(
+            crate::views::playback::next_after(&meta, "tt9:1:4", HashSet::new),
+            None
+        );
+        let next = crate::views::playback::next_after(&meta, "tt9:1:3", HashSet::new).unwrap();
         assert_eq!(next.video_id, "tt9:1:4");
     }
 
-    /// After a special only a later special follows, never S1 again.
+    /// After a special the next special follows; after the last one the
+    /// series goes on where it was left, never at S1 again.
     #[test]
-    fn only_a_special_follows_a_special() {
+    fn a_series_goes_on_after_its_last_special() {
         let mut meta = show(None);
-        assert_eq!(crate::views::playback::next_after(&meta, "tt9:0:1"), None);
-        meta.videos.push(
-            serde_json::from_value(serde_json::json!(
-                {"id": "tt9:0:2", "title": "S", "season": 0, "episode": 2}
-            ))
-            .unwrap(),
-        );
-        let next = crate::views::playback::next_after(&meta, "tt9:0:1").unwrap();
-        assert_eq!(next.video_id, "tt9:0:2");
+        for (id, season, episode) in [("tt9:0:2", 0, 2), ("tt9:2:1", 2, 1)] {
+            meta.videos.push(
+                serde_json::from_value(serde_json::json!(
+                    {"id": id, "title": "E", "season": season, "episode": episode}
+                ))
+                .unwrap(),
+            );
+        }
+        let next = |id: &str, seen: &[u32]| {
+            crate::views::playback::next_after(&meta, id, || watched(seen)).map(|n| n.video_id)
+        };
+        assert_eq!(next("tt9:0:1", &[1]).as_deref(), Some("tt9:0:2"));
+        assert_eq!(next("tt9:0:2", &[1, 2]).as_deref(), Some("tt9:1:3"));
+        // The season is finished: the next one.
+        assert_eq!(next("tt9:0:2", &[4]).as_deref(), Some("tt9:2:1"));
+        // Nothing of the series seen: nothing to go on from.
+        assert_eq!(next("tt9:0:2", &[]), None);
     }
 
     /// A render that read the board before a newer push never sets its

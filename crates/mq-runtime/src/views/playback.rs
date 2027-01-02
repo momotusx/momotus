@@ -8361,15 +8361,28 @@ async fn next_episode(core: &Core, target: &PlayTarget) -> Option<NextEpisode> {
             .downloads()
             .downloaded_meta(&target.kind, &target.item_id)?,
     };
-    next_after(&meta, &target.video_id)
+    next_after(&meta, &target.video_id, || {
+        seen_videos(core, &target.item_id)
+    })
+}
+
+/// What `following` asks for after the last special.
+pub(crate) fn seen_videos(core: &Core, item_id: &str) -> HashSet<String> {
+    core.library()
+        .seen_videos(core.profile(), item_id)
+        .unwrap_or_default()
 }
 
 /// The released episode after `video_id` in `meta`, shared with Home's
 /// Next Up. An episode not out yet ends the search: the ones after it are
 /// not out either, whatever their dates say.
-pub(crate) fn next_after(meta: &mq_protocol::MetaItem, video_id: &str) -> Option<NextEpisode> {
+pub(crate) fn next_after(
+    meta: &mq_protocol::MetaItem,
+    video_id: &str,
+    seen: impl FnOnce() -> HashSet<String>,
+) -> Option<NextEpisode> {
     let now = mq_library::hlc::now_ms() as i64;
-    following(meta, video_id)
+    following(meta, video_id, seen)
         .filter(|(v, _)| aired(v, now))
         .map(|(v, s)| NextEpisode {
             video_id: v.id.clone(),
@@ -8381,11 +8394,14 @@ pub(crate) fn next_after(meta: &mq_protocol::MetaItem, video_id: &str) -> Option
 }
 
 /// The episode after `video_id` in season and episode order, out or not,
-/// skipping specials (season 0) unless a special is the current one. Shared
-/// by Next Up, the player's Up Next and the title page's Play.
+/// skipping specials (season 0) unless a special is the current one. After
+/// the last special the series goes on where it was left: the episode after
+/// the furthest one in `seen`, which is read only then. Shared by Next Up,
+/// the player's Up Next and the title page's Play.
 pub(crate) fn following<'a>(
     meta: &'a mq_protocol::MetaItem,
     video_id: &str,
+    seen: impl FnOnce() -> HashSet<String>,
 ) -> Option<(
     &'a stremio_core::types::resource::Video,
     &'a stremio_core::types::resource::SeriesInfo,
@@ -8396,13 +8412,26 @@ pub(crate) fn following<'a>(
         .find(|v| v.id == video_id)?
         .series_info
         .clone()?;
-    meta.videos
-        .iter()
-        .filter_map(|v| Some((v, v.series_info.as_ref()?)))
-        // After a special only specials: S1 is likely seen already.
-        .filter(|(_, s)| (s.season > 0) == (current.season > 0))
-        .filter(|(_, s)| (s.season, s.episode) > (current.season, current.episode))
-        .min_by_key(|(_, s)| (s.season, s.episode))
+    let episodes = |special: bool| {
+        meta.videos
+            .iter()
+            .filter_map(|v| Some((v, v.series_info.as_ref()?)))
+            .filter(move |(_, s)| (s.season == 0) == special)
+    };
+    let after = |special: bool, at: (u32, u32)| {
+        episodes(special)
+            .filter(|(_, s)| (s.season, s.episode) > at)
+            .min_by_key(|(_, s)| (s.season, s.episode))
+    };
+    let special = current.season == 0;
+    after(special, (current.season, current.episode)).or_else(|| {
+        let seen = if special { seen() } else { return None };
+        let furthest = episodes(false)
+            .filter(|(v, _)| seen.contains(&v.id))
+            .map(|(_, s)| (s.season, s.episode))
+            .max()?;
+        after(false, furthest)
+    })
 }
 
 /// Out by `now_ms`: no date counts as out.

@@ -880,6 +880,28 @@ impl Library {
         })
     }
 
+    /// The videos of a title seen to their end: marked watched, or played to
+    /// the end and not marked unwatched after that.
+    pub fn seen_videos(
+        &self,
+        profile: &str,
+        item_id: &str,
+    ) -> Result<std::collections::HashSet<String>, LibraryError> {
+        let unmarked = unmarked_after_end();
+        self.read(|c| {
+            let mut stmt = c.prepare(&format!(
+                "SELECT video_id FROM watched WHERE profile_id = ?1 AND item_id = ?2 AND watched = 1
+                 UNION
+                 SELECT p.video_id FROM progress p
+                 LEFT JOIN watched w ON w.profile_id = p.profile_id AND w.video_id = p.video_id
+                 WHERE p.profile_id = ?1 AND p.item_id = ?2 AND p.duration_ms > 0
+                   AND p.position_ms >= p.duration_ms * {FINISHED_RATIO} AND NOT {unmarked}"
+            ))?;
+            stmt.query_map(params![profile, item_id], |r| r.get(0))?
+                .collect()
+        })
+    }
+
     /// Takes a title off Continue Watching and Next Up until a newer
     /// progress register of it arrives: one played again here or on
     /// another device shows it again.
