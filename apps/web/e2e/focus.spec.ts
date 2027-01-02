@@ -466,6 +466,7 @@ test("TV: Calendar's own first focus stays where it put it", async ({ browser })
   });
   const days = await page.locator(".cal-day").evaluateAll((els) => els.map((e) => e.getAttribute("data-day") ?? ""));
   const first = days.find((d) => d >= today);
+  test.skip(!first, "no seeded series has a day from today on (live data)");
   const at = () => page.evaluate(() => document.activeElement?.closest(".cal-day")?.getAttribute("data-day") ?? null);
   await expect.poll(at).toBe(first);
   const key = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.f ?? null);

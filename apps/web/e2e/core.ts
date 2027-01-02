@@ -201,9 +201,30 @@ export function cleanup(proc: ChildProcess, data: string) {
   rmSync(data, { recursive: true, force: true });
 }
 
+/** What a Client talks over: the bridge's WebSocket, or in the page walk the page's own core (page-fixture.ts). */
+export interface Wire {
+  ready: Promise<void>;
+  send(text: string): void;
+  onText(handler: (text: string) => void): void;
+  close(): void;
+}
+
+function socket(url: string): Wire {
+  const ws = new WebSocket(url);
+  return {
+    ready: new Promise((ok) => ws.addEventListener("open", () => ok())),
+    send: (text) => ws.send(text),
+    onText: (handler) => ws.addEventListener("message", (e) => handler(String(e.data))),
+    close: () => ws.close(),
+  };
+}
+
+/** The page walk points this at the page's core. */
+export const wires: { make: (url: string) => Wire } = { make: socket };
+
 /** A minimal protocol client (see plans/core-protocol.md). */
 export class Client {
-  private ws: WebSocket;
+  private ws: Wire;
   private id = 0;
   private waiters = new Map<number, (m: { ok: boolean; result?: unknown; error?: string }) => void>();
   private last = new Map<number, unknown>();
@@ -212,10 +233,10 @@ export class Client {
   ready: Promise<void>;
 
   constructor(url = `ws://127.0.0.1:${PORTS.bridge}/ws`) {
-    this.ws = new WebSocket(url);
-    this.ready = new Promise((ok) => this.ws.addEventListener("open", () => ok()));
-    this.ws.addEventListener("message", (e) => {
-      const m = JSON.parse(String(e.data));
+    this.ws = wires.make(url);
+    this.ready = this.ws.ready;
+    this.ws.onText((text) => {
+      const m = JSON.parse(text);
       if ("sub" in m && "updates" in m) {
         this.last.set(m.sub, m.updates[m.updates.length - 1]);
         for (const u of m.updates) if (u && typeof u === "object" && "header" in u) this.headers.set(m.sub, u.header);
