@@ -706,6 +706,9 @@ fn kids_matches(core: &Core, query: &str) -> Vec<HomeRow> {
 /// Lowercase letters and digits only, words joined by single spaces.
 pub(crate) fn fold(text: &str) -> String {
     text.to_lowercase()
+        // A capital dotted I lowercases to "i" and a combining dot, which
+        // would split the word.
+        .replace('\u{307}', "")
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .collect::<Vec<_>>()
