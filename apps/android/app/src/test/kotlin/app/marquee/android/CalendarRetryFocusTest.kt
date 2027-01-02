@@ -44,8 +44,8 @@ class CalendarRetryFocusTest {
 
     private fun snapshot(failed: List<Pair<String, String>>): String {
         val lines = failed.joinToString(",") { (id, name) -> """{"itemId":"$id","name":"$name","reason":null}""" }
-        return """{"today":"2026-10-31","days":[{"date":"2026-11-02","items":[{"itemId":"tt9","videoId":"tt9:1:1",""" +
-            """"name":"Slow Horses","season":1,"episode":1,"title":"Failure's Contagious","date":"2026-11-02",""" +
+        return """{"today":"2026-10-31","days":[{"date":"2026-11-02","items":[{"itemId":"tt9",""" +
+            """"kind":"series","videoId":"tt9:1:1","name":"Slow Horses","season":1,"episode":1,"title":"Failure's Contagious","date":"2026-11-02",""" +
             """"watched":false}]}],"pending":0,"failed":[$lines],"noSchedule":[],"series":3}"""
     }
 

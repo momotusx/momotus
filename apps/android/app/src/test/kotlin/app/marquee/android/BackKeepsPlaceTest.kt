@@ -173,8 +173,8 @@ class BackKeepsPlaceTest {
     fun `Back to Calendar lands on the episode that opened the title`() {
         val items =
             (1..4).joinToString(",") {
-                """{"itemId":"tt$it","videoId":"tt$it:1:1","name":"Series $it","season":1,"episode":1,""" +
-                    """"title":"Pilot","date":"2026-11-02","watched":false}"""
+                """{"itemId":"tt$it","kind":"series","videoId":"tt$it:1:1","name":"Series $it",""" +
+                    """"season":1,"episode":1,"title":"Pilot","date":"2026-11-02","watched":false}"""
             }
         answer(
             """{"today":"2026-10-31","days":[{"date":"2026-11-02","items":[$items]}],"pending":0,"failed":[],""" +

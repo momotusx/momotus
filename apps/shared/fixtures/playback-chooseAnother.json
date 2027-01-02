@@ -18,6 +18,7 @@
   "deck": null,
   "empty": null,
   "engine": null,
+  "fileSound": false,
   "filename": null,
   "key": "url:http://127.0.0.1:1/v1.mp4",
   "listen": false,

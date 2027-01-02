@@ -28,6 +28,7 @@
   "deck": null,
   "empty": "nothingPlaysHere",
   "engine": null,
+  "fileSound": false,
   "filename": null,
   "key": null,
   "listen": false,
