@@ -26,7 +26,7 @@ import { leftOut, RemovalNote, removeSoon, Row } from "../components/row";
 import { separators } from "../components/separators";
 import { TrailerOverlay } from "../components/trailer";
 import { muted, playTrailer, setMuted, type TrailerControl, trailerPlaying } from "../components/yt-player";
-import { type LiveView, op, rawOf, type TitleView, titleView, versionsView } from "../core/client";
+import { type LiveView, online, op, rawOf, type TitleView, titleView, versionsView } from "../core/client";
 import type { CastMember } from "../core/generated/CastMember";
 import type { DownloadBadge } from "../core/generated/DownloadBadge";
 import type { EmptyKind } from "../core/generated/EmptyKind";
@@ -86,6 +86,18 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
   createEffect(() => {
     const name = d()?.name;
     if (name) setTitle(`${name} · Momotus`);
+  });
+  // A title that failed offline opens again by itself once the browser is back online, as Search does.
+  const failed = () => view.state.status.state === "failed" || header()?.state.state === "failed";
+  // The core's failure may arrive only after the network is back, so what counts is that it was away.
+  let away = false;
+  createEffect(() => {
+    if (!online()) away = true;
+    else if (away && failed()) {
+      // Once for each time it was away: a title that fails online keeps its own Try again.
+      away = false;
+      props.retry();
+    }
   });
   const series = () => props.kind !== "movie" && (header()?.seasons.length ?? 0) > 0;
   const [trailerOpen, setTrailerOpen] = createSignal(false);
@@ -431,7 +443,7 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
             </div>
           </section>
         </Match>
-        <Match when={view.state.status.state === "failed" || header()?.state.state === "failed"}>
+        <Match when={failed()}>
           <section class="info">
             <div class="problem">
               <CircleAlert aria-hidden class="problem-icon" />
