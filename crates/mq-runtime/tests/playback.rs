@@ -950,6 +950,51 @@ async fn a_small_file_that_is_the_video_plays() {
     }
 }
 
+/// An episode's row that names its file lists that file's size, so a notice
+/// in its place moves on too.
+#[tokio::test]
+async fn a_notice_in_place_of_a_named_episode_moves_on() {
+    let base = sized_origin().await;
+    let core = Core::temporary("p").unwrap();
+    let streams = format!(
+        r#"{{"streams":[{{"name":"Show","title":"Show.S01E02.480p\n💾 2 GB","url":"{base}/20125.mkv","behaviorHints":{{"filename":"Show.S01E02.480p.mkv"}}}}]}}"#
+    );
+    let episode = PlayTarget {
+        kind: "series".into(),
+        season: Some(1),
+        episode: Some(2),
+        ..target()
+    };
+    let view = PlaybackView::open(&core, setup(&core, &streams), episode);
+    let s = settled(&view).await;
+    assert_eq!(s.phase, PlaybackPhase::Failed, "{s:?}");
+}
+
+/// A 206 may hold only a part: the file's length is what its range says.
+#[tokio::test]
+async fn a_first_part_is_not_taken_for_a_notice() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).await;
+                let answer = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-31999/4000000000\r\nContent-Length: 32000\r\nContent-Type: video/mp4\r\nConnection: close\r\n\r\n";
+                let _ = socket.write_all(answer.as_bytes()).await;
+                let _ = socket.write_all(&[0u8; 32_000]).await;
+            });
+        }
+    });
+    let core = Core::temporary("p").unwrap();
+    let streams = format!(
+        r#"{{"streams":[{{"name":"Film","url":"{base}/film.mp4","behaviorHints":{{"videoSize":4000000000}}}}]}}"#
+    );
+    let view = PlaybackView::open(&core, setup(&core, &streams), target());
+    let s = settled(&view).await;
+    assert_eq!(s.phase, PlaybackPhase::Ready, "{s:?}");
+}
+
 #[tokio::test]
 async fn a_late_fail_over_never_drops_the_next_source() {
     let base = origin().await;
