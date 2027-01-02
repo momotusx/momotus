@@ -354,10 +354,18 @@ async fn one_request(
     row.bytes_total = Some(total as i64);
     row.bytes_done = from as i64;
     save_run(core, row);
+    let part = dir.join(format!("video.{ext}.part"));
+    // From 0 the old bytes are lost anyway, and they hold the room the
+    // whole file needs. No `create`: a missing file is left missing.
+    if from == 0 {
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&part);
+    }
     if !d.fits_making_room(core, &row.id, total, from).await {
         return Request::Ended(Ended::Wait(DownloadReason::Space));
     }
-    let part = dir.join(format!("video.{ext}.part"));
     let mut file = match open_at(&part, from).await {
         Ok(file) => file,
         Err(e) => {
