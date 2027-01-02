@@ -398,12 +398,16 @@ async fn a_kids_search_asks_no_addon_and_matches_every_name() {
         .unwrap();
     allow(&kid, "tt2", "movie", "Up in the Air", 2);
     allow(&kid, "tt3", "movie", "Cars", 3);
+    allow(&kid, "tt4", "movie", "\u{130}ncir", 4);
     let search = SearchView::open(&kid);
     search.set_query("up");
     until("the matches", || search_ids(&search).len() == 2).await;
     assert_eq!(search_ids(&search), ["tt1", "tt2"], "the exact name first");
     search.set_query("bak");
     until("a match by another name", || search_ids(&search) == ["tt1"]).await;
+    // Lowercasing a capital dotted I leaves a combining dot: still one word.
+    search.set_query("incir");
+    until("a dotted capital I", || search_ids(&search) == ["tt4"]).await;
     search.set_query("zzz");
     until("no match", || {
         search.snapshot().query == "zzz" && search.snapshot().rows.is_empty()
