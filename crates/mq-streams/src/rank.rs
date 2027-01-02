@@ -3,7 +3,7 @@
 //! failover chains, intent groups and reasons.
 
 use crate::model::*;
-use mq_protocol::Source;
+use mq_protocol::{ClientResolve, Source};
 use mq_relparse::{Audio, Hdr, Quality, VideoCodec};
 use std::collections::HashMap;
 
@@ -491,7 +491,30 @@ fn wrong_episode(s: &ParsedStream, target: &Target) -> bool {
         && !r.episodes.contains(&episode)
         && !r.complete
     {
-        return true;
+        // Anime counts from the first season: "Show - 30" is an episode of
+        // season 2, and the addon said which file of it to play.
+        let named_file = matches!(
+            s.source,
+            Source::Torrent {
+                file_idx: Some(_),
+                ..
+            } | Source::ClientResolve(ClientResolve {
+                file_idx: Some(_),
+                ..
+            })
+        );
+        return !(named_file
+            && target.season.is_some_and(|season| season > 1)
+            && r.seasons.is_empty()
+            // "Cap.201" is season 2, episode 1, not a count.
+            && ![Some(&s.raw_name), Some(&s.raw_description), s.filename.as_ref()]
+                .into_iter()
+                .flatten()
+                .any(|text| {
+                    let text = text.to_lowercase();
+                    ["cap.", "cap ", "capitulo", "capítulo"].iter().any(|c| text.contains(c))
+                })
+            && r.episodes.iter().all(|&e| e > episode));
     }
     false
 }
