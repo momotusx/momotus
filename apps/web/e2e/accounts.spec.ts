@@ -35,6 +35,8 @@ const P = ACCOUNTS_PORTS;
 const SERVER = `http://127.0.0.1:${P.relay}`;
 const LINK_HOST = "link.example";
 const procs: { proc: ChildProcess; data?: string }[] = [];
+let stopRelay: () => Promise<void>;
+let startRelayAgain: () => Promise<void>;
 let scratch = "";
 let desk: Page;
 let phone: Page;
@@ -302,7 +304,18 @@ test.describe.serial("accounts on the web", () => {
         email: { accessKeyId: "AKIDMOCK", secretAccessKey: "mock/secret/key", region: "us-east-1", from: "noreply@example.org", endpoint: mock.url },
       }),
     );
-    procs.push(await startRelay(P.relay, undefined, ["--identity", identity, "--public-host", "127.0.0.1", "--clients-per-address", "50", "--mail-gap-ms", String(MAIL_GAP_MS)]));
+    const args = ["--identity", identity, "--public-host", "127.0.0.1", "--clients-per-address", "50", "--mail-gap-ms", String(MAIL_GAP_MS)];
+    const relay = await startRelay(P.relay, undefined, args);
+    procs.push(relay);
+    // The relay off and back on the same data, for a leave it never answers.
+    stopRelay = async () => {
+      const gone = new Promise((ok) => relay.proc.once("exit", ok));
+      relay.proc.kill();
+      await gone;
+    };
+    startRelayAgain = async () => {
+      relay.proc = (await startRelay(P.relay, relay.data, args)).proc;
+    };
     for (const port of [P.a, P.b, P.c, P.d, P.e]) {
       procs.push(await startBridge(port));
       // Something to show on Home: the local sample addon (a device with none starts at the welcome steps).
@@ -842,6 +855,33 @@ test.describe.serial("accounts on the web", () => {
     await expect(desk).toHaveURL(/\/sync\/kit\?first=1&then=profile$/, { timeout: 30_000 });
     expect(asked.slice(from).find((a) => a.port === P.a && a.op === "createSyncAccount")?.fields).toContain("move");
     await expect(desk.locator(".sign-in-failure")).toHaveCount(0);
+  });
+
+  test("a removal whose leave got no answer waits while the device is in the account, then runs", async () => {
+    await go(desk, "/sync");
+    await desk.locator('[data-f="sync:remove-library"]').click();
+    await stopRelay();
+    await desk.locator('[data-f="sync:leave"]').click();
+    await expect(desk.locator(".set .st.bad").first()).toContainText("This device still syncs.");
+    // The next load (a second tab) holds no record, while the core still holds the account and the removal.
+    const from = asked.length;
+    const since = () => asked.slice(from).filter((a) => a.port === P.a).map((a) => a.op);
+    const next = await desk.context().newPage();
+    await next.goto("/sync");
+    await expect.poll(() => since().some((op) => op === "signOut" || op === "traktSignOut")).toBe(true);
+    // Time for the steps after it, were they to run.
+    await next.waitForTimeout(1500);
+    expect(since()).not.toContain("traktSignOut");
+    // The signed-out page says that nothing was removed, and not that this device is signed out.
+    await expect(next.locator(".set .st.bad")).toHaveText(
+      "Nothing was removed: this device may still be in your account. Sign in again, tick Remove your profiles and library, then choose Stop syncing.",
+    );
+    await next.close();
+    // The relay is back and the leave goes through: now the removal runs.
+    await startRelayAgain();
+    await desk.locator('[data-f="sync:leave"]').click();
+    await expect(desk).toHaveURL(/\/welcome$/, { timeout: 30_000 });
+    expect(since()).toContain("traktSignOut");
   });
 
   test("no ticket or receipt reaches storage, history or the URL, and no page threw", async () => {

@@ -290,16 +290,17 @@ function NotJoined() {
       <Show when={wipeState().running}>
         <Said tone="warn">{aw.wiping}</Said>
       </Show>
-      <Show when={wipeState().problem}>
+      {/* The waiting removal's line only while the core still holds it: a join or a plain leave drops it. */}
+      <Show when={(wipeState().problem !== w.removalWaits || pendingWipe()) && wipeState().problem}>
         {(p) => (
           <section class="set">
             <Said tone="bad">{p()}</Said>
-            <Show when={p() !== aw.wipeFailed}>
+            <Show when={p() !== aw.wipeFailed && p() !== w.removalWaits}>
               <Said tone="bad">{aw.wipeFailed}</Said>
             </Show>
             <Show when={owner()}>
               <div class="acts">
-                <button class="btn primary" data-f="sync:wipe-again" onClick={() => void removeHere(pendingDebrid(), !pendingWipe()).catch(() => undefined)}>
+                <button class="btn primary" data-f="sync:wipe-again" onClick={() => void removeHere(pendingDebrid()).catch(() => undefined)}>
                   {w.retry}
                 </button>
               </div>
