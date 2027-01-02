@@ -209,7 +209,12 @@ test('a waiting IPK is only this app\'s, this user\'s and whole, and only one is
   assert.strictEqual(downloads, 3);
   s.close();
   // The feed's hash, but another app's package.
-  for (const name of kept()) fs.rmSync(path.join(dir, name), { recursive: true });
+  // Node 8 has no rmSync.
+  for (const name of kept()) {
+    const at = path.join(dir, name);
+    for (const file of fs.readdirSync(at)) fs.unlinkSync(path.join(at, file));
+    fs.rmdirSync(at);
+  }
   bytes = ipk('com.other.app');
   s = await site({ '/feed': sign(key, { webos: entry(bytes) }), '/ipk': bytes });
   leave('momotus-update-other', bytes);
