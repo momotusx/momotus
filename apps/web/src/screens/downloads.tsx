@@ -15,6 +15,7 @@ import type { DownloadRow } from "../core/generated/DownloadRow";
 import type { DownloadsSnapshot } from "../core/generated/DownloadsSnapshot";
 import type { DownloadStorage } from "../core/generated/DownloadStorage";
 import { decoded, episodeLabel, playPath, seasonName, versionsPath } from "../lib/format";
+import { downloadIds } from "../lib/ids";
 import { badgeOf, deleteSeason, downloadControl, type DownloadItem, downloadWords, episodeLine, episodeName, progressLine, shownDownloads, storageLine, subtitlesLine, titleLine } from "../lib/download";
 import "./browse.css";
 import "./settings.css";
@@ -108,7 +109,7 @@ function TrashButton(props: { row: DownloadRow; name: string }) {
 const rowName = (r: DownloadRow) => (r.episode === null ? r.name : `${r.name} · ${episodeLabel(r.season, r.episode)}`);
 
 export default function Downloads() {
-  const view = liveView<DownloadsSnapshot>("downloads");
+  const view = liveView<DownloadsSnapshot>("downloads", {}, false, "id", downloadIds);
   const s = () => shownDownloads(view.state.data);
   const kids = kidsProfile;
   awayFromTv();
@@ -229,7 +230,7 @@ export default function Downloads() {
 export function DownloadedSeries() {
   const params = useParams();
   const itemId = () => decoded(params.itemId);
-  const view = liveView<DownloadsSnapshot>("downloads");
+  const view = liveView<DownloadsSnapshot>("downloads", {}, false, "id", downloadIds);
   const navigate = useNavigate();
   const kids = kidsProfile;
   awayFromTv();

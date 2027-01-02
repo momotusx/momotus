@@ -136,8 +136,8 @@ function AddonRow(props: { addon: AddonInfo; index: number; count: number }) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const run = (name: string, fields: Record<string, unknown>) =>
     op(name, { url: a().url, ...fields }).catch((e) => setError(reasonOf(e)));
-  // Up or Down: the rows keep their places and show the list in its new
-  // order, so the remote follows the addon to the same button on its new row.
+  // Up or Down: the row moves with its addon, and the remote goes to the same
+  // button on its new place.
   const move = (to: number, button: "up" | "down") =>
     op("moveAddon", { url: a().url, to })
       .then(() => autoFocus(document.querySelector<HTMLElement>(`[data-f="addon:${to}:${button}"]`)))
@@ -248,7 +248,7 @@ function AddonRow(props: { addon: AddonInfo; index: number; count: number }) {
 }
 
 export default function Addons() {
-  const view = liveView<AddonsSnapshot>("addons");
+  const view = liveView<AddonsSnapshot>("addons", {}, false, "url");
   const list = () => view.state.data?.addons ?? [];
   // No typing on a TV by default: the link field waits behind "Paste a
   // link", and focus starts on the first addon.
