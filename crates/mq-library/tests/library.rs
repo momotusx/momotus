@@ -169,11 +169,13 @@ fn an_unwatched_mark_cancels_a_finish() {
         )
     };
     assert_eq!(state(&lib), (0, 0, 0, 0, false));
+    assert!(lib.seen_videos("p", "tt1").unwrap().is_empty());
 
     // Played to the end again: finished.
     lib.set_progress("p", progress("tt1:1:1", "tt1", 960, 1000, 20), "0004")
         .unwrap();
     assert_eq!(state(&lib), (0, 1, 960, 960, false));
+    assert!(lib.seen_videos("p", "tt1").unwrap().contains("tt1:1:1"));
 
     // Part way: the mark leaves the place alone.
     lib.set_progress("p", progress("tt1:1:1", "tt1", 300, 1000, 30), "0005")

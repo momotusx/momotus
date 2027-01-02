@@ -2041,7 +2041,9 @@ impl Continue {
         for done in &self.finished {
             let key = (done.kind.clone(), done.item_id.clone());
             let Some(meta) = meta(&key) else { continue };
-            let Some(next) = next_after(meta, &done.video_id) else {
+            let Some(next) = next_after(meta, &done.video_id, || {
+                crate::views::playback::seen_videos(core, &done.item_id)
+            }) else {
                 continue;
             };
             let mut tile = tile_for_next(meta, next, &covers);

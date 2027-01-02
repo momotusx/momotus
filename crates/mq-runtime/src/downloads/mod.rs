@@ -2989,7 +2989,9 @@ async fn smart_next(core: &Core, row: &DownloadRecord) -> Next {
     let Ok((meta, _)) = core.fetch_meta(&row.kind, &row.item_id).await else {
         return Next::Unreadable;
     };
-    let Some((next, _)) = crate::views::playback::following(&meta, &row.video_id) else {
+    let Some((next, _)) = crate::views::playback::following(&meta, &row.video_id, || {
+        crate::views::playback::seen_videos(core, &row.item_id)
+    }) else {
         return Next::None;
     };
     let now = mq_library::hlc::now_ms() as i64;
