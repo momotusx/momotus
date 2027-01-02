@@ -1114,7 +1114,8 @@ function PlayerPage(props: {
       }
       loaded.load();
       // Ready under Versions: it loads held there, so nothing plays or sounds until the viewer plays it.
-      engine.load(u, prev ? place() : start.next(props.startOver ? 0 : (snap()?.resumeMs ?? 0) / 1000), untrack(layer), untrack(snap) ?? undefined);
+      const from = untrack(snap);
+      engine.load(u, prev ? place() : start.next(props.startOver ? 0 : (snap()?.resumeMs ?? 0) / 1000), untrack(layer), from ? { ...from, picture: props.kind === "movie" || props.kind === "series" } : undefined);
     }),
   );
   // The file is read after it loads: a sound track its name said nothing of (page build).

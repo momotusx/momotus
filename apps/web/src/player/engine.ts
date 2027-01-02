@@ -61,8 +61,8 @@ export interface Engine {
   tracks: Accessor<Track[]>;
   /** A new source (first start or failover), from `startSec`, then plays unless `hold`: held, it
    * loads and shows its first frame but never plays or sounds until `play`. `from` is the core's word for what the
-   * source holds, which the page build's `<video>` needs. */
-  load(url: string, startSec: number, hold?: boolean, from?: Pick<PlaybackSnapshot, "container" | "audio" | "fileSound">): void;
+   * source holds, which the page build's `<video>` needs; `picture`: a film or an episode, never a radio station. */
+  load(url: string, startSec: number, hold?: boolean, from?: Pick<PlaybackSnapshot, "container" | "audio" | "fileSound"> & { picture: boolean }): void;
   /** The file turned out to hold a sound track: none decoded is a failure (page build). */
   expectSound?(): void;
   play(): void;
