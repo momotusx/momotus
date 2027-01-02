@@ -3,7 +3,7 @@ use mq_import::{
     AuthKey, Endpoints, ImportError, ImportReport, LinkLogin, LinkPoll, SeriesVideos, Snapshot,
     StremioClient, apply_snapshot, import_account,
 };
-use mq_library::{Hlc, Library};
+use mq_library::{Hlc, Library, ProgressRow};
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
 use std::ops::Deref;
@@ -762,6 +762,75 @@ async fn watched_bitfields_wait_for_video_lists_and_apply_later() {
     assert_eq!(db.count("library_items"), 6);
 }
 
+/// Caught up in Stremio (marks, no position): the series must be a Next Up
+/// candidate, and must not offer a resume point.
+#[tokio::test]
+async fn a_caught_up_series_is_a_next_up_candidate_without_a_resume_point() {
+    let ids = episode_ids("tt11280740", 1, 3);
+    let videos: Vec<Video> = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            serde_json::from_value(json!({
+                "id": id, "title": id, "season": 1, "episode": i + 1,
+                "released": "2024-01-01T00:00:00.000Z",
+            }))
+            .unwrap()
+        })
+        .collect();
+    let videos = SeriesVideos::from([("tt11280740".to_owned(), videos)]);
+    // `on` is the video Stremio stands on, `seen` the watched ones.
+    let import = |db: &Db, on: usize, seen: &[usize]| {
+        let series = item(
+            "tt11280740",
+            "Severance",
+            "series",
+            false,
+            false,
+            T_NEW,
+            state(0, 0, Some(&ids[on]), Some(watched_field(&ids, seen)), 3),
+        );
+        let snapshot = Snapshot {
+            version: 1,
+            user: user_fixture(),
+            addon_collection: addons_fixture(),
+            library: vec![series],
+        };
+        apply_snapshot(db, PROFILE, PROFILE, &snapshot, &videos, 1).unwrap();
+    };
+    let db = Db::new();
+    import(&db, 2, &[0, 1, 2]);
+
+    let finished = db.finished_series(PROFILE, 10).unwrap();
+    assert_eq!(finished.len(), 1);
+    assert_eq!(finished[0].video_id, "tt11280740:1:3");
+    assert_eq!(finished[0].updated_ms, M_NEW);
+    assert!(db.continue_watching(PROFILE, 10).unwrap().is_empty());
+    assert!(db.last_played(PROFILE, 10).unwrap().is_empty());
+
+    // Taken off Stremio's Continue Watching: on the next video, not watched.
+    let dismissed = Db::new();
+    import(&dismissed, 2, &[0, 1]);
+    assert!(dismissed.finished_series(PROFILE, 10).unwrap().is_empty());
+
+    // A place kept here stays the one to resume.
+    let here = Db::new();
+    let half = ProgressRow {
+        video_id: &ids[1],
+        item_id: "tt11280740",
+        position_ms: 500,
+        duration_ms: 1000,
+        updated_ms: M_NEW - 1000,
+    };
+    here.set_progress(PROFILE, half, "0001").unwrap();
+    import(&here, 0, &[0]);
+    let latest = here
+        .latest_progress(PROFILE, "tt11280740")
+        .unwrap()
+        .unwrap();
+    assert_eq!((latest.0.as_str(), latest.1), (ids[1].as_str(), 500));
+}
+
 #[tokio::test]
 async fn a_video_list_without_the_anchor_stays_deferred() {
     let server = serve(account).await;
@@ -992,6 +1061,22 @@ async fn link_login_expires_locally() {
     .await;
     let mut login = LinkLogin::start(http(), server.endpoints()).await.unwrap();
     assert_eq!(login.poll().await.unwrap(), LinkPoll::Pending);
+    login.ttl = Duration::ZERO;
+    assert_eq!(login.poll().await.unwrap(), LinkPoll::Expired);
+}
+
+#[tokio::test]
+async fn link_login_expires_while_requests_fail() {
+    let server = serve(|path, _| {
+        if path.starts_with("/api/v2/create") {
+            (200, json!({"result": {"code": "AAAA", "link": "https://link.stremio.com/AAAA", "qrcode": "q"}}))
+        } else {
+            (500, json!({}))
+        }
+    })
+    .await;
+    let mut login = LinkLogin::start(http(), server.endpoints()).await.unwrap();
+    assert!(matches!(login.poll().await, Err(ImportError::Http(_))));
     login.ttl = Duration::ZERO;
     assert_eq!(login.poll().await.unwrap(), LinkPoll::Expired);
 }

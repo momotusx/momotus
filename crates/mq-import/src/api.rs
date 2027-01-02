@@ -163,12 +163,16 @@ impl LinkLogin {
                     auth_key: AuthKey::new(key.auth_key),
                 })
             }
-            Err(ImportError::Api { code, .. }) if code == CODE_LINK_NOT_READY => {
-                if self.started.elapsed() >= self.ttl {
-                    Ok(LinkPoll::Expired)
-                } else {
-                    Ok(LinkPoll::Pending)
+            // A code also ages while the requests for it fail.
+            Err(
+                ImportError::Api {
+                    code: CODE_LINK_NOT_READY,
+                    ..
                 }
+                | ImportError::Http(_),
+            ) if self.started.elapsed() >= self.ttl => Ok(LinkPoll::Expired),
+            Err(ImportError::Api { code, .. }) if code == CODE_LINK_NOT_READY => {
+                Ok(LinkPoll::Pending)
             }
             Err(e) => Err(e),
         }
