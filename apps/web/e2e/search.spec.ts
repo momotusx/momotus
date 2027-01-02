@@ -458,3 +458,13 @@ test("tv: a new query builds its first screenful of hits, not as many as the las
   expect(await page.evaluate(() => (window as unknown as { added: number }).added)).toBeLessThanOrEqual(12);
   await context.close();
 });
+
+test("desktop: a space around the query still ends in a count, or in No matches", async ({ browser }) => {
+  const { page, context } = await open(browser, "desktop", "/search");
+  const status = page.locator('.palette [role="status"]');
+  await page.locator('[data-f="search:input"]').fill("thrones ");
+  await expect(status).toHaveText(/^\d+ results?$/);
+  await page.locator('[data-f="search:input"]').fill(" zqxjvkwpqzv");
+  await expect(page.locator(".none-search p")).toHaveText('No matches for "zqxjvkwpqzv" in your catalogs.');
+  await context.close();
+});

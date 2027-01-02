@@ -198,7 +198,9 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
     send("");
     input.focus();
   };
-  const searching = () => text().trim().length > 0;
+  // The core trims the query it answers, so its snapshot is compared with the trimmed text.
+  const asked = () => text().trim();
+  const searching = () => asked().length > 0;
   const rows = () => s()?.rows ?? [];
   // "Top results" (the core's row "top") holds its place for the query it
   // came with: a loading row, a short answer, or none at all (Trakt failed or
@@ -211,7 +213,7 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
   });
   const topGone = () => {
     const snap = s();
-    return !!snap && snap.query === text() && topFor() === snap.query && !snap.rows.some((r) => r.rowId === TOP);
+    return !!snap && snap.query === asked() && topFor() === snap.query && !snap.rows.some((r) => r.rowId === TOP);
   };
   const loading = () => rows().some((r) => r.state.state === "loading" || r.state.state === "slow");
   // The scope pill steps through the kinds the results hold (All, Movie, Series).
@@ -255,13 +257,13 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
   // Why nothing came back: no addon can search, or none matched this query.
   // A kids profile searches its own list, never an addon (plans/m11-kids.md 6.4).
   const kids = () => kidsSession(profiles());
-  const none = () => (kids() ? kidsWords.searchNone : s()?.searchable === 0 ? "None of your addons can search." : `No matches for "${text()}" in your catalogs.`);
+  const none = () => (kids() ? kidsWords.searchNone : s()?.searchable === 0 ? "None of your addons can search." : `No matches for "${asked()}" in your catalogs.`);
   const remember = () => void view.command({ type: "remember" });
   // Every list failed for the text on screen (no network, or one that hangs): one line and Try again in place of a
   // line per list, and the search runs again by itself once the browser is back online (QA r1, Q4 row 40).
   const failedAll = () => {
     const snap = s();
-    return !!snap && snap.query === text().trim() && allFailed(rows());
+    return !!snap && snap.query === asked() && allFailed(rows());
   };
   const again = () => send(text());
   createEffect(on(online, (on) => on && failedAll() && again(), { defer: true }));
@@ -271,7 +273,7 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
     if (view.state.status.state === "failed") return "Search could not open.";
     const snap = s();
     if (!searching()) return "";
-    if (!snap || snap.query !== text() || loading()) return "Searching";
+    if (!snap || snap.query !== asked() || loading()) return "Searching";
     if (count() > 0) return `${count()} ${count() === 1 ? "result" : "results"}`;
     return none();
   };
@@ -443,7 +445,7 @@ function Panel(props: { dialog?: boolean; add?: string; retry: () => void }) {
           </Match>
           {/* Nothing came back: no addon can search (core `searchable`) or none matched. Either way the
               way on is more addons. */}
-          <Match when={s() && s()?.query === text() && !loading() && rows().length === 0}>
+          <Match when={s() && s()?.query === asked() && !loading() && rows().length === 0}>
             <div class="palette-note none-search">
               <p>{none()}</p>
               <Show when={!kids()}>
