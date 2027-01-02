@@ -158,6 +158,8 @@ data class CalendarDay(
 @Serializable
 data class CalendarItem(
     val itemId: String,
+    /** The library row's kind: the title page's path. */
+    val kind: String,
     /** The meta's own video id: the item's stable key. */
     val videoId: String,
     val name: String,

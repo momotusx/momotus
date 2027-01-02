@@ -2,6 +2,10 @@
 
 export type CalendarItem = { itemId: string, 
 /**
+ * The library row's kind: the title page's path.
+ */
+kind: string, 
+/**
  * The meta's own video id: the item's stable key.
  */
 videoId: string, name: string, season: number | null, episode: number | null, title: string, date: string, poster: string | null, still: string | null, watched: boolean, };

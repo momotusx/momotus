@@ -388,6 +388,9 @@ async fn an_anime_is_in_the_calendar() {
         ]
     );
     assert_eq!(s.days[0].items[0].name, "Frieren");
+    // Its card opens the anime's page, not a series' one.
+    let item = serde_json::to_value(&s.days[0].items[0]).unwrap();
+    assert_eq!(item["kind"], "anime");
 }
 
 /// Live: Cinemeta's popular series in the library, today's calendar.

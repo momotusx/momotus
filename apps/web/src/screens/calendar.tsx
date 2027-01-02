@@ -43,7 +43,7 @@ export function dayName(day: string, today: string): string {
 const dayDate = (day: string) => asDate(day).toLocaleDateString("en", { month: "long", day: "numeric" });
 const shortDate = (day: string) => asDate(day).toLocaleDateString("en", { month: "short", day: "numeric" });
 
-const itemHref = (it: CalendarItem) => `${titlePath("series", it.itemId)}${it.season !== null ? `?season=${it.season}` : ""}`;
+const itemHref = (it: CalendarItem) => `${titlePath(it.kind, it.itemId)}${it.season !== null ? `?season=${it.season}` : ""}`;
 const itemKey = (it: CalendarItem) => `cal:${it.videoId}`;
 
 export default function CalendarScreen() {
