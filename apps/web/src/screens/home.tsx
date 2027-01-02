@@ -130,7 +130,8 @@ function AccountNotice(props: { top?: boolean }) {
     setProblem(null);
     work().catch((e) => {
       const code = e instanceof BridgeError ? e.code : undefined;
-      setProblem(code === "notOwner" ? aw.notOwner : sync.problemOf(e).words);
+      // A refused removal's `wrongRecord` is said in the removal's own words, not Stop syncing here only's.
+      setProblem(code === "notOwner" ? aw.notOwner : (code === "wrongRecord" && wipeState().problem) || sync.problemOf(e).words);
     });
   };
   const gone = aw.accountGoneActions;
@@ -195,7 +196,7 @@ function AccountNotice(props: { top?: boolean }) {
                       <button class="btn danger" data-f="home:account:remove-confirm" aria-busy={wipeState().running || undefined} onClick={() => run(async () => {
                         // The same passkey step as Sign out, then the removal, recorded first.
                         await sync.passkeyStep();
-                        await removeHere(debrid(), true);
+                        await removeHere(debrid());
                       })}>
                         {gone[1]}
                       </button>
