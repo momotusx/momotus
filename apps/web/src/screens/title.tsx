@@ -38,7 +38,7 @@ import { focusEl, goBack, pointerInUse, reducedMotion, remember } from "../focus
 import { isWebOS, wasmCore } from "../lib/webos";
 import { coreInPage } from "../lib/page";
 import { AppLink } from "../components/app-link";
-import { appDevice, appLine, offersApp, pageEmpty, unreleased } from "../lib/app-offer";
+import { appDevice, appLine, appReason, linksApp, offersApp, pageEmpty, unreleased } from "../lib/app-offer";
 import { prepareKey, resumeOf } from "../lib/prepare";
 import { form, viewport } from "../form";
 import { airDate, clock, decoded, episodeLabel, initials, offersLibrary, parseVideo, pct, playPath, playState, runtimeMinutes, seasonName, versionsPath } from "../lib/format";
@@ -337,7 +337,8 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
   // The page, and nothing plays here: the app's line and button stand in Play's place, never in a kids profile.
   const emptyNow = () => (coreInPage() ? pageEmpty(versions()?.state.data) : (versions()?.state.data?.empty ?? null));
   const out = () => !unreleased(view.state.episodes.find((e) => e.videoId === target()?.videoId)?.released ?? (series() ? null : d()?.released));
-  const appSaid = () => (coreInPage() && !kidsSession(profiles()) && out() && offersApp(emptyNow()?.kind) ? appLine(appDevice(), props.kind) : null);
+  const why = () => (emptyNow() ? appReason(emptyNow()!) : "none");
+  const appSaid = () => (coreInPage() && !kidsSession(profiles()) && out() && offersApp(emptyNow()?.kind) ? appLine(appDevice(), props.kind, why()) : null);
 
   // Where Play goes when the core says nothing plays as is (the lead, 2026-10-23): the kept version when
   // the sources are unreachable, else Versions, which holds the state's line, its action and the rows
@@ -354,7 +355,8 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
   const first = () =>
     firstFocus({
       ready: header()?.state.state === "ready",
-      play: !!target() && !playInert(),
+      // No app to link to: nothing stands in Play's place, so the focus goes to Versions.
+      play: !!target() && !playInert() && !(appSaid() && !linksApp(appDevice(), why())),
       known: offline() || ((v) => !!v && (!!v.recommended || v.rows.length > 0 || v.done))(versions()?.state.data),
       versions: !!target() && !offline(),
       library: offersLibrary(header()),
@@ -504,7 +506,7 @@ function TitlePage(props: { kind: string; id: string; retry: () => void }) {
                         The next episode not out yet: its day, in place of Play (header.nextAirs). A
                         series watched to its end gets "Play again from S1:E1" from the core as its
                         label. */}
-                    <Show when={!appSaid()} fallback={<AppLink at="title:play" big />}>
+                    <Show when={!appSaid()} fallback={<AppLink at="title:play" why={why()} big />}>
                     <Show
                       when={!playInert() && target()}
                       fallback={

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appButton, appDevice, appLine, offersApp, pageEmpty, unreleased } from "./app-offer";
+import { appButton, appDevice, appLine, appReason, linksApp, offersApp, pageEmpty, unreleased } from "./app-offer";
 
 const UA = {
   android: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36",
@@ -45,4 +45,14 @@ test("a day to come is not out yet; no day counts as out", () => {
 test("nothing found with an addon that failed reads as a failed load", () => {
   const of = (kind: string, failedAddons: string[]) => pageEmpty({ empty: { kind, action: "none" }, failedAddons } as never)?.kind;
   expect([of("noResults", ["a"]), of("noResults", []), of("needsAccount", ["a"])]).toEqual(["unreachable", "noResults", "needsAccount"]);
+});
+
+test("says why a found version does not play: the browser cannot load it, or cannot play its format", () => {
+  const e = (kind: string, rows: unknown[] = []) => appReason({ kind, rows } as never);
+  expect([e("needsAccount", [{}]), e("nothingPlaysHere"), e("nothingPlaysHere", [{}]), e("noResults"), e("noSource")]).toEqual(["browser", "browser", "format", "none", "none"]);
+  expect(appLine("lg", "movie", "browser")).toBe("These versions can't play in a browser. The app can.");
+  expect(appLine("android", "movie", "format")).toBe("Your browser can't play this version. It may play in the app.");
+  expect(appLine("windows", "movie", "format")).toBe("Your browser can't play this version.");
+  expect(appLine("none", "movie", "browser")).toBe("These versions can't play in a browser. There is no app for this device yet. Momotus runs on Android, Android TV, Fire TV, Windows and LG.");
+  expect([linksApp("windows", "format"), linksApp("windows", "browser"), linksApp("android", "format"), linksApp("none", "format")]).toEqual([false, true, true, true]);
 });

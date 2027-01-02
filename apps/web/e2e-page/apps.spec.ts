@@ -2,8 +2,8 @@
 import { type BrowserContext, expect, type Page, type Route, test } from "@playwright/test";
 import { FILM, firstRun, serveNetwork } from "./fixture";
 
-const LINE = "This film isn't free to watch here. In the app you can add your own sources.";
-const NO_APP = "This film isn't free to watch here. There is no app for this device yet. Momotus runs on Android, Android TV, Fire TV, Windows and LG.";
+const LINE = "These versions can't play in a browser. The app can.";
+const NO_APP = "These versions can't play in a browser. There is no app for this device yet. Momotus runs on Android, Android TV, Fire TV, Windows and LG.";
 
 const DEVICES = [
   { name: "Android phone", ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36", line: LINE, button: "Get the app" },
@@ -55,7 +55,7 @@ for (const d of DEVICES) {
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify(body) });
 const by = (name: string) => DEVICES.find((d) => d.name === name) as (typeof DEVICES)[number];
-const offered = (page: Page) => page.getByText("isn't free to watch here");
+const offered = (page: Page) => page.getByText(/isn't free to watch here|can't play in a browser/);
 const versions = async (page: Page) => page.getByRole("link", { name: /^Versions/ }).click();
 
 test.describe("LG remote", () => {
@@ -126,7 +126,7 @@ test("a series episode says title, on the title page and above its versions", as
     json(route, { id: "fixture.cinemeta", version: "1.0.0", name: "Cinemeta", description: "fixture", types: ["movie", "series"], idPrefixes: ["tt"], resources: ["catalog", "meta", "stream"], catalogs: [{ type: "movie", id: "top", name: "Popular" }] }),
   );
   await context.route(`**/meta/series/${SHOW.id}.json`, (route) => json(route, { meta: { id: SHOW.id, type: "series", name: SHOW.name, videos } }));
-  await context.route("**/stream/series/**", (route) => json(route, { streams: [{ infoHash: "0123456789abcdef0123456789abcdef01234567", name: "Fixture", title: "1080p" }] }));
+  await context.route("**/stream/series/**", (route) => json(route, { streams: [] }));
   await firstRun(page);
   await expect(page.getByRole("link", { name: FILM.name }).first()).toBeVisible();
   await page.goto(`/title/series/${SHOW.id}`);

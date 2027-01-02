@@ -24,6 +24,10 @@ import { joined, syncNow } from "../core/sync";
 import { Backdrop } from "../components/art";
 import { played } from "../components/row";
 import { EmptyActs } from "../components/empty-acts";
+import { AppLink } from "../components/app-link";
+import { profiles } from "../core/profiles";
+import { appDevice, appLine, type AppReason, appReason, linksApp, offersApp, pageEmpty, unreleased } from "../lib/app-offer";
+import { kidsSession } from "../lib/kids";
 import { Why } from "../components/why";
 import { KeyedPage } from "../components/keyed-page";
 import { holdVersions, liveView, op, prefsView, probeSource, rawOf, releaseVersions, serverMoves, showLarger, versionsKey } from "../core/client";
@@ -1113,6 +1117,9 @@ function PlayerPage(props: {
       engine.load(u, prev ? place() : start.next(props.startOver ? 0 : (snap()?.resumeMs ?? 0) / 1000), untrack(layer), untrack(snap) ?? undefined);
     }),
   );
+  // The file is read after it loads: a sound track its name said nothing of (page build).
+  const fileSound = createMemo(() => coreInPage() && !!snap()?.fileSound);
+  createEffect(() => fileSound() && engine.expectSound?.());
   // The core takes the saved position away once this file's length shows another title (far off the
   // title's runtime, QA r2 Q5 row 10): the file goes to its start. Within one playback view only.
   createEffect(
@@ -1608,21 +1615,23 @@ function PlayerPage(props: {
   // The failure card's way to Versions (the plan's shared Step 3 table): "Choose another version"
   // after a failure, "Choose a version" when none plays here; primary and focused when nothing else is.
   const lone = (e?: EmptyVersions) => !!e && !emptyWords(e).steps.length;
-  const chooseVersion = () => (
+  // Back is the one way on: no action of the state's own, and no line of the page's with its button.
+  const backFirst = (s: { empty?: EmptyVersions; app?: AppReason }) => !s.app && lone(s.empty);
+  const chooseVersion = (first = !snap()?.offer && !failed()) => (
     <RouteA
       class="btn big"
-      classList={{ primary: !snap()?.offer && !failed() }}
+      classList={{ primary: first }}
       href={versionsPath(props.kind, props.id, props.videoId)}
       replace
       on:click={openLayer}
       data-f="player:versions"
-      data-autofocus={snap()?.offer || failed() ? undefined : ""}
+      data-autofocus={first ? "" : undefined}
     >
       <Layers aria-hidden />
       {failed() || openError() ? nextVersion.another : choiceWords.empty.nothingPlaysHere.action}
     </RouteA>
   );
-  const status = (): { tone: string; text: string; detail?: string; raw?: string; note?: string; busy: boolean; empty?: EmptyVersions } | null => {
+  const status = (): { tone: string; text: string; detail?: string; raw?: string; note?: string; busy: boolean; empty?: EmptyVersions; app?: AppReason } | null => {
     const t = titleError();
     if (t) return { tone: "bad", text: nextVersion.titleNotOpened, detail: t, raw: rawOf(ctx.title.state.status), busy: false };
     const v = ctx.versions();
@@ -1647,8 +1656,13 @@ function PlayerPage(props: {
     // A version picked by hand that Versions has not listed yet.
     if (props.chosen && !key()) return { tone: "warn", text: nextVersion.finding, busy: true };
     const vs = versions();
-    // Why nothing can play, with its actions (the shared Step 3 table).
-    if (vs?.empty) return { tone: "bad", text: emptyWords(vs.empty).text, busy: false, empty: vs.empty };
+    // Why nothing can play, with its actions (the shared Step 3 table). The page says the app's line instead.
+    const e = coreInPage() ? pageEmpty(vs) : vs?.empty;
+    if (e) {
+      const out = !unreleased(ctx.ref?.season != null ? ctx.episode()?.released : ctx.details()?.released);
+      const app = coreInPage() && out && !kidsSession(profiles()) && offersApp(e.kind) ? appReason(e) : undefined;
+      return { tone: "bad", text: app ? appLine(appDevice(), props.kind, app) : emptyWords(e).text, busy: false, empty: e, app };
+    }
     // Never an addon's name while it waits.
     return { tone: "warn", text: ctx.details() ? nextVersion.findingBest : "Opening", busy: true };
   };
@@ -2040,7 +2054,17 @@ function PlayerPage(props: {
                       Choose a version comes first and has the focus. */}
                   <Show when={!zapping() && openError() && !titleError()}>{chooseVersion()}</Show>
                   <Show when={!zapping() && s().empty}>
-                    {(e) => <EmptyActs empty={e()} at="player" big retry={props.retry} play={playKey} choose={chooseVersion()} />}
+                    {(e) => (
+                      <Show when={s().app} fallback={<EmptyActs empty={e()} at="player" big retry={props.retry} play={playKey} choose={chooseVersion()} />}>
+                        {(why) => (
+                          <>
+                            <AppLink at="player:app" why={why()} big />
+                            {/* The dimmed rows of a format can still be tried. */}
+                            <Show when={why() === "format"}>{chooseVersion(!linksApp(appDevice(), why()))}</Show>
+                          </>
+                        )}
+                      </Show>
+                    )}
                   </Show>
                   {/* This play again from its first pick (`retry`), or the
                       playback opened again: what failed may be the moment. */}
@@ -2060,9 +2084,9 @@ function PlayerPage(props: {
                   {/* The one way on when nothing plays and the state has no action of its own. */}
                   <button
                     class="btn big"
-                    classList={{ primary: lone(s().empty) }}
+                    classList={{ primary: backFirst(s()) }}
                     data-f="player:back"
-                    data-autofocus={lone(s().empty) ? "" : undefined}
+                    data-autofocus={backFirst(s()) ? "" : undefined}
                     onClick={goBack}
                   >
                     <ArrowLeft aria-hidden />

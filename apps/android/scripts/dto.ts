@@ -118,6 +118,8 @@ const DEFAULTED = new Map([
   ["PlaybackSnapshot.reopened", "false"],
   // Listening to the played audio for subtitle timing (decision 13 of the timing v2 plan): an older core never says so.
   ["PlaybackSnapshot.listen", "false"],
+  // An older core reads no file for a sound track.
+  ["PlaybackSnapshot.fileSound", "false"],
   // Dual subtitles (plans/dual-subtitles.md 3.1): an older core or recording has no second line.
   ["Prefs.subtitleLayout", "SubtitleLayout.Stacked"],
   ["Prefs.secondOnPause", "false"],
