@@ -92,6 +92,11 @@ fn map_error(e: HttpError) -> DebridError {
         (401, _) | (_, Some(8 | 12 | 13 | 14 | 15)) => DebridError::Auth,
         (403, _) | (_, Some(9)) => DebridError::NotPremium,
         (_, Some(21 | 23 | 36)) => DebridError::Quota,
+        // "Internal error" and "service unavailable" name a fault, not a
+        // refusal: kept under the status, which is what is tried again.
+        (500.., Some(-1 | 25)) => {
+            DebridError::provider(status.to_string(), parsed.error.unwrap_or_default())
+        }
         (status, code) => DebridError::provider(
             code.map_or_else(|| status.to_string(), |c| c.to_string()),
             parsed.error.unwrap_or_default(),

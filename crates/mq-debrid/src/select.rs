@@ -2,8 +2,10 @@
 //!
 //! Order: exact filename, then `SxxEyy` / `NxM` for the requested episode,
 //! then the addon's `fileIdx`, then the largest playable video. Extras only
-//! win when nothing else exists. A file named "sample" is skipped unless it is
-//! the largest video (a title that contains the word stays playable).
+//! win when nothing else exists. A "trailer" in the name alone does not count
+//! beside a video under a tenth of its size, and an exact filename finds it
+//! anyway. A file named "sample" is skipped unless it is the largest video (a
+//! title that contains the word stays playable).
 
 use crate::util::basename;
 use crate::{ResolveRequest, TorrentFile};
@@ -40,19 +42,20 @@ fn is_sample(path: &str) -> bool {
         .is_match(path)
 }
 
-fn is_extra(path: &str) -> bool {
+fn is_named_extra(path: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let named = RE
-        .get_or_init(|| {
-            Regex::new(r"(?i)(^|[^a-z0-9])(trailer|featurette)([^a-z0-9]|$)").expect("valid regex")
-        })
-        .is_match(basename(path));
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)(^|[^a-z0-9])(trailer|featurette)([^a-z0-9]|$)").expect("valid regex")
+    })
+    .is_match(basename(path))
+}
+
+fn in_extra_dir(path: &str) -> bool {
     let mut parts = path.split(['/', '\\']).collect::<Vec<_>>();
     parts.pop(); // the file name itself
-    named
-        || parts
-            .iter()
-            .any(|dir| EXTRA_DIRS.contains(&dir.to_ascii_lowercase().as_str()))
+    parts
+        .iter()
+        .any(|dir| EXTRA_DIRS.contains(&dir.to_ascii_lowercase().as_str()))
 }
 
 /// Every `(season, first episode, last episode)` a file name claims.
@@ -104,19 +107,36 @@ pub fn pick_file<'a>(files: &'a [TorrentFile], req: &ResolveRequest) -> Option<&
         .iter()
         .filter(|f| is_video(&f.path) && !(is_sample(&f.path) && f.size < max_video))
         .collect();
+    // A film called "Trailer Park Boys" next to a junk file is no extra.
+    let size_of = |named: bool| {
+        videos
+            .iter()
+            .filter(|f| !in_extra_dir(&f.path) && is_named_extra(&f.path) == named)
+            .map(|f| f.size)
+            .max()
+            .unwrap_or(0)
+    };
+    let (other, named) = (size_of(false), size_of(true));
+    let names_count = other == 0 || other.saturating_mul(10) >= named;
     let main: Vec<&TorrentFile> = videos
         .iter()
         .copied()
-        .filter(|f| !is_extra(&f.path))
+        .filter(|f| !in_extra_dir(&f.path) && !(names_count && is_named_extra(&f.path)))
         .collect();
-    let pool = if main.is_empty() { videos } else { main };
+    let pool = if main.is_empty() {
+        videos.clone()
+    } else {
+        main
+    };
 
     if let Some(hint) = req.filename_hint.as_deref().map(basename)
-        && let Some(file) = largest(
-            pool.iter()
-                .copied()
-                .filter(|f| basename(&f.path).eq_ignore_ascii_case(hint)),
-        )
+        && let Some(file) = [&pool, &videos].into_iter().find_map(|from| {
+            largest(
+                from.iter()
+                    .copied()
+                    .filter(|f| basename(&f.path).eq_ignore_ascii_case(hint)),
+            )
+        })
     {
         return Some(file);
     }
@@ -204,6 +224,21 @@ mod tests {
     fn a_title_containing_sample_stays_playable_when_it_is_the_feature() {
         let f = files(&[("The.Sample.Movie.2020.mkv", 4_000), ("sample.mkv", 10)]);
         assert_eq!(pick(&f, &req()), Some("The.Sample.Movie.2020.mkv"));
+    }
+
+    #[test]
+    fn a_title_containing_trailer_beats_a_junk_video() {
+        let name = "Trailer.Park.Boys.The.Movie.2006.mkv";
+        let f = files(&[(name, 4_000), ("RARBG.com.mp4", 1)]);
+        assert_eq!(pick(&f, &req()), Some(name));
+        let hinted = files(&[(name, 300), ("Other.mkv", 4_000)]);
+        let mut r = req();
+        r.filename_hint = Some(name.to_owned());
+        assert_eq!(pick(&hinted, &r), Some(name));
+        // The same name among the extras does not win by its size.
+        let twice = files(&[("S01/01.mkv", 300), ("Extras/01.mkv", 4_000)]);
+        r.filename_hint = Some("01.mkv".to_owned());
+        assert_eq!(pick(&twice, &r), Some("S01/01.mkv"));
     }
 
     #[test]
