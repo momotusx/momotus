@@ -668,7 +668,7 @@ pub(crate) fn row_id(addon: &InstalledAddon, kind: &str, catalog: &str) -> Strin
 
 /// Tells installations of the same addon apart (two configurations share a
 /// manifest id) without putting the URL, which can hold keys, in the row id.
-fn install_tag(transport_url: &str) -> String {
+pub(crate) fn install_tag(transport_url: &str) -> String {
     // FNV-1a, 64 bit: stable across versions and platforms.
     let hash = transport_url
         .bytes()
