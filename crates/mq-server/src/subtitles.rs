@@ -135,23 +135,37 @@ fn decode(bytes: &[u8], lang: &str) -> String {
 /// the Windows code page of that script, as subtitle tools write them.
 fn legacy(lang: &str) -> &'static Encoding {
     use encoding_rs::*;
-    match lang.to_ascii_lowercase().as_str() {
-        "tur" | "tr" => WINDOWS_1254,
-        "gre" | "ell" | "el" => WINDOWS_1253,
+    // Sources send codes, tags ("tr-TR") and English names alike.
+    let tag = lang.to_ascii_lowercase().replace('_', "-");
+    if ["zh-hant", "zh-tw", "zh-hk"]
+        .iter()
+        .any(|t| tag.starts_with(t))
+    {
+        return BIG5;
+    }
+    match tag.split('-').next().unwrap_or_default() {
+        "tur" | "tr" | "turkish" => WINDOWS_1254,
+        "gre" | "ell" | "el" | "greek" => WINDOWS_1253,
         "rus" | "ukr" | "bul" | "bel" | "mac" | "mkd" | "scc" | "ru" | "uk" | "bg" | "be"
-        | "mk" => WINDOWS_1251,
+        | "mk" | "russian" | "ukrainian" | "bulgarian" | "belarusian" | "macedonian" => {
+            WINDOWS_1251
+        }
         "pol" | "cze" | "ces" | "slo" | "slk" | "hun" | "hrv" | "slv" | "rum" | "ron" | "bos"
         | "srp" | "alb" | "sqi" | "pl" | "cs" | "sk" | "hu" | "hr" | "sl" | "ro" | "bs" | "sr"
-        | "sq" => WINDOWS_1250,
-        "ara" | "per" | "fas" | "urd" | "ar" | "fa" | "ur" => WINDOWS_1256,
-        "heb" | "he" => WINDOWS_1255,
-        "est" | "lav" | "lit" | "et" | "lv" | "lt" => WINDOWS_1257,
-        "vie" | "vi" => WINDOWS_1258,
-        "tha" | "th" => WINDOWS_874,
-        "chi" | "zho" | "zh" => GB18030,
+        | "sq" | "polish" | "czech" | "slovak" | "hungarian" | "croatian" | "slovenian"
+        | "romanian" | "bosnian" | "serbian" | "albanian" => WINDOWS_1250,
+        "ara" | "per" | "fas" | "urd" | "ar" | "fa" | "ur" | "arabic" | "persian" | "farsi"
+        | "urdu" => WINDOWS_1256,
+        "heb" | "he" | "hebrew" => WINDOWS_1255,
+        "est" | "lav" | "lit" | "et" | "lv" | "lt" | "estonian" | "latvian" | "lithuanian" => {
+            WINDOWS_1257
+        }
+        "vie" | "vi" | "vietnamese" => WINDOWS_1258,
+        "tha" | "th" | "thai" => WINDOWS_874,
+        "chi" | "zho" | "zh" | "chinese" => GB18030,
         "zht" | "zhtw" => BIG5,
-        "jpn" | "ja" => SHIFT_JIS,
-        "kor" | "ko" => EUC_KR,
+        "jpn" | "ja" | "japanese" => SHIFT_JIS,
+        "kor" | "ko" | "korean" => EUC_KR,
         _ => WINDOWS_1252,
     }
 }
@@ -246,15 +260,28 @@ fn ass(text: &str) -> Option<String> {
     Some(out)
 }
 
-/// `{...}` override blocks (ASS styling, also found in SRT files as `{\an8}`).
+/// `{...}` override blocks (ASS styling, also found in SRT files as `{\an8}`),
+/// and what follows `\p1` up to `\p0`: drawing commands, not words.
 fn without_ass_tags(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut depth = 0;
-    for c in text.chars() {
+    let mut drawing = false;
+    for (i, c) in text.char_indices() {
         match c {
             '{' => depth += 1,
             '}' if depth > 0 => depth -= 1,
-            _ if depth == 0 => out.push(c),
+            // `\p<scale>`; `\pos` and `\pbo` have no digit there.
+            '\\' if depth > 0 => {
+                if let Some(scale) = text[i + 1..].strip_prefix('p')
+                    && scale.starts_with(|d: char| d.is_ascii_digit())
+                {
+                    drawing = scale
+                        .chars()
+                        .take_while(char::is_ascii_digit)
+                        .any(|d| d != '0');
+                }
+            }
+            _ if depth == 0 && !drawing => out.push(c),
             _ => {}
         }
     }
@@ -350,6 +377,32 @@ mod tests {
             vtt,
             "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nFirst\nline two\n\n00:00:05.200 --> 00:00:07.000\nSecond, with a comma\n"
         );
+    }
+
+    #[test]
+    fn ass_vector_drawings_are_not_dialogue() {
+        let ass = "[Events]\nFormat: Start, End, Text\nDialogue: 0:00:01.00,0:00:02.00,{\\p1}m 0 0 l 10 0 10 10{\\p0}\nDialogue: 0:00:03.00,0:00:04.00,{\\pos(1,2)\\pbo3}Said{\\p4}m 1 1\nDialogue: 0:00:05.00,0:00:06.00,After\n";
+        let vtt = to_vtt(ass.as_bytes(), "eng").unwrap();
+        assert_eq!(
+            vtt,
+            "WEBVTT\n\n00:00:03.000 --> 00:00:04.000\nSaid\n\n00:00:05.000 --> 00:00:06.000\nAfter\n"
+        );
+    }
+
+    #[test]
+    fn a_language_name_or_tag_picks_the_code_page_too() {
+        let srt = "1\n0:00:01,500 --> 0:00:03,000\nÇağrı geldi, şimdi\n";
+        let (bytes, _, _) = encoding_rs::WINDOWS_1254.encode(srt);
+        for lang in ["Turkish", "tr-TR", "tur_TR"] {
+            let vtt = to_vtt(&bytes, lang).unwrap();
+            assert!(vtt.contains("Çağrı geldi, şimdi"), "{lang}: {vtt}");
+        }
+        assert_eq!(legacy("zh-Hans"), encoding_rs::GB18030);
+        for lang in ["zh-Hant", "zh-TW", "zh_HK", "zht"] {
+            assert_eq!(legacy(lang), encoding_rs::BIG5, "{lang}");
+        }
+        assert_eq!(legacy("chi"), encoding_rs::GB18030);
+        assert_eq!(legacy("scc"), encoding_rs::WINDOWS_1251);
     }
 
     fn corpus(name: &str) -> Vec<u8> {
